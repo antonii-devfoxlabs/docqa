@@ -4,14 +4,21 @@ from sentence_transformers import SentenceTransformer
 
 from docqa.ingest import Passage
 
-# About 90 MB, downloaded from Hugging Face the first time it is loaded,
-# then kept on this computer and run here: no key, no cost per call.
-MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+# About 220 MB, downloaded from Hugging Face the first time it is loaded,
+# then kept on this computer and run here: no key, no cost per call. It
+# reads English, Portuguese, Spanish and nine more languages, so a question
+# in a customer's own language finds the English passage that answers it.
+MODEL = "ibm-granite/granite-embedding-107m-multilingual"
 
 
-def load_model() -> SentenceTransformer:
-    """The embedding model, from the download cache after the first time."""
-    return SentenceTransformer(MODEL)
+def load_model(name: str = MODEL) -> SentenceTransformer:
+    """The embedding model called name, from the download cache after the
+    first time."""
+    # Some models, Granite among them, are stored in a 16-bit format and
+    # would run in it: their vectors come out of length 0.997 or 0.999,
+    # not 1, and the last digits change from one computer to the next.
+    # Running in ordinary 32-bit numbers keeps every vector at length 1.
+    return SentenceTransformer(name, model_kwargs={"dtype": "float32"})
 
 
 def embed(model: SentenceTransformer, texts: list[str]) -> list[list[float]]:
