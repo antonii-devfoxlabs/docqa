@@ -2,7 +2,7 @@ import re
 
 from docqa.ingest import Passage
 
-# Words so common that they would match almost every passage.
+# Common words that turn up on every topic and say nothing about one.
 STOP_WORDS = set(
     "a an and are be can do does for have how i if in is it my of on or"
     " the to what when who with you your".split()
