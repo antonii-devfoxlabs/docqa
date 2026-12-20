@@ -231,3 +231,16 @@ def pdf_to_markdown(path: Path) -> str:
     for lines_on_page in pages:
         lines += without_repeats(lines_on_page, repeated)
     return "\n".join(mark_headings(lines)) + "\n"
+
+
+def pdf_fields(path: Path) -> dict[str, str]:
+    """The PDF's author field, when it has one.
+
+    Its CreationDate and ModDate say when the file was made or saved,
+    which is not when its text last changed, so DocQA leaves them out.
+    """
+    with pdfplumber.open(path) as pdf:
+        author = pdf.metadata.get("Author")
+    if isinstance(author, str) and author.strip():
+        return {"author": author.strip()}
+    return {}

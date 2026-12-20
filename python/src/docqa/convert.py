@@ -101,3 +101,31 @@ def html_to_markdown(html: str) -> str:
         # The page does not mark its content: read it all, as before.
         writer = write(html, only_main=False)
     return "\n\n".join(writer.blocks) + "\n"
+
+
+class FieldReader(HTMLParser):
+    """Collects a page's <meta> fields: each name and its content."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fields: dict[str, str] = {}
+
+    def handle_starttag(
+        self, tag: str, attrs: list[tuple[str, str | None]]
+    ) -> None:
+        if tag != "meta":
+            return
+        found = dict(attrs)
+        # Most fields use name=; Open Graph fields use property=.
+        name = found.get("name") or found.get("property")
+        content = found.get("content")
+        if name and content:
+            self.fields[name] = content
+
+
+def html_fields(html: str) -> dict[str, str]:
+    """A web page's <meta> fields, such as author."""
+    reader = FieldReader()
+    reader.feed(html)
+    reader.close()
+    return reader.fields

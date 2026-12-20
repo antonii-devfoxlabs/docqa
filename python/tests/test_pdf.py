@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from docqa import pdf
-from docqa.ingest import split_passages
+from docqa.ingest import Metadata, split_passages
 from docqa.pdf import (
     Line,
     mark_headings,
@@ -16,6 +16,8 @@ from docqa.pdf import (
     shape,
     without_repeats,
 )
+
+META = Metadata("A page", "", "", "public")
 
 SAMPLES = Path(__file__).parents[2] / "samples"
 
@@ -86,7 +88,7 @@ def test_two_columns_are_read_left_column_first() -> None:
 
 def test_the_returns_policy_pdf_keeps_its_headings() -> None:
     text = pdf_to_markdown(SAMPLES / "returns-policy.pdf")
-    headings = [p.heading for p in split_passages("policy.pdf", text)]
+    headings = [p.heading for p in split_passages("policy.pdf", text, META)]
     assert headings[:3] == [
         "Returns policy",
         "At a glance",

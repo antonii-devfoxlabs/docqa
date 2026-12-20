@@ -1,3 +1,7 @@
+---
+date: 2025-02-10
+author: People team
+---
 # Staff handbook: working hours and breaks
 
 Private: for the shop's staff only. This part of the staff handbook

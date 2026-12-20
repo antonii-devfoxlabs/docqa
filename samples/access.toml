@@ -1,0 +1,9 @@
+# Who may read each sample. Everyone may read the files listed under
+# public; a file that is not listed is for the shop's staff only.
+public = [
+    "harbour-leaflet.pdf",
+    "lamp-shades-sheet.pdf",
+    "returns-policy.docx",
+    "returns-policy.html",
+    "returns-policy.pdf",
+]

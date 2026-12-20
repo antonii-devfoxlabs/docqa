@@ -25,8 +25,8 @@ def test_ingest_counts_passages_per_file(
     (tmp_path / "b.md").write_text("# B\n\nOne.\n")
     run(monkeypatch, "ingest", str(tmp_path))
     assert capsys.readouterr().out == (
-        "a.md                        2 passages\n"
-        "b.md                        1 passage\n"
+        "a.md                        2 passages  no date     staff\n"
+        "b.md                        1 passage   no date     staff\n"
         "2 files, 3 passages\n"
     )
 
@@ -40,7 +40,7 @@ def test_ingest_names_the_files_it_skips(
     (tmp_path / "policy.docx").write_bytes(b"PK")
     run(monkeypatch, "ingest", str(tmp_path))
     assert capsys.readouterr().out == (
-        "policy.html                 1 passage\n"
+        "policy.html                 1 passage   no date     staff\n"
         "1 file, 1 passage\n"
         "skipped policy.docx: not Markdown, HTML or PDF\n"
     )
@@ -68,9 +68,10 @@ def test_search_prints_the_best_three_passages(
     question = "How many days do I have to return an unused mug?"
     run(monkeypatch, "search", question, "--documents", str(DOCUMENTS))
     assert capsys.readouterr().out == (
-        " 74  3 words  returns-policy.md, Unused items\n"
-        " 53  2 words  order-problems.md, Part of the order is missing\n"
-        " 75  2 words  returns-policy.md, Broken items\n"
+        " 74  3 words  public  2026-12-01  returns-policy.md, Unused items\n"
+        " 53  2 words  public  2026-11-02  order-problems.md,"
+        " Part of the order is missing\n"
+        " 75  2 words  public  2026-12-01  returns-policy.md, Broken items\n"
     )
 
 
@@ -110,8 +111,8 @@ def test_ask_prints_the_answer_and_the_files_it_cites(
         "You have 60 days [1].\n\nSources: returns-policy.md\n"
     )
     prompt = sent[0]["messages"][0]["content"]
-    assert "[1] returns-policy.md, Unused items" in prompt
-    assert "[3] returns-policy.md, Broken items" in prompt
+    assert "[1] returns-policy.md, Returns policy, 2026-12-01" in prompt
+    assert "Unused items\nYou can return an unused item" in prompt
 
 
 def test_convert_prints_the_markdown_of_a_pdf(
@@ -119,7 +120,7 @@ def test_convert_prints_the_markdown_of_a_pdf(
 ) -> None:
     run(monkeypatch, "convert", str(SAMPLES / "harbour-leaflet.pdf"))
     lines = capsys.readouterr().out.splitlines()
-    assert lines[:4] == [
+    assert lines[6:10] == [
         "# Harbour teapots: care and use",
         "Harbour Small and Harbour Large, from 5 October 2026",
         "## Before the first pot",
@@ -157,7 +158,56 @@ def test_ingest_names_the_repeats_it_leaves_out(
     (tmp_path / "policy.md").write_text("# Policy\n\n60 days.\n")
     run(monkeypatch, "ingest", str(tmp_path))
     assert capsys.readouterr().out == (
-        "policy.html                 1 passage\n"
+        "policy.html                 1 passage   no date     staff\n"
         "1 file, 1 passage\n"
         "left out 1 repeated passage of policy.md\n"
+    )
+
+
+def test_convert_prints_the_metadata_as_front_matter(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, "convert", str(DOCUMENTS / "kilnworth-price-list.md"))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:7] == [
+        "---",
+        "title: Kilnworth Ceramics price list",
+        "date: 2025-03-01",
+        "author: Kilnworth Ceramics Ltd",
+        "access: staff",
+        "---",
+        "# Kilnworth Ceramics price list",
+    ]
+
+
+def test_convert_leaves_an_unknown_date_empty(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, "convert", str(SAMPLES / "returns-policy.pdf"))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2:5] == ["date:", "author:", "access: public"]
+
+
+def test_ingest_prints_each_file_with_its_date_and_access(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, "ingest", str(DOCUMENTS))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[3] == (
+        "kilnworth-price-list.md     9 passages  2025-03-01  staff"
+    )
+    assert (
+        lines[4]
+        == "lamp-shades.md             12 passages  no date     public"
+    )
+
+
+def test_search_marks_a_staff_passage(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    question = "What does a standard teapot cost?"
+    run(monkeypatch, "search", question, "--documents", str(DOCUMENTS))
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first == (
+        " 30  2 words  staff   2025-03-01  kilnworth-price-list.md, Teapots"
     )
