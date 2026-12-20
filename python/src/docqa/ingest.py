@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from docqa.convert import html_fields, html_to_markdown
-from docqa.pdf import needs_ocr, pdf_fields, pdf_to_markdown
+from docqa.pdf import needs_ocr, pdf_to_markdown
 
 # The formats ingest can turn into Markdown.
 FORMATS = (".md", ".html", ".pdf")
@@ -77,7 +77,9 @@ def to_markdown(path: Path) -> str:
 def own_fields(path: Path) -> dict[str, str]:
     """The metadata fields the file carries itself."""
     if path.suffix == ".pdf":
-        return pdf_fields(path)
+        # A PDF's dates say when the file was made, not when its text
+        # changed, and its Author is often whoever made the file.
+        return {}
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".html":
         return html_fields(text)

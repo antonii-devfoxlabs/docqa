@@ -120,7 +120,7 @@ def test_convert_prints_the_markdown_of_a_pdf(
 ) -> None:
     run(monkeypatch, "convert", str(SAMPLES / "harbour-leaflet.pdf"))
     lines = capsys.readouterr().out.splitlines()
-    assert lines[6:10] == [
+    assert lines[:4] == [
         "# Harbour teapots: care and use",
         "Harbour Small and Harbour Large, from 5 October 2026",
         "## Before the first pot",
@@ -164,28 +164,22 @@ def test_ingest_names_the_repeats_it_leaves_out(
     )
 
 
-def test_convert_prints_the_metadata_as_front_matter(
+def test_convert_leaves_the_front_matter_out(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     run(monkeypatch, "convert", str(DOCUMENTS / "kilnworth-price-list.md"))
-    lines = capsys.readouterr().out.splitlines()
-    assert lines[:7] == [
-        "---",
-        "title: Kilnworth Ceramics price list",
-        "date: 2025-03-01",
-        "author: Kilnworth Ceramics Ltd",
-        "access: staff",
-        "---",
-        "# Kilnworth Ceramics price list",
-    ]
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first == "# Kilnworth Ceramics price list"
 
 
-def test_convert_leaves_an_unknown_date_empty(
+def test_ingest_gives_a_pdf_no_date(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    run(monkeypatch, "convert", str(SAMPLES / "returns-policy.pdf"))
+    run(monkeypatch, "ingest", str(SAMPLES))
     lines = capsys.readouterr().out.splitlines()
-    assert lines[2:5] == ["date:", "author:", "access: public"]
+    assert lines[0] == (
+        "harbour-leaflet.pdf         5 passages  no date     public"
+    )
 
 
 def test_ingest_prints_each_file_with_its_date_and_access(
