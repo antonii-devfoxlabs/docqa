@@ -30,6 +30,21 @@ def test_ingest_counts_passages_per_file(
     )
 
 
+def test_ingest_names_the_files_it_skips(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "policy.html").write_text("<h1>Policy</h1><p>60 days.</p>")
+    (tmp_path / "policy.pdf").write_bytes(b"%PDF-1.7")
+    run(monkeypatch, "ingest", str(tmp_path))
+    assert capsys.readouterr().out == (
+        "policy.html                 1 passage\n"
+        "1 file, 1 passage\n"
+        "skipped policy.pdf: not Markdown or HTML\n"
+    )
+
+
 def test_ingest_reads_the_ten_shop_documents(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

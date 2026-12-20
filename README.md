@@ -8,10 +8,12 @@ module.
 
 ## The documents
 
-`documents/` holds ten Markdown files for a small online shop that sells
-mugs, teapots and lamp shades: its returns policy, shipping rules, product
+`documents/` holds ten files for a small online shop that sells mugs,
+teapots and lamp shades: its returns policy, shipping rules, product
 guides and two private files (a supplier's price list and part of the
-staff handbook). The shop, its policies and every name in them were
+staff handbook). Nine are Markdown; `shipping.html` is the shipping page
+as the shop's help centre serves it, menu, cookie banner and footer
+included. The shop, its policies and every name in them were
 written for the course; they describe no real shop or person.
 
 ## Install
@@ -29,9 +31,18 @@ uv sync
 uv run docqa ingest ../documents
 ```
 
-reads every Markdown file in the folder, cuts each into passages (one for
-each heading, each keeping the file it came from) and prints how many
-passages each file gave.
+reads every Markdown and HTML file in the folder, turns each web page into
+Markdown first (`src/docqa/convert.py`), cuts each file into passages (one
+for each heading, each keeping the file it came from) and prints how many
+passages each file gave. It names every file it skipped: PDFs and Word
+files are not read yet.
+
+`samples/` holds the returns policy as a web page, a PDF and a Word file,
+to compare what each format keeps on the way to text:
+
+```bash
+uv run docqa ingest ../samples
+```
 
 ## Search and ask
 

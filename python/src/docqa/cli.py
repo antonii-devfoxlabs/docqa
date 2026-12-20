@@ -7,12 +7,12 @@ from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
 
 from docqa.generate import cited_sources, generate
-from docqa.ingest import Passage, load_passages
+from docqa.ingest import Passage, load_passages, unread_files
 from docqa.search import build_index, search
 
 
 def read_folder(folder: Path) -> list[Passage]:
-    """Ingest every Markdown file in folder, or stop if it is not one."""
+    """Ingest every file in folder that it can read, or stop if no folder."""
     if not folder.is_dir():
         sys.exit(f"docqa: {folder} is not a folder")
     return load_passages(folder)
@@ -25,7 +25,8 @@ def main() -> None:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     ingest = commands.add_parser(
-        "ingest", help="cut every Markdown file in a folder into passages"
+        "ingest",
+        help="cut every Markdown and HTML file in a folder into passages",
     )
     ingest.add_argument("folder", type=Path, help="the documents' folder")
     for name, text in [
@@ -50,7 +51,11 @@ def main() -> None:
         for source, count in counts.items():
             word = "passage" if count == 1 else "passages"
             print(f"{source:<26} {count:>2} {word}")
-        print(f"{len(counts)} files, {len(passages)} passages")
+        files = "file" if len(counts) == 1 else "files"
+        total = "passage" if len(passages) == 1 else "passages"
+        print(f"{len(counts)} {files}, {len(passages)} {total}")
+        for name in unread_files(options.folder):
+            print(f"skipped {name}: not Markdown or HTML")
         return
 
     passages = read_folder(options.documents)
