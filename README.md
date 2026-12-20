@@ -1,0 +1,46 @@
+# DocQA
+
+DocQA answers questions from a set of documents and says which document
+each answer came from. It is the project of AI Engineering, Level 2 (RAG,
+Evals and Data), on devfoxlabs: each module of the course adds one piece,
+and the tag `m01`, `m02`, … holds the code as it stood at the end of that
+module.
+
+## The documents
+
+`documents/` holds ten Markdown files for a small online shop that sells
+mugs, teapots and lamp shades: its returns policy, shipping rules, product
+guides and two private files (a supplier's price list and part of the
+staff handbook). The shop, its policies and every name in them were
+written for the course; they describe no real shop or person.
+
+## Install
+
+You need [uv](https://docs.astral.sh/uv/).
+
+```bash
+cd python
+uv sync
+```
+
+## Ingest the documents
+
+```bash
+uv run docqa ingest ../documents
+```
+
+reads every Markdown file in the folder, cuts each into passages (one for
+each heading, each keeping the file it came from) and prints how many
+passages each file gave.
+
+## Checks
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src tests
+uv run pytest
+```
+
+The tests never call a model, so they need no API key. GitHub Actions
+runs the same checks on every push.

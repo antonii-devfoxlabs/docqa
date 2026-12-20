@@ -1,0 +1,83 @@
+from pathlib import Path
+
+from docqa.ingest import Passage, load_passages, split_passages
+
+DOCUMENTS = Path(__file__).parents[2] / "documents"
+
+GIFT_CARDS = """# Gift cards
+
+Sold online, from 10 to 200 euros.
+
+## How long a gift card lasts
+
+Three years from the day it was bought.
+
+## Lost codes
+
+Write to support.
+"""
+
+
+def test_one_passage_for_each_heading() -> None:
+    passages = split_passages("gift-cards.md", GIFT_CARDS)
+    assert [passage.heading for passage in passages] == [
+        "Gift cards",
+        "How long a gift card lasts",
+        "Lost codes",
+    ]
+
+
+def test_every_passage_keeps_its_source() -> None:
+    passages = split_passages("gift-cards.md", GIFT_CARDS)
+    assert {passage.source for passage in passages} == {"gift-cards.md"}
+
+
+def test_the_text_under_a_heading_without_blank_lines() -> None:
+    passages = split_passages("gift-cards.md", GIFT_CARDS)
+    assert passages[1] == Passage(
+        "gift-cards.md",
+        "How long a gift card lasts",
+        "Three years from the day it was bought.",
+    )
+
+
+def test_the_last_section_is_kept() -> None:
+    passages = split_passages("gift-cards.md", GIFT_CARDS)
+    assert passages[-1].text == "Write to support."
+
+
+def test_a_paragraph_break_inside_a_section_stays() -> None:
+    text = "## Refunds\n\nFirst paragraph.\n\nSecond paragraph.\n"
+    passages = split_passages("returns-policy.md", text)
+    assert passages[0].text == "First paragraph.\n\nSecond paragraph."
+
+
+def test_a_heading_with_nothing_under_it_makes_no_passage() -> None:
+    text = "# Title\n\n## Empty\n\n## Full\n\nSome text.\n"
+    passages = split_passages("page.md", text)
+    assert [passage.heading for passage in passages] == ["Full"]
+
+
+def test_an_empty_document_makes_no_passages() -> None:
+    assert split_passages("empty.md", "") == []
+
+
+def test_the_ten_shop_documents() -> None:
+    passages = load_passages(DOCUMENTS)
+    sources = {passage.source for passage in passages}
+    assert len(sources) == 10
+    assert "returns-policy.md" in sources
+    assert all(passage.text for passage in passages)
+
+
+def test_files_are_read_in_name_order() -> None:
+    passages = load_passages(DOCUMENTS)
+    assert passages[0].source == "contact-and-hours.md"
+    assert passages[-1].source == "staff-handbook.md"
+
+
+def test_only_markdown_files_are_read(tmp_path: Path) -> None:
+    (tmp_path / "notes.txt").write_text("# Not a document\n\nSkip me.\n")
+    (tmp_path / "page.md").write_text("# Page\n\nRead me.\n")
+    passages = load_passages(tmp_path)
+    assert [passage.source for passage in passages] == ["page.md"]
