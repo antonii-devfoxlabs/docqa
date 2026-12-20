@@ -1,0 +1,141 @@
+import math
+import sys
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from sentence_transformers import SentenceTransformer
+
+from docqa import embed as embed_module
+from docqa.cli import main
+from docqa.similarity import cosine, distance, dot, length, nearest
+
+QUESTION = [1.0, 0.0]  # the hand-made map: returns words, delivery words
+LONG_RETURNS = [3.0, 0.0]  # the same direction, three times as long
+MIXED = [1.0, 1.0]  # half returns, half delivery
+DELIVERY = [0.0, 2.0]  # delivery only
+
+
+def test_dot_multiplies_number_by_number_and_adds_up() -> None:
+    assert dot([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]) == 32.0
+
+
+def test_length_is_the_square_root_of_the_dot_with_itself() -> None:
+    assert length([3.0, 4.0]) == 5.0
+
+
+def test_cosine_is_1_for_one_direction_whatever_the_lengths() -> None:
+    assert cosine(QUESTION, LONG_RETURNS) == 1.0
+
+
+def test_cosine_is_0_at_a_right_angle_and_minus_1_opposite() -> None:
+    assert cosine(QUESTION, DELIVERY) == 0.0
+    assert cosine(QUESTION, [-2.0, 0.0]) == -1.0
+
+
+def test_distance_is_the_straight_line_between_the_points() -> None:
+    assert distance([0.0, 0.0], [3.0, 4.0]) == 5.0
+    assert distance(MIXED, MIXED) == 0.0
+
+
+def test_vectors_of_two_lengths_cannot_be_measured() -> None:
+    with pytest.raises(ValueError):
+        dot([1.0, 2.0], [1.0, 2.0, 3.0])
+    with pytest.raises(ValueError):
+        distance([1.0, 2.0], [1.0, 2.0, 3.0])
+
+
+def test_the_three_measures_disagree_when_lengths_differ() -> None:
+    passages = [LONG_RETURNS, MIXED, DELIVERY]
+    by_cosine = [cosine(QUESTION, passage) for passage in passages]
+    by_dot = [dot(QUESTION, passage) for passage in passages]
+    by_distance = [distance(QUESTION, passage) for passage in passages]
+    assert by_cosine.index(max(by_cosine)) == 0
+    assert by_dot == [3.0, 1.0, 0.0]
+    # The nearest point is the mixed passage, not the returns one.
+    assert by_distance.index(min(by_distance)) == 1
+
+
+def test_for_vectors_of_length_1_the_measures_agree() -> None:
+    first = [0.6, 0.8]
+    second = [1.0, 0.0]
+    assert dot(first, second) == pytest.approx(cosine(first, second))
+    assert distance(first, second) == pytest.approx(
+        math.sqrt(2 - 2 * cosine(first, second))
+    )
+
+
+def test_nearest_ranks_by_cosine_best_first() -> None:
+    found = nearest(QUESTION, [DELIVERY, MIXED, LONG_RETURNS])
+    assert [number for number, _ in found] == [3, 2, 1]
+    assert found[0][1] == 1.0
+
+
+def test_nearest_keeps_k_and_breaks_ties_by_passage_number() -> None:
+    vectors = [DELIVERY, LONG_RETURNS, [0.0, 5.0], QUESTION]
+    assert nearest(QUESTION, vectors, k=2) == [(2, 1.0), (4, 1.0)]
+
+
+class MapModel:
+    """Stands in for the embedding model: passage 74, "Unused items", and
+    the mug question point one way, every other text the other way."""
+
+    def encode(self, texts: list[str]) -> list[list[float]]:
+        return [
+            [1.0, 0.0]
+            if text.startswith(("Unused items", "How long can"))
+            else [0.0, 1.0]
+            for text in texts
+        ]
+
+
+def map_model() -> SentenceTransformer:
+    return cast(SentenceTransformer, MapModel())
+
+
+def run(monkeypatch: pytest.MonkeyPatch, *arguments: str) -> None:
+    monkeypatch.setattr(sys, "argv", ["docqa", *arguments])
+    main()
+
+
+def test_search_by_meaning_prints_the_scores(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    monkeypatch.setattr(embed_module, "load_model", map_model)
+    question = "How long can I send a mug back?"
+    folder = str(documents)
+    run(monkeypatch, "search", question, "--meaning", "--documents", folder)
+    assert capsys.readouterr().out == (
+        " 74  1.000    public  2026-12-01  returns-policy.md, Unused items\n"
+        "  1  0.000    public  2026-09-14  contact-and-hours.md,"
+        " Contact and opening hours\n"
+        "  2  0.000    public  2026-09-14  contact-and-hours.md,"
+        " Email\n"
+    )
+
+
+def test_ask_by_meaning_sends_the_passages_found_by_meaning(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from test_generate import fake_client
+
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    sent: list[dict[str, Any]] = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    monkeypatch.setattr(embed_module, "load_model", map_model)
+    question = "How long can I send a mug back?"
+    folder = str(documents)
+    run(monkeypatch, "ask", question, "--meaning", "--documents", folder)
+    prompt = sent[0]["messages"][0]["content"]
+    assert "[1] returns-policy.md, Returns policy, 2026-12-01" in prompt
+    assert "Unused items\nYou can return an unused item" in prompt

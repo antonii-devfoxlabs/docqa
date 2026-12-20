@@ -16,6 +16,7 @@ from docqa.ingest import (
     without_duplicates,
 )
 from docqa.search import build_index, search
+from docqa.similarity import nearest
 from docqa.store import load_store, refresh, store_path, stored_passages
 
 
@@ -67,6 +68,11 @@ def main() -> None:
             type=Path,
             default=Path("../documents"),
             help="the documents' folder (default: ../documents)",
+        )
+        command.add_argument(
+            "--meaning",
+            action="store_true",
+            help="find passages by meaning, with the embedding model",
         )
     options = parser.parse_args()
 
@@ -129,15 +135,29 @@ def main() -> None:
         return
 
     passages = read_store(options.documents)
-    found = search(build_index(passages), options.question)
-    if options.command == "search":
-        for number, shared in found:
-            passage = passages[number - 1]
+    # Each result: the passage number, and how close it is, as text.
+    found: list[tuple[int, str]] = []
+    if options.meaning:
+        # Imported here, so a search by keywords never waits for PyTorch.
+        from docqa.embed import embed, load_model, passage_text
+
+        model = load_model()
+        texts = [passage_text(passage) for passage in passages]
+        vectors = embed(model, texts)
+        [question] = embed(model, [options.question])
+        for number, score in nearest(question, vectors):
+            found.append((number, f"{score:.3f}"))
+    else:
+        for number, shared in search(build_index(passages), options.question):
             word = "word" if shared == 1 else "words"
+            found.append((number, f"{shared} {word}"))
+    if options.command == "search":
+        for number, closeness in found:
+            passage = passages[number - 1]
             meta = passage.meta
             tags = f"{meta.access:<6}  {meta.date or 'no date':<10}"
             where = f"{passage.source}, {passage.heading}"
-            print(f"{number:>3}  {shared} {word:<5}  {tags}  {where}")
+            print(f"{number:>3}  {closeness:<7}  {tags}  {where}")
         return
 
     load_dotenv(find_dotenv(usecwd=True))
