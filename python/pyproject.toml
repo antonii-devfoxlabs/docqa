@@ -7,6 +7,8 @@ dependencies = [
     "anthropic>=2.8.0",
     "pdfplumber>=0.11.11",
     "python-dotenv>=1.2.4",
+    "sentence-transformers>=6.3.0",
+    "torch>=2.16.0",
 ]
 
 [project.scripts]
@@ -27,6 +29,17 @@ strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# On Linux, PyTorch's own index has builds without NVIDIA's CUDA libraries:
+# about 200 MB to download instead of several gigabytes. macOS and Windows
+# builds from PyPI are already CPU-only.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [dependency-groups]
 dev = [
