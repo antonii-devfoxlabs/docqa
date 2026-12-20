@@ -7,12 +7,12 @@ from docqa.ingest import (
     first_heading,
     front_matter,
     load_passages,
+    own_fields,
     read_access,
     read_metadata,
     skipped_files,
     to_markdown,
 )
-from docqa.pdf import pdf_fields
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
 SAMPLES = Path(__file__).parents[2] / "samples"
@@ -149,8 +149,8 @@ def test_the_shipping_page_has_its_date_and_author() -> None:
 
 def test_a_pdf_gives_no_date_from_when_the_file_was_made() -> None:
     # The sample has a CreationDate, which says when it was generated.
-    assert pdf_fields(SAMPLES / "returns-policy.pdf") == {}
     path = SAMPLES / "returns-policy.pdf"
+    assert own_fields(path) == {}
     assert read_metadata(path, to_markdown(path), set()).date == ""
 
 

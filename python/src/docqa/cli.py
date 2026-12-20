@@ -11,8 +11,6 @@ from docqa.ingest import (
     Metadata,
     Passage,
     load_passages,
-    read_access,
-    read_metadata,
     skip_reason,
     skipped_files,
     to_markdown,
@@ -90,17 +88,7 @@ def main() -> None:
         reason = skip_reason(options.file)
         if reason:
             sys.exit(f"docqa: cannot read {options.file.name}: {reason}")
-        markdown = to_markdown(options.file)
-        public = read_access(options.file.parent)
-        meta = read_metadata(options.file, markdown, public)
-        # The metadata first, written as front matter, then the text.
-        print("---")
-        print(f"title: {meta.title}")
-        print(f"date: {meta.date}".strip())
-        print(f"author: {meta.author}".strip())
-        print(f"access: {meta.access}")
-        print("---")
-        print(markdown, end="")
+        print(to_markdown(options.file), end="")
         return
 
     passages, _ = read_folder(options.documents)

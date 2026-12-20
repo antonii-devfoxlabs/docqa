@@ -82,10 +82,10 @@ heading, or the file name), the day its text last changed, its author, and
 who may read it. The date and the author come from the file itself: a
 Markdown file's front matter (`date:` and `author:` lines between two `---`
 lines at the top), a web page's `<meta name="author">` and
-`<meta property="article:modified_time">`, a PDF's `Author` field. A PDF's
+`<meta property="article:modified_time">`. A PDF's fields are not read: its
 `CreationDate` and `ModDate` say when the file was made or saved, not when
-its text changed, so they are not read; neither is the file's modified time,
-which changes whenever the file is copied. A date nobody wrote stays empty.
+its text changed, and its `Author` is often whoever made the file. Neither is
+the file's modified time read, which changes whenever the file is copied. A date nobody wrote stays empty.
 
 Who may read a document is not written in the document. Each folder's
 `access.toml` lists the files everyone may read (`public = [...]`); a file
