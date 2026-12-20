@@ -89,7 +89,7 @@ class MapModel:
         ]
 
 
-def map_model() -> SentenceTransformer:
+def map_model(name: str = "") -> SentenceTransformer:
     return cast(SentenceTransformer, MapModel())
 
 
@@ -116,6 +116,33 @@ def test_search_by_meaning_prints_the_scores(
         "  2  0.000    public  2026-09-14  contact-and-hours.md,"
         " Email\n"
     )
+
+
+def test_search_by_meaning_loads_docqa_model_or_the_one_named(
+    monkeypatch: pytest.MonkeyPatch, documents: Path
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    loaded: list[str] = []
+
+    def record(name: str = "") -> SentenceTransformer:
+        loaded.append(name)
+        return map_model()
+
+    monkeypatch.setattr(embed_module, "load_model", record)
+    folder = str(documents)
+    run(monkeypatch, "search", "mug", "--meaning", "--documents", folder)
+    other = "sentence-transformers/all-MiniLM-L6-v2"
+    run(
+        monkeypatch,
+        "search",
+        "mug",
+        "--meaning",
+        "--model",
+        other,
+        "--documents",
+        folder,
+    )
+    assert loaded == [embed_module.MODEL, other]
 
 
 def test_ask_by_meaning_sends_the_passages_found_by_meaning(

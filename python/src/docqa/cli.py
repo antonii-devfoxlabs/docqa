@@ -57,6 +57,8 @@ def main() -> None:
         "embed", help="print the vector the embedding model makes of a text"
     )
     embed_command.add_argument("text", help="the text, in quotes")
+    model_help = "the embedding model's name (default: DocQA's model)"
+    embed_command.add_argument("--model", help=model_help)
     for name, text in [
         ("search", "show the passages a question finds"),
         ("ask", "answer a question from the documents, with sources"),
@@ -74,6 +76,7 @@ def main() -> None:
             action="store_true",
             help="find passages by meaning, with the embedding model",
         )
+        command.add_argument("--model", help=model_help)
     options = parser.parse_args()
 
     if options.command == "ingest":
@@ -129,8 +132,9 @@ def main() -> None:
         # Imported here, so ingest, search and ask never wait for PyTorch.
         from docqa.embed import MODEL, embed, load_model
 
-        [vector] = embed(load_model(), [options.text])
-        print(f"{len(vector)} numbers from {MODEL}")
+        model_name = options.model or MODEL
+        [vector] = embed(load_model(model_name), [options.text])
+        print(f"{len(vector)} numbers from {model_name}")
         print("first 8:", " ".join(f"{number:7.4f}" for number in vector[:8]))
         return
 
@@ -139,9 +143,9 @@ def main() -> None:
     found: list[tuple[int, str]] = []
     if options.meaning:
         # Imported here, so a search by keywords never waits for PyTorch.
-        from docqa.embed import embed, load_model, passage_text
+        from docqa.embed import MODEL, embed, load_model, passage_text
 
-        model = load_model()
+        model = load_model(options.model or MODEL)
         texts = [passage_text(passage) for passage in passages]
         vectors = embed(model, texts)
         [question] = embed(model, [options.question])

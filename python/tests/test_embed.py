@@ -23,7 +23,7 @@ class FakeModel:
         return [[len(text), 0.5, -1] for text in texts]
 
 
-def fake() -> SentenceTransformer:
+def fake(name: str = "") -> SentenceTransformer:
     return cast(SentenceTransformer, FakeModel())
 
 
@@ -50,8 +50,10 @@ def test_passage_text_puts_the_heading_before_the_text() -> None:
     assert passage_text(passage) == "Unused items\n60 days."
 
 
-def test_the_model_is_the_open_weight_minilm() -> None:
-    assert embed_module.MODEL == "sentence-transformers/all-MiniLM-L6-v2"
+def test_the_model_is_the_multilingual_granite() -> None:
+    assert embed_module.MODEL == (
+        "ibm-granite/granite-embedding-107m-multilingual"
+    )
 
 
 def test_embed_command_prints_the_length_and_the_first_numbers(
@@ -62,9 +64,29 @@ def test_embed_command_prints_the_length_and_the_first_numbers(
     monkeypatch.setattr(sys, "argv", ["docqa", "embed", "mug"])
     main()
     assert capsys.readouterr().out == (
-        "3 numbers from sentence-transformers/all-MiniLM-L6-v2\n"
+        "3 numbers from ibm-granite/granite-embedding-107m-multilingual\n"
         "first 8:  3.0000  0.5000 -1.0000\n"
     )
+
+
+def test_embed_command_loads_the_model_named_by_model(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    loaded: list[str] = []
+
+    def record(name: str = "") -> SentenceTransformer:
+        loaded.append(name)
+        return fake()
+
+    monkeypatch.setattr(embed_module, "load_model", record)
+    name = "sentence-transformers/all-MiniLM-L6-v2"
+    monkeypatch.setattr(
+        sys, "argv", ["docqa", "embed", "mug", "--model", name]
+    )
+    main()
+    assert loaded == [name]
+    assert capsys.readouterr().out.startswith(f"3 numbers from {name}\n")
 
 
 def test_the_command_line_does_not_load_pytorch_until_embed() -> None:
@@ -79,3 +101,21 @@ def test_the_command_line_does_not_load_pytorch_until_embed() -> None:
         check=True,
     )
     assert loaded.stdout == "False\n"
+
+
+def test_load_model_runs_the_model_in_32_bit_numbers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Granite is stored in 16-bit numbers; run in them, its vectors are
+    # not of length 1, and cosine and the dot product disagree.
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def record(name: str, **options: Any) -> SentenceTransformer:
+        calls.append((name, options))
+        return fake()
+
+    monkeypatch.setattr(embed_module, "SentenceTransformer", record)
+    embed_module.load_model()
+    assert calls == [
+        (embed_module.MODEL, {"model_kwargs": {"dtype": "float32"}})
+    ]
