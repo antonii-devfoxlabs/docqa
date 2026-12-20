@@ -1,8 +1,6 @@
 import shutil
 from pathlib import Path
 
-import pytest
-
 from docqa.ingest import Passage, load_passages, skipped_files, split_passages
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
@@ -121,12 +119,9 @@ def test_a_pdf_is_cut_at_its_headings(tmp_path: Path) -> None:
     ]
 
 
-def test_a_scan_is_skipped_without_tesseract(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_scan_is_skipped_with_its_reason(tmp_path: Path) -> None:
     shutil.copy(SAMPLES / "kilnworth-letter.pdf", tmp_path)
-    monkeypatch.setattr(shutil, "which", lambda name: None)
     assert load_passages(tmp_path) == []
     assert skipped_files(tmp_path) == {
-        "kilnworth-letter.pdf": "a scan, and Tesseract is not installed"
+        "kilnworth-letter.pdf": "a scan, with no text layer to read"
     }
