@@ -52,6 +52,10 @@ def main() -> None:
     convert.add_argument(
         "file", type=Path, help="a Markdown, HTML or PDF file"
     )
+    embed_command = commands.add_parser(
+        "embed", help="print the vector the embedding model makes of a text"
+    )
+    embed_command.add_argument("text", help="the text, in quotes")
     for name, text in [
         ("search", "show the passages a question finds"),
         ("ask", "answer a question from the documents, with sources"),
@@ -113,6 +117,15 @@ def main() -> None:
         if reason:
             sys.exit(f"docqa: cannot read {options.file.name}: {reason}")
         print(to_markdown(options.file), end="")
+        return
+
+    if options.command == "embed":
+        # Imported here, so ingest, search and ask never wait for PyTorch.
+        from docqa.embed import MODEL, embed, load_model
+
+        [vector] = embed(load_model(), [options.text])
+        print(f"{len(vector)} numbers from {MODEL}")
+        print("first 8:", " ".join(f"{number:7.4f}" for number in vector[:8]))
         return
 
     passages = read_store(options.documents)

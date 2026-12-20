@@ -26,6 +26,11 @@ cd python
 uv sync
 ```
 
+The embedding model's libraries (PyTorch and sentence-transformers) make
+this the biggest step: about 1 GB of disk on a Mac. On Linux, uv takes
+PyTorch from PyTorch's own index of CPU-only builds (`[tool.uv.sources]`
+in `pyproject.toml`), which leaves out NVIDIA's GPU libraries.
+
 ## Ingest the documents
 
 ```bash
@@ -167,6 +172,22 @@ an Anthropic API key: copy it into a file `python/.env` as
 keyword matching on purpose: Module 1 of the course ends by showing the
 questions it misses.
 
+## Embed a text
+
+```bash
+uv run docqa embed "How long can I send a mug back?"
+```
+
+turns the text into a vector with an embedding model,
+[all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
+(open weights, Apache 2.0 licence), and prints how many numbers the vector
+has and the first eight. The model runs on your computer: the first run
+downloads it from Hugging Face (about 90 MB) and keeps it in the download
+cache, so later runs do not download it again. Every text gives 384 numbers, a
+one-word text and a whole passage alike; texts with the same meaning get
+vectors that lie close together, even when they share no word. Only
+`embed` loads PyTorch, so `ingest`, `search` and `ask` stay quick.
+
 ## Checks
 
 ```bash
@@ -176,5 +197,6 @@ uv run mypy src tests
 uv run pytest
 ```
 
-The tests never call a model, so they need no API key. GitHub Actions
+The tests never call a model, so they need no API key; the embedding tests
+use a stand-in model, so they download nothing. GitHub Actions
 runs the same checks on every push.
