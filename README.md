@@ -37,8 +37,15 @@ for each heading, each keeping the file it came from) and prints how many
 passages each file gave. It names every file it skipped: PDFs and Word
 files are not read yet.
 
-`samples/` holds the returns policy as a web page, a PDF and a Word file,
-to compare what each format keeps on the way to text:
+`samples/` holds the returns policy (`documents/returns-policy.md`) as a
+web page, a PDF and a Word file, with a short "At a glance" table added:
+the web page has a menu, a cookie banner and a footer around the content,
+the PDF a header and a page number on each of its three A5 pages, and the
+Word draft a header, a footer and one tracked change ("30" deleted, "60"
+inserted). They were generated from the Markdown file with fpdf2 and
+python-docx (the tracked change was added to the XML by hand). They are
+not part of the documents DocQA answers from; they show what ingest reads
+and skips:
 
 ```bash
 uv run docqa ingest ../samples

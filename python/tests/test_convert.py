@@ -13,6 +13,13 @@ def test_headings_become_markdown_headings() -> None:
     )
 
 
+def test_every_heading_level_is_marked() -> None:
+    html = "<h4>Four</h4><h5>Five</h5><h6>Six</h6>"
+    assert html_to_markdown(html) == (
+        "#### Four\n\n##### Five\n\n###### Six\n"
+    )
+
+
 def test_a_paragraph_becomes_one_line_with_spaces_squeezed() -> None:
     html = "<p>Three years\n      from the   day it was bought.</p>"
     assert html_to_markdown(html) == (
