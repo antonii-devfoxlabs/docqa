@@ -1,12 +1,13 @@
 from pathlib import Path
 
+from helpers import read_all
+
 from docqa.convert import html_fields
 from docqa.ingest import (
     Metadata,
     day,
     first_heading,
     front_matter,
-    load_passages,
     own_fields,
     read_access,
     read_metadata,
@@ -89,7 +90,7 @@ def test_a_file_access_toml_does_not_name_is_for_staff(
     (tmp_path / "access.toml").write_text('public = ["policy.md"]\n')
     (tmp_path / "policy.md").write_text(POLICY)
     (tmp_path / "new-page.md").write_text("# New page\n\nHello.\n")
-    passages = load_passages(tmp_path)
+    passages = read_all(tmp_path)
     assert [p.meta.access for p in passages] == ["staff", "public"]
 
 
@@ -160,13 +161,13 @@ def test_access_toml_is_not_named_as_a_skipped_file() -> None:
 
 def test_the_private_documents_are_for_staff() -> None:
     staff = {
-        p.source for p in load_passages(DOCUMENTS) if p.meta.access == "staff"
+        p.source for p in read_all(DOCUMENTS) if p.meta.access == "staff"
     }
     assert staff == {"kilnworth-price-list.md", "staff-handbook.md"}
 
 
 def test_every_passage_of_a_document_carries_its_metadata() -> None:
-    passages = load_passages(DOCUMENTS)
+    passages = read_all(DOCUMENTS)
     teapots = [p for p in passages if p.heading == "Teapots"]
     assert teapots[0].meta == Metadata(
         "Kilnworth Ceramics price list",

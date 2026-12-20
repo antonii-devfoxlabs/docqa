@@ -1,6 +1,8 @@
 from pathlib import Path
 
-from docqa.ingest import Metadata, Passage, load_passages
+from helpers import read_all
+
+from docqa.ingest import Metadata, Passage
 from docqa.search import build_index, search, words
 
 META = Metadata("Returns policy", "2026-12-01", "", "public")
@@ -56,7 +58,7 @@ def test_a_question_with_no_known_word_finds_nothing() -> None:
 
 
 def test_the_returns_question_finds_unused_items_first() -> None:
-    passages = load_passages(DOCUMENTS)
+    passages = read_all(DOCUMENTS)
     found = search(
         build_index(passages),
         "How many days do I have to return an unused mug?",
@@ -71,7 +73,7 @@ def test_the_returns_question_finds_unused_items_first() -> None:
 def test_other_words_for_the_same_thing_miss_the_passage() -> None:
     # The miss the lesson shows: "send a mug back" shares no word with
     # "Unused items", so keyword matching never returns it.
-    passages = load_passages(DOCUMENTS)
+    passages = read_all(DOCUMENTS)
     found = search(build_index(passages), "How long can I send a mug back?")
     headings = []
     for number, _ in found:

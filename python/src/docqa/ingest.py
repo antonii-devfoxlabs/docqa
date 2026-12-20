@@ -119,9 +119,12 @@ def read_metadata(path: Path, markdown: str, public: set[str]) -> Metadata:
     # Markdown calls it date; web pages often article:modified_time.
     date = day(fields.get("date") or fields.get("article:modified_time", ""))
     author = fields.get("author", "")
-    # A file that access.toml does not name is for staff only.
-    access = "public" if path.name in public else "staff"
-    return Metadata(title, date, author, access)
+    return Metadata(title, date, author, access_of(path.name, public))
+
+
+def access_of(name: str, public: set[str]) -> str:
+    """Who may read the file: a file access.toml does not name is staff."""
+    return "public" if name in public else "staff"
 
 
 def skip_reason(path: Path) -> str:
@@ -134,16 +137,20 @@ def skip_reason(path: Path) -> str:
     return ""
 
 
-def load_passages(folder: Path) -> list[Passage]:
-    """Read every file in folder that ingest can; cut each into passages."""
-    public = read_access(folder)
-    passages = []
-    for path in sorted(folder.iterdir()):
-        if path.is_file() and not skip_reason(path):
-            markdown = to_markdown(path)
-            meta = read_metadata(path, markdown, public)
-            passages.extend(split_passages(path.name, markdown, meta))
-    return passages
+def readable_files(folder: Path) -> list[Path]:
+    """The files in folder that ingest can read, in name order."""
+    return [
+        path
+        for path in sorted(folder.iterdir())
+        if path.is_file() and not skip_reason(path)
+    ]
+
+
+def read_file(path: Path, public: set[str]) -> list[Passage]:
+    """Turn one file into Markdown, read its metadata, cut it up."""
+    markdown = to_markdown(path)
+    meta = read_metadata(path, markdown, public)
+    return split_passages(path.name, markdown, meta)
 
 
 def passage_key(passage: Passage) -> str:

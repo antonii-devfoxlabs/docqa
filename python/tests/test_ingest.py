@@ -2,11 +2,11 @@ import shutil
 from pathlib import Path
 
 import pytest
+from helpers import read_all
 
 from docqa.ingest import (
     Metadata,
     Passage,
-    load_passages,
     passage_key,
     skipped_files,
     split_passages,
@@ -80,7 +80,7 @@ def test_an_empty_document_makes_no_passages() -> None:
 
 
 def test_the_ten_shop_documents() -> None:
-    passages = load_passages(DOCUMENTS)
+    passages = read_all(DOCUMENTS)
     sources = {passage.source for passage in passages}
     assert len(sources) == 10
     assert "returns-policy.md" in sources
@@ -88,7 +88,7 @@ def test_the_ten_shop_documents() -> None:
 
 
 def test_files_are_read_in_name_order() -> None:
-    passages = load_passages(DOCUMENTS)
+    passages = read_all(DOCUMENTS)
     assert passages[0].source == "contact-and-hours.md"
     assert passages[-1].source == "staff-handbook.md"
 
@@ -97,7 +97,7 @@ def test_only_markdown_html_and_pdf_files_are_read(tmp_path: Path) -> None:
     (tmp_path / "notes.txt").write_text("# Not a document\n\nSkip me.\n")
     (tmp_path / "page.md").write_text("# Page\n\nRead me.\n")
     (tmp_path / "web.html").write_text("<h1>Web</h1><p>Read me too.</p>")
-    passages = load_passages(tmp_path)
+    passages = read_all(tmp_path)
     assert [passage.source for passage in passages] == ["page.md", "web.html"]
 
 
@@ -106,7 +106,7 @@ def test_a_web_page_is_cut_at_its_headings(tmp_path: Path) -> None:
         "<nav>Shop</nav><h1>Help</h1><p>Intro.</p>"
         "<h2>Refunds</h2><p>14 days.</p>"
     )
-    assert load_passages(tmp_path) == [
+    assert read_all(tmp_path) == [
         Passage("help.html", "Help", "Intro.", STAFF_HELP),
         Passage("help.html", "Refunds", "14 days.", STAFF_HELP),
     ]
@@ -124,7 +124,7 @@ def test_skipped_files_names_what_ingest_skips(tmp_path: Path) -> None:
 
 def test_a_pdf_is_cut_at_its_headings(tmp_path: Path) -> None:
     shutil.copy(SAMPLES / "harbour-leaflet.pdf", tmp_path)
-    headings = [passage.heading for passage in load_passages(tmp_path)]
+    headings = [passage.heading for passage in read_all(tmp_path)]
     assert headings == [
         "Harbour teapots: care and use",
         "Before the first pot",
@@ -139,7 +139,7 @@ def test_a_scan_is_skipped_without_tesseract(
 ) -> None:
     shutil.copy(SAMPLES / "kilnworth-letter.pdf", tmp_path)
     monkeypatch.setattr(shutil, "which", lambda name: None)
-    assert load_passages(tmp_path) == []
+    assert read_all(tmp_path) == []
     assert skipped_files(tmp_path) == {
         "kilnworth-letter.pdf": "a scan, and Tesseract is not installed"
     }
@@ -167,7 +167,7 @@ def test_the_same_text_under_another_heading_is_kept() -> None:
 
 
 def test_the_policy_pdf_repeats_the_web_page_but_one_passage() -> None:
-    passages = load_passages(SAMPLES)
+    passages = read_all(SAMPLES)
     kept, repeats = without_duplicates(passages)
     pdf_kept = [p.heading for p in kept if p.source == "returns-policy.pdf"]
     assert pdf_kept == ["Packing a return"]  # the web page has a picture
