@@ -36,6 +36,12 @@ class MarkdownWriter(HTMLParser):
         elif tag in BLOCKS:
             self.end_block()
             self.prefix = BLOCKS[tag]
+        elif tag == "img" and not self.skipping:
+            # alt is the picture's words, written by the page's author.
+            # alt="" marks a picture that only decorates: nothing to keep.
+            alt = dict(attrs).get("alt") or ""
+            if alt.strip():
+                self.text += f" [Picture: {alt}] "
 
     def handle_endtag(self, tag: str) -> None:
         if tag in SKIP:

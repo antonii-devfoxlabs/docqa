@@ -87,3 +87,23 @@ def test_the_shipping_page_keeps_its_text() -> None:
         " Union. Orders to the United Kingdom, Norway and Switzerland"
         " always pay 8.90 euros."
     )
+
+
+def test_a_pictures_alt_text_is_kept() -> None:
+    page = '<p>Pack it well.</p><img src="box.png" alt="A mug in its box">'
+    assert html_to_markdown(page) == (
+        "Pack it well.\n\n[Picture: A mug in its box]\n"
+    )
+
+
+def test_a_picture_with_empty_or_no_alt_text_is_left_out() -> None:
+    page = (
+        '<h2><img src="icon.svg" alt=""> Questions</h2>'
+        '<p><img src="dots.png">Write to us.</p>'
+    )
+    assert html_to_markdown(page) == "## Questions\n\nWrite to us.\n"
+
+
+def test_a_picture_in_a_menu_is_left_out() -> None:
+    page = '<nav><img src="logo.png" alt="The shop"></nav><p>Hello.</p>'
+    assert html_to_markdown(page) == "Hello.\n"

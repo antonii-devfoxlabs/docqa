@@ -1,4 +1,5 @@
 import io
+import shutil
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -6,6 +7,7 @@ from typing import Any
 
 import pdfplumber
 from pdfplumber.page import Page
+from pdfplumber.table import Table
 
 # A word as pdfplumber gives it: its text, its size, and where it stands
 # (x0 and x1 for its left and right edges, top for its distance from the
@@ -15,13 +17,57 @@ Line = list[Word]
 
 
 def page_lines(page: Page) -> list[Line]:
-    """The page's words in lines, top to bottom, each left to right."""
+    """The page's lines, top to bottom: its words, tables and pictures."""
+    tables = page.find_tables()
+    rest: Page = page
+    for table in tables:
+        rest = rest.outside_bbox(table.bbox)  # a table's words go in once
     rows: dict[int, Line] = {}
-    for word in page.extract_words(extra_attrs=["size"]):
+    for word in rest.extract_words(extra_attrs=["size"]):
         rows.setdefault(round(word["top"]), []).append(word)
     lines = []
-    for top in sorted(rows):
+    for top in rows:
         lines.append(sorted(rows[top], key=lambda word: word["x0"]))
+    for table in tables:
+        lines += table_lines(table)
+    lines += picture_lines(page)
+    return sorted(lines, key=lambda line: line[0]["top"])
+
+
+def placed(text: str, box: tuple[float, float, float, float]) -> Line:
+    """A line that stands for a table row or a picture, at the box's top."""
+    x0, top, x1, _ = box
+    # Size 0: such a line is never a heading.
+    return [{"text": text, "size": 0.0, "x0": x0, "x1": x1, "top": top}]
+
+
+def table_lines(table: Table) -> list[Line]:
+    """A table as lines, one Markdown row each: | cell | cell |."""
+    lines = []
+    for cells in table.extract():
+        texts = [" ".join((cell or "").split()) for cell in cells]
+        lines.append(placed("| " + " | ".join(texts) + " |", table.bbox))
+    return lines
+
+
+def picture_lines(page: Page) -> list[Line]:
+    """Each picture that holds words, as one line in its place."""
+    lines = []
+    for picture in page.images:
+        box = (
+            picture["x0"],
+            picture["top"],
+            picture["x1"],
+            picture["bottom"],
+        )
+        if shutil.which("tesseract") is None:
+            text = "[Picture: not read, Tesseract is not installed]"
+        else:
+            words = [line[0]["text"] for line in ocr_lines(page.crop(box))]
+            if not words:
+                continue  # a photo or a drawing, with no words in it
+            text = "[Picture: " + " / ".join(words) + "]"
+        lines.append(placed(text, box))
     return lines
 
 
@@ -89,8 +135,16 @@ def mark_headings(lines: list[Line]) -> list[str]:
     """Each line as text; a line bigger than the body text gets #s."""
     if not lines:
         return []
-    sizes = Counter(round(word["size"], 1) for line in lines for word in line)
-    body = sizes.most_common(1)[0][0]  # the size most words have
+    # Table rows, pictures and OCR lines have size 0: they get no vote.
+    sizes = Counter(
+        round(word["size"], 1)
+        for line in lines
+        for word in line
+        if word["size"]
+    )
+    body = 0.0  # only OCR lines: no line is bigger, none is a heading
+    if sizes:
+        body = sizes.most_common(1)[0][0]  # the size most words have
     bigger = {line_size(line) for line in lines if line_size(line) > body}
     levels = sorted(bigger, reverse=True)  # the biggest is #, then ##
     marked = []

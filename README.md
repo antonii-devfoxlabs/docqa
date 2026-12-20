@@ -57,6 +57,16 @@ to (it suggests `C:\Program Files\Tesseract-OCR`) to your `PATH`.
 
 Without Tesseract, ingest skips a scanned PDF and says so.
 
+A table on a PDF page is found by the lines drawn around its cells, and
+comes out as Markdown rows, one row a line with its cells between bars
+(`| Unused item | 60 days | You |`), in the place the table stood; its
+words are not kept a second time as plain text. A web page's table comes
+out the same way. A picture keeps its words: on a web page, its `alt`
+text, as `[Picture: …]` (a picture with `alt=""` only decorates and is
+left out); in a PDF, the words Tesseract reads in it, its lines joined by
+` / `. A picture with no words in it, such as a photo, leaves nothing; on
+a machine without Tesseract, it is marked `[Picture: not read, …]`.
+
 ```bash
 uv run docqa convert ../samples/harbour-leaflet.pdf
 ```
@@ -75,7 +85,13 @@ part of the documents DocQA answers from:
 - `harbour-leaflet.pdf`, a care leaflet for the Harbour teapots in two
   columns, whose text layer runs line by line across both columns;
 - `kilnworth-letter.pdf`, a scanned letter from the supplier: one picture of
-  a page and no text layer.
+  a page and no text layer;
+- `lamp-shades-sheet.pdf`, a one-page product sheet with two pictures: the
+  label inside every shade, whose words ("MAX 10 W") are in the picture
+  only, and a drawing of a shade with no words, under its caption.
+
+The web page also has a picture with `alt` text in "Packing a return",
+and a decorative icon (`alt=""`) in a heading.
 
 They were generated with fpdf2, python-docx and Pillow (the tracked change
 was added to the XML by hand; the letter was drawn, blurred and turned a
