@@ -32,14 +32,14 @@ def crosses(line: Line, middle: float) -> bool:
 
 def reading_order(lines: list[Line], middle: float) -> list[Line]:
     """The lines as a person reads them: in two columns, left one first."""
-    crossing = [line for line in lines if crosses(line, middle)]
-    split = [
-        line
-        for line in lines
-        if not crosses(line, middle)
-        and line[0]["x0"] < middle < line[-1]["x1"]
-    ]
-    if len(split) <= len(crossing):
+    crossing = 0  # lines with a word over the middle
+    split = 0  # lines with words left and right of it, none over it
+    for line in lines:
+        if crosses(line, middle):
+            crossing += 1
+        elif line[0]["x0"] < middle < line[-1]["x1"]:
+            split += 1
+    if split <= crossing:
         return lines  # one column: top to bottom is reading order
     ordered: list[Line] = []
     left: list[Line] = []
@@ -81,7 +81,8 @@ def ocr_lines(page: Page) -> list[Line]:
 
 def line_size(line: Line) -> float:
     """The size of a line's biggest letters, in points."""
-    return round(float(max(word["size"] for word in line)), 1)
+    size: float = max(word["size"] for word in line)
+    return round(size, 1)
 
 
 def mark_headings(lines: list[Line]) -> list[str]:
