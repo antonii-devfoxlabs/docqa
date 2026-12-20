@@ -42,20 +42,7 @@ A PDF's text comes from its text layer, read with
 [pdfplumber](https://github.com/jsvine/pdfplumber): DocQA puts a page in two
 columns back into reading order, left column first, and marks a line as a
 heading when its letters are bigger than the body text. A scanned page has
-no text layer; DocQA reads it with [Tesseract](https://github.com/tesseract-ocr/tesseract),
-an OCR (optical character recognition) program you install yourself:
-
-```bash
-brew install tesseract             # macOS
-sudo apt install tesseract-ocr     # Ubuntu and Debian
-```
-
-On Windows, run the installer from
-[Tesseract at UB Mannheim](https://github.com/UB-Mannheim/tesseract/wiki),
-and add the folder it installs to (it suggests
-`C:\Program Files\Tesseract-OCR`) to your `PATH`.
-
-Without Tesseract, ingest skips a scanned PDF and says so.
+no text layer, so ingest skips a scanned PDF for now and says so.
 
 ```bash
 uv run docqa convert ../samples/harbour-leaflet.pdf

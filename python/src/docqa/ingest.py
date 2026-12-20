@@ -1,4 +1,3 @@
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,8 +50,7 @@ def skip_reason(path: Path) -> str:
     if path.suffix not in FORMATS:
         return "not Markdown, HTML or PDF"
     if path.suffix == ".pdf" and needs_ocr(path):
-        if shutil.which("tesseract") is None:
-            return "a scan, and Tesseract is not installed"
+        return "a scan, with no text layer to read"
     return ""
 
 
