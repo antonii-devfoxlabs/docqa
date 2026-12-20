@@ -1,5 +1,9 @@
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from docqa import pdf
 from docqa.ingest import split_passages
@@ -102,3 +106,26 @@ def test_the_leaflet_is_read_column_by_column() -> None:
 def test_only_the_scan_needs_ocr() -> None:
     assert needs_ocr(SAMPLES / "kilnworth-letter.pdf")
     assert not needs_ocr(SAMPLES / "returns-policy.pdf")
+
+
+def test_ocr_text_is_kept_as_lines_never_headings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_tesseract(*args: Any, **kwargs: Any) -> Any:
+        assert args[0] == ["tesseract", "stdin", "stdout"]
+        assert kwargs["input"].startswith(b"\x89PNG")
+        output = b"Kilnworth Ceramics Ltd\n\nSmall orders\n"
+        return subprocess.CompletedProcess(args[0], 0, output, b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_tesseract)
+    text = pdf_to_markdown(SAMPLES / "kilnworth-letter.pdf")
+    assert text == "Kilnworth Ceramics Ltd\nSmall orders\n"
+
+
+@pytest.mark.skipif(
+    shutil.which("tesseract") is None, reason="Tesseract is not installed"
+)
+def test_tesseract_reads_the_scanned_letter() -> None:
+    text = pdf_to_markdown(SAMPLES / "kilnworth-letter.pdf")
+    assert "Deliveries over the holidays" in text.splitlines()
+    assert "9.50 euros" in text

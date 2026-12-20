@@ -1,3 +1,5 @@
+import io
+import subprocess
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -58,6 +60,25 @@ def reading_order(lines: list[Line], middle: float) -> list[Line]:
     return ordered + left + right
 
 
+def ocr_lines(page: Page) -> list[Line]:
+    """Read a scanned page with Tesseract, an OCR program, line by line."""
+    image = page.to_image(resolution=300).original
+    png = io.BytesIO()
+    image.save(png, format="PNG")
+    result = subprocess.run(
+        ["tesseract", "stdin", "stdout"],
+        input=png.getvalue(),
+        capture_output=True,
+        check=True,
+    )
+    lines = []
+    for text in result.stdout.decode("utf-8").splitlines():
+        if text.strip():
+            # OCR gives no font size: size 0 is never a heading.
+            lines.append([{"text": text.strip(), "size": 0.0}])
+    return lines
+
+
 def line_size(line: Line) -> float:
     """The size of a line's biggest letters, in points."""
     size: float = max(word["size"] for word in line)
@@ -100,5 +121,8 @@ def pdf_to_markdown(path: Path) -> str:
     lines: list[Line] = []
     with pdfplumber.open(path) as pdf:
         for page in pdf.pages:
-            lines += reading_order(page_lines(page), page.width / 2)
+            if is_scan(page):
+                lines += ocr_lines(page)
+            else:
+                lines += reading_order(page_lines(page), page.width / 2)
     return "\n".join(mark_headings(lines)) + "\n"
