@@ -1,3 +1,7 @@
+---
+date: 2026-10-05
+author: Product team
+---
 # The Harbour range
 
 The Harbour range is the shop's newest line of teapots, launched on 5

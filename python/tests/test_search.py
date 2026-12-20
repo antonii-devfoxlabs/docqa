@@ -1,14 +1,20 @@
 from pathlib import Path
 
-from docqa.ingest import Passage, load_passages
+from docqa.ingest import Metadata, Passage, load_passages
 from docqa.search import build_index, search, words
+
+META = Metadata("Returns policy", "2026-12-01", "", "public")
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
 
 PASSAGES = [
-    Passage("returns-policy.md", "Unused items", "Return it within 60 days."),
-    Passage("returns-policy.md", "Return postage", "You pay the postage."),
-    Passage("shipping.md", "Delivery", "Parcels go out in two days."),
+    Passage(
+        "returns-policy.md", "Unused items", "Return it within 60 days.", META
+    ),
+    Passage(
+        "returns-policy.md", "Return postage", "You pay the postage.", META
+    ),
+    Passage("shipping.md", "Delivery", "Parcels go out in two days.", META),
 ]
 
 

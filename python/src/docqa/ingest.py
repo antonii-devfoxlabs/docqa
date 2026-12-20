@@ -1,12 +1,25 @@
+import re
 import shutil
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from docqa.convert import html_to_markdown
-from docqa.pdf import needs_ocr, pdf_to_markdown
+from docqa.convert import html_fields, html_to_markdown
+from docqa.pdf import needs_ocr, pdf_fields, pdf_to_markdown
 
 # The formats ingest can turn into Markdown.
 FORMATS = (".md", ".html", ".pdf")
+
+# The file in a documents folder that says who may read each document.
+ACCESS_FILE = "access.toml"
+
+
+@dataclass
+class Metadata:
+    title: str  # the document's title
+    date: str  # the day its text last changed, as 2026-12-01, or ""
+    author: str  # who wrote it, or ""
+    access: str  # who may read it: "public" or "staff"
 
 
 @dataclass
@@ -14,9 +27,10 @@ class Passage:
     source: str  # the file it came from, such as returns-policy.md
     heading: str  # the heading it sits under
     text: str
+    meta: Metadata  # its document's metadata, the same for every passage
 
 
-def split_passages(source: str, text: str) -> list[Passage]:
+def split_passages(source: str, text: str, meta: Metadata) -> list[Passage]:
     """Cut a Markdown document into passages, one for each heading."""
     passages = []
     heading = ""
@@ -25,15 +39,28 @@ def split_passages(source: str, text: str) -> list[Passage]:
         if line.startswith("#"):
             body = "\n".join(lines).strip()
             if body:
-                passages.append(Passage(source, heading, body))
+                passages.append(Passage(source, heading, body, meta))
             heading = line.lstrip("#").strip()
             lines = []
         else:
             lines.append(line)
     body = "\n".join(lines).strip()
     if body:
-        passages.append(Passage(source, heading, body))
+        passages.append(Passage(source, heading, body, meta))
     return passages
+
+
+def front_matter(text: str) -> tuple[dict[str, str], str]:
+    """The fields between the --- lines at the top, and the text after."""
+    lines = text.splitlines()
+    if not lines or lines[0] != "---" or "---" not in lines[1:]:
+        return {}, text
+    end = lines.index("---", 1)
+    fields = {}
+    for line in lines[1:end]:
+        name, _, value = line.partition(":")
+        fields[name.strip()] = value.strip()
+    return fields, "\n".join(lines[end + 1 :]) + "\n"
 
 
 def to_markdown(path: Path) -> str:
@@ -43,7 +70,56 @@ def to_markdown(path: Path) -> str:
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".html":
         return html_to_markdown(text)
-    return text
+    _, markdown = front_matter(text)
+    return markdown
+
+
+def own_fields(path: Path) -> dict[str, str]:
+    """The metadata fields the file carries itself."""
+    if path.suffix == ".pdf":
+        return pdf_fields(path)
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".html":
+        return html_fields(text)
+    fields, _ = front_matter(text)
+    return fields
+
+
+def day(text: str) -> str:
+    """The first date in text as 2026-12-01, or "" when there is none."""
+    found = re.search(r"(\d{4})-?(\d{2})-?(\d{2})", text)
+    if found is None:
+        return ""
+    return "-".join(found.groups())
+
+
+def first_heading(markdown: str) -> str:
+    """The text of the first # heading, or "" when there is none."""
+    for line in markdown.splitlines():
+        if line.startswith("# "):
+            return line[2:].strip()
+    return ""
+
+
+def read_access(folder: Path) -> set[str]:
+    """The files that everyone may read, from the folder's access.toml."""
+    path = folder / ACCESS_FILE
+    if not path.is_file():
+        return set()
+    with path.open("rb") as file:
+        return set(tomllib.load(file).get("public", []))
+
+
+def read_metadata(path: Path, markdown: str, public: set[str]) -> Metadata:
+    """The document's title, date, author and who may read it."""
+    fields = own_fields(path)
+    title = first_heading(markdown) or path.stem
+    # Markdown calls it date; web pages often article:modified_time.
+    date = day(fields.get("date") or fields.get("article:modified_time", ""))
+    author = fields.get("author", "")
+    # A file that access.toml does not name is for staff only.
+    access = "public" if path.name in public else "staff"
+    return Metadata(title, date, author, access)
 
 
 def skip_reason(path: Path) -> str:
@@ -58,10 +134,13 @@ def skip_reason(path: Path) -> str:
 
 def load_passages(folder: Path) -> list[Passage]:
     """Read every file in folder that ingest can; cut each into passages."""
+    public = read_access(folder)
     passages = []
     for path in sorted(folder.iterdir()):
         if path.is_file() and not skip_reason(path):
-            passages.extend(split_passages(path.name, to_markdown(path)))
+            markdown = to_markdown(path)
+            meta = read_metadata(path, markdown, public)
+            passages.extend(split_passages(path.name, markdown, meta))
     return passages
 
 
@@ -91,7 +170,9 @@ def skipped_files(folder: Path) -> dict[str, str]:
     """The files in folder that ingest leaves out, each with the reason."""
     reasons = {}
     for path in sorted(folder.iterdir()):
-        if path.is_file() and not path.name.startswith("."):
+        if path.name == ACCESS_FILE or path.name.startswith("."):
+            continue
+        if path.is_file():
             reason = skip_reason(path)
             if reason:
                 reasons[path.name] = reason

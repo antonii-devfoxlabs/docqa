@@ -5,12 +5,14 @@ import httpx2
 from anthropic import Anthropic
 
 from docqa.generate import MODEL, build_prompt, cited_sources, generate
-from docqa.ingest import Passage
+from docqa.ingest import Metadata, Passage
+
+META = Metadata("Returns policy", "2026-12-01", "", "public")
 
 FOUND = [
-    Passage("returns-policy.md", "Unused items", "Within 60 days."),
-    Passage("returns-policy.md", "Sale items", "Within 30 days."),
-    Passage("shipping.md", "Delivery", "Two working days."),
+    Passage("returns-policy.md", "Unused items", "Within 60 days.", META),
+    Passage("returns-policy.md", "Sale items", "Within 30 days.", META),
+    Passage("shipping.md", "Delivery", "Two working days.", META),
 ]
 
 # A response shaped like the Messages API's, written for the tests: the
@@ -44,8 +46,22 @@ def fake_client(sent: list[dict[str, Any]]) -> Anthropic:
 
 def test_the_prompt_numbers_each_passage_with_its_source() -> None:
     prompt = build_prompt("How long?", FOUND[:1])
-    assert "[1] returns-policy.md, Unused items\nWithin 60 days." in prompt
+    assert (
+        "[1] returns-policy.md, Returns policy, 2026-12-01\n"
+        "Unused items\nWithin 60 days."
+    ) in prompt
     assert prompt.endswith("Question: How long?")
+
+
+def test_the_prompt_says_when_a_passage_has_no_date() -> None:
+    undated = Metadata("Lamp shades", "", "", "public")
+    passage = Passage("lamp-shades.md", "Sizes", "Three sizes.", undated)
+    prompt = build_prompt("Which size?", [passage])
+    assert "[1] lamp-shades.md, Lamp shades, no date\nSizes" in prompt
+
+
+def test_the_instruction_says_to_follow_the_later_passage() -> None:
+    assert "follow the later one" in build_prompt("How long?", FOUND)
 
 
 def test_generate_sends_one_user_message_with_the_prompt() -> None:

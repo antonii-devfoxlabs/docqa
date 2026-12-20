@@ -1,3 +1,7 @@
+---
+date: 2026-05-20
+author: Customer service team
+---
 # Gift cards
 
 Gift cards are sold on the shop's website in amounts from 10 to 200

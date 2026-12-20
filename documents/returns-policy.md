@@ -1,3 +1,7 @@
+---
+date: 2026-12-01
+author: Customer service team
+---
 # Returns policy
 
 This page explains how to return an item you bought from the shop, how

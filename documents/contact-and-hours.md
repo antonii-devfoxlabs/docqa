@@ -1,3 +1,7 @@
+---
+date: 2026-09-14
+author: Customer service team
+---
 # Contact and opening hours
 
 The shop's support team answers questions about orders, returns and

@@ -8,8 +8,11 @@ from dotenv import find_dotenv, load_dotenv
 
 from docqa.generate import cited_sources, generate
 from docqa.ingest import (
+    Metadata,
     Passage,
     load_passages,
+    read_access,
+    read_metadata,
     skip_reason,
     skipped_files,
     to_markdown,
@@ -59,11 +62,15 @@ def main() -> None:
     if options.command == "ingest":
         passages, repeats = read_folder(options.folder)
         counts: dict[str, int] = {}
+        metas: dict[str, Metadata] = {}
         for passage in passages:
+            metas[passage.source] = passage.meta
             counts[passage.source] = counts.get(passage.source, 0) + 1
         for source, count in counts.items():
             word = "passage" if count == 1 else "passages"
-            print(f"{source:<26} {count:>2} {word}")
+            meta = metas[source]
+            tags = f"{meta.date or 'no date':<10}  {meta.access}"
+            print(f"{source:<26} {count:>2} {word:<8}  {tags}")
         files = "file" if len(counts) == 1 else "files"
         total = "passage" if len(passages) == 1 else "passages"
         print(f"{len(counts)} {files}, {len(passages)} {total}")
@@ -83,7 +90,17 @@ def main() -> None:
         reason = skip_reason(options.file)
         if reason:
             sys.exit(f"docqa: cannot read {options.file.name}: {reason}")
-        print(to_markdown(options.file), end="")
+        markdown = to_markdown(options.file)
+        public = read_access(options.file.parent)
+        meta = read_metadata(options.file, markdown, public)
+        # The metadata first, written as front matter, then the text.
+        print("---")
+        print(f"title: {meta.title}")
+        print(f"date: {meta.date}".strip())
+        print(f"author: {meta.author}".strip())
+        print(f"access: {meta.access}")
+        print("---")
+        print(markdown, end="")
         return
 
     passages, _ = read_folder(options.documents)
@@ -92,8 +109,10 @@ def main() -> None:
         for number, shared in found:
             passage = passages[number - 1]
             word = "word" if shared == 1 else "words"
+            meta = passage.meta
+            tags = f"{meta.access:<6}  {meta.date or 'no date':<10}"
             where = f"{passage.source}, {passage.heading}"
-            print(f"{number:>3}  {shared} {word:<5}  {where}")
+            print(f"{number:>3}  {shared} {word:<5}  {tags}  {where}")
         return
 
     load_dotenv(find_dotenv(usecwd=True))

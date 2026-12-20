@@ -1,3 +1,7 @@
+---
+date: 2025-03-01
+author: Kilnworth Ceramics Ltd
+---
 # Kilnworth Ceramics price list
 
 Private: for the shop's buyers and managers only. This is the price list

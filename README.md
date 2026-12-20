@@ -11,7 +11,8 @@ module.
 `documents/` holds ten files for a small online shop that sells mugs,
 teapots and lamp shades: its returns policy, shipping rules, product
 guides and two private files (a supplier's price list and part of the
-staff handbook). Nine are Markdown; `shipping.html` is the shipping page
+staff handbook), and `access.toml`, which says which files everyone may
+read. Nine are Markdown; `shipping.html` is the shipping page
 as the shop's help centre serves it, menu, cookie banner and footer
 included. The shop, its policies and every name in them were
 written for the course; they describe no real shop or person.
@@ -76,12 +77,30 @@ left out; inside `<main>`, an article's own `<header>` is kept. A passage
 whose heading and text repeat an earlier one, ignoring case and line breaks,
 is left out, and ingest says how many it left out of each file.
 
+Every passage carries its document's metadata: its title (the first `#`
+heading, or the file name), the day its text last changed, its author, and
+who may read it. The date and the author come from the file itself: a
+Markdown file's front matter (`date:` and `author:` lines between two `---`
+lines at the top), a web page's `<meta name="author">` and
+`<meta property="article:modified_time">`, a PDF's `Author` field. A PDF's
+`CreationDate` and `ModDate` say when the file was made or saved, not when
+its text changed, so they are not read; neither is the file's modified time,
+which changes whenever the file is copied. A date nobody wrote stays empty.
+
+Who may read a document is not written in the document. Each folder's
+`access.toml` lists the files everyone may read (`public = [...]`); a file
+it does not list is for the shop's staff only, so a new file is private
+until someone adds it. Ingest prints each file's date and access, and
+search prints them beside every passage. The mark does not hide anything
+yet: Module 5 of the course filters search by who is asking.
+
 ```bash
 uv run docqa convert ../samples/harbour-leaflet.pdf
 ```
 
-prints the Markdown that ingest makes of one file, before it is cut into
-passages: the way to check a converter on a new kind of document.
+prints the metadata ingest finds for one file, as front matter, and the
+Markdown it makes of the file, before it is cut into passages: the way to
+check a converter on a new kind of document.
 
 `samples/` holds files that show what ingest reads and skips; they are not
 part of the documents DocQA answers from:
@@ -127,7 +146,8 @@ shares.
 uv run docqa ask "How many days do I have to return an unused mug?"
 ```
 
-sends those three passages and the question to Claude Haiku 5.5 through
+sends those three passages, each with its file, title and date, and the
+question to Claude Haiku 5.5 through
 Anthropic's SDK, then prints the answer and the files it cites. It needs
 an Anthropic API key: copy it into a file `python/.env` as
 `ANTHROPIC_API_KEY=...` (the file is ignored by Git). The search is naive

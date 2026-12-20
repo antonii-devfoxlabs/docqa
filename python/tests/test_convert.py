@@ -1,7 +1,9 @@
 from pathlib import Path
 
 from docqa.convert import html_to_markdown
-from docqa.ingest import split_passages
+from docqa.ingest import Metadata, split_passages
+
+META = Metadata("A page", "", "", "public")
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
 SAMPLES = Path(__file__).parents[2] / "samples"
@@ -60,7 +62,7 @@ def test_entities_become_their_characters() -> None:
 
 def test_the_shipping_page_keeps_its_headings() -> None:
     page = (DOCUMENTS / "shipping.html").read_text(encoding="utf-8")
-    passages = split_passages("shipping.html", html_to_markdown(page))
+    passages = split_passages("shipping.html", html_to_markdown(page), META)
     assert [passage.heading for passage in passages] == [
         "Shipping and delivery",
         "Where the shop delivers",
@@ -80,7 +82,7 @@ def test_the_shipping_page_keeps_its_headings() -> None:
 
 def test_the_shipping_page_keeps_its_text() -> None:
     page = (DOCUMENTS / "shipping.html").read_text(encoding="utf-8")
-    passages = split_passages("shipping.html", html_to_markdown(page))
+    passages = split_passages("shipping.html", html_to_markdown(page), META)
     assert passages[3].text == (
         "Delivery costs 4.90 euros in Portugal and 8.90 euros everywhere"
         " else. Orders over 60 euros are delivered free in the European"

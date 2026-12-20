@@ -1,3 +1,7 @@
+---
+date: 2026-06-30
+author: Product team
+---
 # Caring for your mugs and teapots
 
 All of the shop's mugs and teapots are stoneware: clay fired at a high

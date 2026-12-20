@@ -5,8 +5,10 @@ from docqa.ingest import Passage
 MODEL = "claude-haiku-5-5"
 INSTRUCTION = (
     "Answer the question from the passages below. After each fact, write"
-    " the number of its passage, such as [1]. If the passages do not"
-    " answer the question, write exactly: I don't know."
+    " the number of its passage, such as [1]. Each passage gives the day"
+    " its document last changed: if two passages disagree, follow the"
+    " later one. If the passages do not answer the question, write"
+    " exactly: I don't know."
 )
 
 
@@ -14,9 +16,9 @@ def build_prompt(question: str, passages: list[Passage]) -> str:
     """The instruction, the numbered passages, then the question."""
     parts = [INSTRUCTION]
     for number, passage in enumerate(passages, start=1):
-        parts.append(
-            f"[{number}] {passage.source}, {passage.heading}\n{passage.text}"
-        )
+        meta = passage.meta
+        where = f"{passage.source}, {meta.title}, {meta.date or 'no date'}"
+        parts.append(f"[{number}] {where}\n{passage.heading}\n{passage.text}")
     parts.append(f"Question: {question}")
     return "\n\n".join(parts)
 

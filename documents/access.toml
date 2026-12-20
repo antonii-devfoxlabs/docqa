@@ -1,0 +1,12 @@
+# Who may read each document. Everyone may read the files listed under
+# public; a file that is not listed is for the shop's staff only.
+public = [
+    "contact-and-hours.md",
+    "gift-cards.md",
+    "harbour-range.md",
+    "lamp-shades.md",
+    "order-problems.md",
+    "product-care.md",
+    "returns-policy.md",
+    "shipping.html",
+]
