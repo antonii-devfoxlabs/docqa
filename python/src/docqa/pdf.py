@@ -1,4 +1,5 @@
 import io
+import re
 import shutil
 import subprocess
 from collections import Counter
@@ -14,6 +15,10 @@ from pdfplumber.table import Table
 # top of the page).
 Word = dict[str, Any]
 Line = list[Word]
+
+# How many lines at the top and at the bottom of a page can be a header
+# or a footer.
+EDGE = 2
 
 
 def page_lines(page: Page) -> list[Line]:
@@ -170,13 +175,59 @@ def needs_ocr(path: Path) -> bool:
         return any(is_scan(page) for page in pdf.pages)
 
 
+def text_of(line: Line) -> str:
+    """The line's words, joined by spaces."""
+    return " ".join(word["text"] for word in line)
+
+
+def shape(text: str) -> str:
+    """The text with every number as #: "Page 2 of 3" is "Page # of #"."""
+    return re.sub(r"\d+", "#", text)
+
+
+def repeated_edges(pages: list[list[Line]]) -> set[str]:
+    """The shapes of lines at the edges of more than half of the pages."""
+    counts: Counter[str] = Counter()
+    for lines in pages:
+        edges = lines[:EDGE] + lines[-EDGE:]
+        # A set, so a shape counts once per page. Table rows are left
+        # out: a long table repeats its header row on every page.
+        counts.update(
+            {
+                shape(text_of(line))
+                for line in edges
+                if not text_of(line).startswith("|")
+            }
+        )
+    repeated = set()
+    for text, pages_with_it in counts.items():
+        if pages_with_it > 1 and pages_with_it > len(pages) / 2:
+            repeated.add(text)
+    return repeated
+
+
+def without_repeats(lines: list[Line], repeated: set[str]) -> list[Line]:
+    """A page's lines without the header and footer lines at its edges."""
+    kept = []
+    for number, line in enumerate(lines):
+        at_edge = number < EDGE or number >= len(lines) - EDGE
+        if at_edge and shape(text_of(line)) in repeated:
+            continue
+        kept.append(line)
+    return kept
+
+
 def pdf_to_markdown(path: Path) -> str:
     """A PDF's text as Markdown: reading order, headings found by size."""
-    lines: list[Line] = []
+    pages: list[list[Line]] = []
     with pdfplumber.open(path) as pdf:
         for page in pdf.pages:
             if is_scan(page):
-                lines += ocr_lines(page)
+                pages.append(ocr_lines(page))
             else:
-                lines += reading_order(page_lines(page), page.width / 2)
+                pages.append(reading_order(page_lines(page), page.width / 2))
+    repeated = repeated_edges(pages)
+    lines: list[Line] = []
+    for lines_on_page in pages:
+        lines += without_repeats(lines_on_page, repeated)
     return "\n".join(mark_headings(lines)) + "\n"

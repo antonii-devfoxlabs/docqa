@@ -7,7 +7,15 @@ import pytest
 
 from docqa import pdf
 from docqa.ingest import split_passages
-from docqa.pdf import Line, mark_headings, needs_ocr, pdf_to_markdown
+from docqa.pdf import (
+    Line,
+    mark_headings,
+    needs_ocr,
+    pdf_to_markdown,
+    repeated_edges,
+    shape,
+    without_repeats,
+)
 
 SAMPLES = Path(__file__).parents[2] / "samples"
 
@@ -79,12 +87,10 @@ def test_two_columns_are_read_left_column_first() -> None:
 def test_the_returns_policy_pdf_keeps_its_headings() -> None:
     text = pdf_to_markdown(SAMPLES / "returns-policy.pdf")
     headings = [p.heading for p in split_passages("policy.pdf", text)]
-    assert headings[:5] == [
-        "",
+    assert headings[:3] == [
         "Returns policy",
         "At a glance",
         "Unused items",
-        "Broken items",
     ]
     assert "## Questions about a return" in text.splitlines()
 
@@ -213,3 +219,45 @@ def test_tesseract_reads_the_label_on_the_lamp_shades_sheet() -> None:
     assert any(line.startswith("[Picture:") for line in lines)
     assert any("MAX 10 W" in line for line in lines)
     assert "A medium linen shade in sage green." in lines
+
+
+def lines_of(*texts: str) -> list[Line]:
+    return [[word(text, 0, 100)] for text in texts]
+
+
+def test_a_number_becomes_a_hash() -> None:
+    assert shape("Page 9 of 12") == "Page # of #"
+    assert shape("Page 10 of 12") == "Page # of #"
+
+
+def test_lines_at_the_edges_of_most_pages_repeat() -> None:
+    pages = [
+        lines_of("# Returns", "Intro.", "Text.", "Page 1 of 3"),
+        lines_of("The shop", "## Sale items", "Text.", "Page 2 of 3"),
+        lines_of("The shop", "## Refunds", "Text.", "Page 3 of 3"),
+    ]
+    assert repeated_edges(pages) == {"The shop", "Page # of #", "Text."}
+
+
+def test_one_page_has_no_repeats() -> None:
+    assert repeated_edges([lines_of("The shop", "Text.", "Page 1")]) == set()
+
+
+def test_a_table_row_is_never_a_header() -> None:
+    row = "| Item | Return within |"
+    pages = [lines_of(row, "Text one."), lines_of(row, "Text two.")]
+    assert repeated_edges(pages) == set()
+
+
+def test_a_repeat_is_removed_only_at_the_edges() -> None:
+    lines = lines_of("The shop", "Intro.", "The shop", "More.", "Page 1")
+    kept = without_repeats(lines, {"The shop", "Page #"})
+    assert texts(kept) == ["Intro.", "The shop", "More."]
+
+
+def test_the_policy_pdf_has_no_page_headers_or_numbers() -> None:
+    text = pdf_to_markdown(SAMPLES / "returns-policy.pdf")
+    assert "The shop - Returns policy" not in text
+    assert "Page 1 of 3" not in text
+    # The sentence that ran over a page break is whole again.
+    assert "because it was\nbadly packed" in text
