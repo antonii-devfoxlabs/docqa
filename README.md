@@ -33,6 +33,27 @@ reads every Markdown file in the folder, cuts each into passages (one for
 each heading, each keeping the file it came from) and prints how many
 passages each file gave.
 
+## Search and ask
+
+```bash
+uv run docqa search "How many days do I have to return an unused mug?"
+```
+
+builds a keyword index over the passages and prints the three that share
+the most words with the question, best first, with how many words each
+shares.
+
+```bash
+uv run docqa ask "How many days do I have to return an unused mug?"
+```
+
+sends those three passages and the question to Claude Haiku 5.5 through
+Anthropic's SDK, then prints the answer and the files it cites. It needs
+an Anthropic API key: copy it into a file `python/.env` as
+`ANTHROPIC_API_KEY=...` (the file is ignored by Git). The search is naive
+keyword matching on purpose: Module 1 of the course ends by showing the
+questions it misses.
+
 ## Checks
 
 ```bash
