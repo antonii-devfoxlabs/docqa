@@ -50,10 +50,10 @@ brew install tesseract             # macOS
 sudo apt install tesseract-ocr     # Ubuntu and Debian
 ```
 
-On Windows, run the installer from
-[Tesseract at UB Mannheim](https://github.com/UB-Mannheim/tesseract/wiki),
-and add the folder it installs to (it suggests
-`C:\Program Files\Tesseract-OCR`) to your `PATH`.
+On Windows, run the newest 64-bit installer listed on
+[Tesseract installer for Windows](https://github.com/stweil/tesseract/wiki)
+(the UB Mannheim page now points there), and add the folder it installs
+to (it suggests `C:\Program Files\Tesseract-OCR`) to your `PATH`.
 
 Without Tesseract, ingest skips a scanned PDF and says so.
 
