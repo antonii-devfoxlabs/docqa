@@ -10,20 +10,29 @@ from docqa.generate import cited_sources, generate
 from docqa.ingest import (
     Metadata,
     Passage,
-    load_passages,
     skip_reason,
     skipped_files,
     to_markdown,
     without_duplicates,
 )
 from docqa.search import build_index, search
+from docqa.store import load_store, refresh, store_path, stored_passages
 
 
-def read_folder(folder: Path) -> tuple[list[Passage], list[Passage]]:
-    """The folder's passages, and the repeats left out; stop if no folder."""
+def check_folder(folder: Path) -> None:
+    """Stop with a message when folder is not a folder."""
     if not folder.is_dir():
         sys.exit(f"docqa: {folder} is not a folder")
-    return without_duplicates(load_passages(folder))
+
+
+def read_store(folder: Path) -> list[Passage]:
+    """The passages ingest saved for folder, each text once."""
+    check_folder(folder)
+    entries = load_store(store_path(folder))
+    if not entries:
+        sys.exit(f"docqa: nothing ingested yet; run: docqa ingest {folder}")
+    passages, _ = without_duplicates(stored_passages(entries))
+    return passages
 
 
 def main() -> None:
@@ -58,20 +67,35 @@ def main() -> None:
     options = parser.parse_args()
 
     if options.command == "ingest":
-        passages, repeats = read_folder(options.folder)
+        check_folder(options.folder)
+        entries, status, removed = refresh(
+            options.folder, store_path(options.folder)
+        )
+        passages, repeats = without_duplicates(stored_passages(entries))
         counts: dict[str, int] = {}
         metas: dict[str, Metadata] = {}
         for passage in passages:
             metas[passage.source] = passage.meta
             counts[passage.source] = counts.get(passage.source, 0) + 1
         for source, count in counts.items():
+            if status[source] == "unchanged":
+                continue  # the summary line counts these
             word = "passage" if count == 1 else "passages"
             meta = metas[source]
-            tags = f"{meta.date or 'no date':<10}  {meta.access}"
-            print(f"{source:<26} {count:>2} {word:<8}  {tags}")
+            tags = f"{meta.date or 'no date':<10}  {meta.access:<6}"
+            print(
+                f"{source:<26} {count:>2} {word:<8}  {tags}  {status[source]}"
+            )
         files = "file" if len(counts) == 1 else "files"
         total = "passage" if len(passages) == 1 else "passages"
         print(f"{len(counts)} {files}, {len(passages)} {total}")
+        unchanged = list(status.values()).count("unchanged")
+        read = len(status) - unchanged
+        print(f"{read} read, {unchanged} unchanged, {len(removed)} removed")
+        for name, entry in removed.items():
+            count = len(entry.passages)
+            word = "passage" if count == 1 else "passages"
+            print(f"removed {name}: {count} {word}")
         for name, reason in skipped_files(options.folder).items():
             print(f"skipped {name}: {reason}")
         left_out: dict[str, int] = {}
@@ -91,7 +115,7 @@ def main() -> None:
         print(to_markdown(options.file), end="")
         return
 
-    passages, _ = read_folder(options.documents)
+    passages = read_store(options.documents)
     found = search(build_index(passages), options.question)
     if options.command == "search":
         for number, shared in found:

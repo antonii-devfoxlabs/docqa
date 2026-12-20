@@ -39,6 +39,18 @@ heading, each keeping the file it came from) and prints how many passages
 each file gave. It names every file it skipped, with the reason: Word files
 are not read.
 
+Ingest keeps what it read in a store, `.docqa/store.json` inside the
+documents' folder (Git ignores it): each file's passages, its fingerprint
+(the SHA-256 of its bytes) and its access. Run it again and it reads only
+the files that are new, or whose fingerprint or access changed; it keeps
+the other files' passages from the store, and takes out the passages of a
+file that is gone. It prints a line for each file it read, then a summary
+such as `1 read, 10 unchanged, 1 removed`, and names each file it removed.
+`VERSION` in `src/docqa/store.py` is raised whenever a change to the code
+changes the passages ingest makes of a file, so the next run reads every
+file again. The store is written to `store.json.partial` first and then
+put in its place, so a run stopped halfway leaves the last store whole.
+
 A PDF's text comes from its text layer, read with
 [pdfplumber](https://github.com/jsvine/pdfplumber): DocQA puts a page in two
 columns back into reading order, left column first, and marks a line as a
@@ -137,7 +149,9 @@ uv run docqa ingest ../samples
 uv run docqa search "How many days do I have to return an unused mug?"
 ```
 
-builds a keyword index over the passages and prints the three that share
+reads the passages from the store that ingest wrote, so run ingest first,
+and again whenever the documents change. It builds a keyword index over
+the passages and prints the three that share
 the most words with the question, best first, with how many words each
 shares.
 

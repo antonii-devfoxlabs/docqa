@@ -25,9 +25,10 @@ def test_ingest_counts_passages_per_file(
     (tmp_path / "b.md").write_text("# B\n\nOne.\n")
     run(monkeypatch, "ingest", str(tmp_path))
     assert capsys.readouterr().out == (
-        "a.md                        2 passages  no date     staff\n"
-        "b.md                        1 passage   no date     staff\n"
+        "a.md                        2 passages  no date     staff   new\n"
+        "b.md                        1 passage   no date     staff   new\n"
         "2 files, 3 passages\n"
+        "2 read, 0 unchanged, 0 removed\n"
     )
 
 
@@ -40,17 +41,23 @@ def test_ingest_names_the_files_it_skips(
     (tmp_path / "policy.docx").write_bytes(b"PK")
     run(monkeypatch, "ingest", str(tmp_path))
     assert capsys.readouterr().out == (
-        "policy.html                 1 passage   no date     staff\n"
+        "policy.html                 1 passage   no date     staff   new\n"
         "1 file, 1 passage\n"
+        "1 read, 0 unchanged, 0 removed\n"
         "skipped policy.docx: not Markdown, HTML or PDF\n"
     )
 
 
 def test_ingest_reads_the_ten_shop_documents(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    run(monkeypatch, "ingest", str(DOCUMENTS))
-    assert capsys.readouterr().out.splitlines()[-1].startswith("10 files, ")
+    run(monkeypatch, "ingest", str(documents))
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "10 files, 108 passages",
+        "10 read, 0 unchanged, 0 removed",
+    ]
 
 
 def test_ingest_refuses_a_missing_folder(
@@ -63,10 +70,14 @@ def test_ingest_refuses_a_missing_folder(
 
 
 def test_search_prints_the_best_three_passages(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
     question = "How many days do I have to return an unused mug?"
-    run(monkeypatch, "search", question, "--documents", str(DOCUMENTS))
+    run(monkeypatch, "search", question, "--documents", str(documents))
     assert capsys.readouterr().out == (
         " 74  3 words  public  2026-12-01  returns-policy.md, Unused items\n"
         " 53  2 words  public  2026-11-02  order-problems.md,"
@@ -85,12 +96,13 @@ def test_search_refuses_a_missing_folder(
 
 
 def test_ask_needs_an_api_key(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
 ) -> None:
+    run(monkeypatch, "ingest", str(documents))
     monkeypatch.chdir(tmp_path)  # no .env here or above it
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     with pytest.raises(SystemExit) as stopped:
-        run(monkeypatch, "ask", "mugs", "--documents", str(DOCUMENTS))
+        run(monkeypatch, "ask", "mugs", "--documents", str(documents))
     assert stopped.value.code == (
         "docqa: ANTHROPIC_API_KEY is not set; put it in a .env file"
     )
@@ -99,14 +111,17 @@ def test_ask_needs_an_api_key(
 def test_ask_prints_the_answer_and_the_files_it_cites(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    documents: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
     sent: list[dict[str, Any]] = []
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
     monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
     question = "How many days do I have to return an unused mug?"
-    run(monkeypatch, "ask", question, "--documents", str(DOCUMENTS))
+    run(monkeypatch, "ask", question, "--documents", str(documents))
     assert capsys.readouterr().out == (
         "You have 60 days [1].\n\nSources: returns-policy.md\n"
     )
@@ -158,8 +173,9 @@ def test_ingest_names_the_repeats_it_leaves_out(
     (tmp_path / "policy.md").write_text("# Policy\n\n60 days.\n")
     run(monkeypatch, "ingest", str(tmp_path))
     assert capsys.readouterr().out == (
-        "policy.html                 1 passage   no date     staff\n"
+        "policy.html                 1 passage   no date     staff   new\n"
         "1 file, 1 passage\n"
+        "2 read, 0 unchanged, 0 removed\n"
         "left out 1 repeated passage of policy.md\n"
     )
 
@@ -173,35 +189,98 @@ def test_convert_leaves_the_front_matter_out(
 
 
 def test_ingest_gives_a_pdf_no_date(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    samples: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    run(monkeypatch, "ingest", str(SAMPLES))
+    run(monkeypatch, "ingest", str(samples))
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == (
-        "harbour-leaflet.pdf         5 passages  no date     public"
+        "harbour-leaflet.pdf         5 passages  no date     public  new"
     )
 
 
 def test_ingest_prints_each_file_with_its_date_and_access(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    run(monkeypatch, "ingest", str(DOCUMENTS))
+    run(monkeypatch, "ingest", str(documents))
     lines = capsys.readouterr().out.splitlines()
     assert lines[3] == (
-        "kilnworth-price-list.md     9 passages  2025-03-01  staff"
+        "kilnworth-price-list.md     9 passages  2025-03-01  staff   new"
     )
-    assert (
-        lines[4]
-        == "lamp-shades.md             12 passages  no date     public"
+    assert lines[4] == (
+        "lamp-shades.md             12 passages  no date     public  new"
     )
 
 
 def test_search_marks_a_staff_passage(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
     question = "What does a standard teapot cost?"
-    run(monkeypatch, "search", question, "--documents", str(DOCUMENTS))
+    run(monkeypatch, "search", question, "--documents", str(documents))
     first = capsys.readouterr().out.splitlines()[0]
     assert first == (
         " 30  2 words  staff   2025-03-01  kilnworth-price-list.md, Teapots"
     )
+
+
+def test_search_before_any_ingest_says_what_to_run(
+    monkeypatch: pytest.MonkeyPatch, documents: Path
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "search", "mugs", "--documents", str(documents))
+    assert stopped.value.code == (
+        f"docqa: nothing ingested yet; run: docqa ingest {documents}"
+    )
+
+
+def test_a_second_ingest_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(monkeypatch, "ingest", str(documents))
+    assert capsys.readouterr().out.splitlines() == [
+        "10 files, 108 passages",
+        "0 read, 10 unchanged, 0 removed",
+    ]
+
+
+def test_ingest_names_a_deleted_file(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    (documents / "lamp-shades.md").unlink()
+    capsys.readouterr()
+    run(monkeypatch, "ingest", str(documents))
+    assert capsys.readouterr().out.splitlines() == [
+        "9 files, 96 passages",
+        "0 read, 9 unchanged, 1 removed",
+        "removed lamp-shades.md: 12 passages",
+    ]
+
+
+def test_search_stops_finding_a_deleted_file_after_ingest(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    question = "Do you sell linen lamp shades?"
+    run(monkeypatch, "ingest", str(documents))
+    run(monkeypatch, "search", question, "--documents", str(documents))
+    assert "lamp-shades.md" in capsys.readouterr().out
+    (documents / "lamp-shades.md").unlink()
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(monkeypatch, "search", question, "--documents", str(documents))
+    assert "lamp-shades.md" not in capsys.readouterr().out
