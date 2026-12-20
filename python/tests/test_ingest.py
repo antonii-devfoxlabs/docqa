@@ -3,7 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from docqa.ingest import Passage, load_passages, skipped_files, split_passages
+from docqa.ingest import (
+    Passage,
+    load_passages,
+    passage_key,
+    skipped_files,
+    split_passages,
+    without_duplicates,
+)
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
 SAMPLES = Path(__file__).parents[2] / "samples"
@@ -130,3 +137,32 @@ def test_a_scan_is_skipped_without_tesseract(
     assert skipped_files(tmp_path) == {
         "kilnworth-letter.pdf": "a scan, and Tesseract is not installed"
     }
+
+
+def test_a_passage_key_ignores_case_and_line_breaks() -> None:
+    pdf = Passage("policy.pdf", "Refunds", "Within 14\ndays.")
+    web = Passage("policy.html", "Refunds", "within 14  days.")
+    assert passage_key(pdf) == passage_key(web) == "refunds within 14 days."
+
+
+def test_a_repeated_passage_is_left_out_and_the_first_kept() -> None:
+    first = Passage("a.html", "Refunds", "Within 14 days.")
+    other = Passage("a.html", "Postage", "You pay it.")
+    repeat = Passage("b.pdf", "Refunds", "Within 14\ndays.")
+    kept, repeats = without_duplicates([first, other, repeat])
+    assert kept == [first, other]
+    assert repeats == [repeat]
+
+
+def test_the_same_text_under_another_heading_is_kept() -> None:
+    one = Passage("a.md", "Mugs", "Hand wash only.")
+    two = Passage("a.md", "Teapots", "Hand wash only.")
+    assert without_duplicates([one, two]) == ([one, two], [])
+
+
+def test_the_policy_pdf_repeats_the_web_page_but_one_passage() -> None:
+    passages = load_passages(SAMPLES)
+    kept, repeats = without_duplicates(passages)
+    pdf_kept = [p.heading for p in kept if p.source == "returns-policy.pdf"]
+    assert pdf_kept == ["Packing a return"]  # the web page has a picture
+    assert len(repeats) == 14

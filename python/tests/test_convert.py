@@ -4,6 +4,7 @@ from docqa.convert import html_to_markdown
 from docqa.ingest import split_passages
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
+SAMPLES = Path(__file__).parents[2] / "samples"
 
 
 def test_headings_become_markdown_headings() -> None:
@@ -61,7 +62,6 @@ def test_the_shipping_page_keeps_its_headings() -> None:
     page = (DOCUMENTS / "shipping.html").read_text(encoding="utf-8")
     passages = split_passages("shipping.html", html_to_markdown(page))
     assert [passage.heading for passage in passages] == [
-        "",  # the cookie banner: no tag says it is not content
         "Shipping and delivery",
         "Where the shop delivers",
         "Delivery times",
@@ -81,7 +81,7 @@ def test_the_shipping_page_keeps_its_headings() -> None:
 def test_the_shipping_page_keeps_its_text() -> None:
     page = (DOCUMENTS / "shipping.html").read_text(encoding="utf-8")
     passages = split_passages("shipping.html", html_to_markdown(page))
-    assert passages[4].text == (
+    assert passages[3].text == (
         "Delivery costs 4.90 euros in Portugal and 8.90 euros everywhere"
         " else. Orders over 60 euros are delivered free in the European"
         " Union. Orders to the United Kingdom, Norway and Switzerland"
@@ -107,3 +107,35 @@ def test_a_picture_with_empty_or_no_alt_text_is_left_out() -> None:
 def test_a_picture_in_a_menu_is_left_out() -> None:
     page = '<nav><img src="logo.png" alt="The shop"></nav><p>Hello.</p>'
     assert html_to_markdown(page) == "Hello.\n"
+
+
+def test_only_main_is_kept_when_the_page_has_one() -> None:
+    page = (
+        "<body><div class='banner'>We use cookies. <button>OK</button>"
+        "</div><main><h1>Help</h1><p>Content.</p></main>"
+        "<p>Seen on every page.</p></body>"
+    )
+    assert html_to_markdown(page) == "# Help\n\nContent.\n"
+
+
+def test_a_page_without_main_is_read_whole() -> None:
+    page = "<div>We use cookies.</div><h1>Help</h1><p>Content.</p>"
+    assert html_to_markdown(page) == (
+        "We use cookies.\n\n# Help\n\nContent.\n"
+    )
+
+
+def test_a_header_inside_main_is_kept() -> None:
+    page = (
+        "<header><nav>Shop</nav></header><main><article><header>"
+        "<h1>Returns policy</h1></header><p>60 days.</p></article></main>"
+        "<footer><p>Porto</p></footer>"
+    )
+    assert html_to_markdown(page) == "# Returns policy\n\n60 days.\n"
+
+
+def test_the_policy_page_loses_its_banner_and_keeps_its_title() -> None:
+    page = (SAMPLES / "returns-policy.html").read_text(encoding="utf-8")
+    text = html_to_markdown(page)
+    assert "cookies" not in text
+    assert text.startswith("# Returns policy\n")

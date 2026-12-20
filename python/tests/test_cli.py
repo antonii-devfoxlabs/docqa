@@ -146,3 +146,18 @@ def test_convert_refuses_a_missing_file(
     with pytest.raises(SystemExit) as stopped:
         run(monkeypatch, "convert", str(missing))
     assert stopped.value.code == f"docqa: {missing} is not a file"
+
+
+def test_ingest_names_the_repeats_it_leaves_out(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "policy.html").write_text("<h1>Policy</h1><p>60 days.</p>")
+    (tmp_path / "policy.md").write_text("# Policy\n\n60 days.\n")
+    run(monkeypatch, "ingest", str(tmp_path))
+    assert capsys.readouterr().out == (
+        "policy.html                 1 passage\n"
+        "1 file, 1 passage\n"
+        "left out 1 repeated passage of policy.md\n"
+    )

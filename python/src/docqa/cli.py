@@ -13,15 +13,16 @@ from docqa.ingest import (
     skip_reason,
     skipped_files,
     to_markdown,
+    without_duplicates,
 )
 from docqa.search import build_index, search
 
 
-def read_folder(folder: Path) -> list[Passage]:
-    """Ingest every file in folder that it can read, or stop if no folder."""
+def read_folder(folder: Path) -> tuple[list[Passage], list[Passage]]:
+    """The folder's passages, and the repeats left out; stop if no folder."""
     if not folder.is_dir():
         sys.exit(f"docqa: {folder} is not a folder")
-    return load_passages(folder)
+    return without_duplicates(load_passages(folder))
 
 
 def main() -> None:
@@ -56,7 +57,7 @@ def main() -> None:
     options = parser.parse_args()
 
     if options.command == "ingest":
-        passages = read_folder(options.folder)
+        passages, repeats = read_folder(options.folder)
         counts: dict[str, int] = {}
         for passage in passages:
             counts[passage.source] = counts.get(passage.source, 0) + 1
@@ -68,6 +69,12 @@ def main() -> None:
         print(f"{len(counts)} {files}, {len(passages)} {total}")
         for name, reason in skipped_files(options.folder).items():
             print(f"skipped {name}: {reason}")
+        left_out: dict[str, int] = {}
+        for passage in repeats:
+            left_out[passage.source] = left_out.get(passage.source, 0) + 1
+        for source, count in left_out.items():
+            word = "passage" if count == 1 else "passages"
+            print(f"left out {count} repeated {word} of {source}")
         return
 
     if options.command == "convert":
@@ -79,7 +86,7 @@ def main() -> None:
         print(to_markdown(options.file), end="")
         return
 
-    passages = read_folder(options.documents)
+    passages, _ = read_folder(options.documents)
     found = search(build_index(passages), options.question)
     if options.command == "search":
         for number, shared in found:

@@ -67,6 +67,15 @@ left out); in a PDF, the words Tesseract reads in it, its lines joined by
 ` / `. A picture with no words in it, such as a photo, leaves nothing; on
 a machine without Tesseract, it is marked `[Picture: not read, …]`.
 
+Ingest also cleans what is not content. A PDF's page header and page
+number are lines at the top or bottom of more than half of its pages, with
+every number read as `#` (`Page # of #`); they are taken out, so a sentence
+cut by a page break is whole again. A web page that marks its content with
+`<main>` gives only what is inside it, so a cookie banner outside it is
+left out; inside `<main>`, an article's own `<header>` is kept. A passage
+whose heading and text repeat an earlier one, ignoring case and line breaks,
+is left out, and ingest says how many it left out of each file.
+
 ```bash
 uv run docqa convert ../samples/harbour-leaflet.pdf
 ```
@@ -91,7 +100,10 @@ part of the documents DocQA answers from:
   only, and a drawing of a shade with no words, under its caption.
 
 The web page also has a picture with `alt` text in "Packing a return",
-and a decorative icon (`alt=""`) in a heading.
+a decorative icon (`alt=""`) in a heading, and its title in an
+`<article>`'s own `<header>`. Its text repeats the PDF's, so
+`docqa ingest ../samples` keeps one copy of 14 passages; only "Packing a
+return" differs, by the picture's words.
 
 They were generated with fpdf2, python-docx and Pillow (the tracked change
 was added to the XML by hand; the letter was drawn, blurred and turned a

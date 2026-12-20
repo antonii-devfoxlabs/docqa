@@ -65,6 +65,28 @@ def load_passages(folder: Path) -> list[Passage]:
     return passages
 
 
+def passage_key(passage: Passage) -> str:
+    """The passage's heading and text, lower case, spaces squeezed."""
+    return " ".join(f"{passage.heading} {passage.text}".lower().split())
+
+
+def without_duplicates(
+    passages: list[Passage],
+) -> tuple[list[Passage], list[Passage]]:
+    """The passages with each text once, and the repeats left out."""
+    seen: set[str] = set()
+    kept = []
+    repeats = []
+    for passage in passages:
+        key = passage_key(passage)
+        if key in seen:
+            repeats.append(passage)
+        else:
+            seen.add(key)
+            kept.append(passage)
+    return kept, repeats
+
+
 def skipped_files(folder: Path) -> dict[str, str]:
     """The files in folder that ingest leaves out, each with the reason."""
     reasons = {}
