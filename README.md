@@ -98,9 +98,8 @@ yet: Module 5 of the course filters search by who is asking.
 uv run docqa convert ../samples/harbour-leaflet.pdf
 ```
 
-prints the metadata ingest finds for one file, as front matter, and the
-Markdown it makes of the file, before it is cut into passages: the way to
-check a converter on a new kind of document.
+prints the Markdown that ingest makes of one file, before it is cut into
+passages: the way to check a converter on a new kind of document.
 
 `samples/` holds files that show what ingest reads and skips; they are not
 part of the documents DocQA answers from:
