@@ -61,7 +61,8 @@ def test_the_prompt_says_when_a_passage_has_no_date() -> None:
 
 
 def test_the_instruction_says_to_follow_the_later_passage() -> None:
-    assert "follow the later one" in build_prompt("How long?", FOUND)
+    prompt = build_prompt("How long?", FOUND)
+    assert "follow the one with the later date" in prompt
 
 
 def test_generate_sends_one_user_message_with_the_prompt() -> None:
