@@ -7,8 +7,8 @@ INSTRUCTION = (
     "Answer the question from the passages below. After each fact, write"
     " the number of its passage, such as [1]. Each passage gives the day"
     " its document last changed: if two passages disagree, follow the"
-    " later one. If the passages do not answer the question, write"
-    " exactly: I don't know."
+    " one with the later date. If the passages do not answer the"
+    " question, write exactly: I don't know."
 )
 
 
