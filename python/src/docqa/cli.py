@@ -7,7 +7,7 @@ from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
 
 from docqa.generate import cited_sources, generate
-from docqa.ingest import Passage, load_passages, unread_files
+from docqa.ingest import Passage, load_passages, skipped_files
 from docqa.search import build_index, search
 
 
@@ -26,7 +26,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     ingest = commands.add_parser(
         "ingest",
-        help="cut every Markdown and HTML file in a folder into passages",
+        help="cut every Markdown, HTML and PDF file into passages",
     )
     ingest.add_argument("folder", type=Path, help="the documents' folder")
     for name, text in [
@@ -54,8 +54,8 @@ def main() -> None:
         files = "file" if len(counts) == 1 else "files"
         total = "passage" if len(passages) == 1 else "passages"
         print(f"{len(counts)} {files}, {len(passages)} {total}")
-        for name in unread_files(options.folder):
-            print(f"skipped {name}: not Markdown or HTML")
+        for name, reason in skipped_files(options.folder).items():
+            print(f"skipped {name}: {reason}")
         return
 
     passages = read_folder(options.documents)

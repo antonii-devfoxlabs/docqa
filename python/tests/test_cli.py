@@ -36,12 +36,12 @@ def test_ingest_names_the_files_it_skips(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     (tmp_path / "policy.html").write_text("<h1>Policy</h1><p>60 days.</p>")
-    (tmp_path / "policy.pdf").write_bytes(b"%PDF-1.7")
+    (tmp_path / "policy.docx").write_bytes(b"PK")
     run(monkeypatch, "ingest", str(tmp_path))
     assert capsys.readouterr().out == (
         "policy.html                 1 passage\n"
         "1 file, 1 passage\n"
-        "skipped policy.pdf: not Markdown or HTML\n"
+        "skipped policy.docx: not Markdown, HTML or PDF\n"
     )
 
 

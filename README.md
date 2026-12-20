@@ -31,21 +31,48 @@ uv sync
 uv run docqa ingest ../documents
 ```
 
-reads every Markdown and HTML file in the folder, turns each web page into
-Markdown first (`src/docqa/convert.py`), cuts each file into passages (one
-for each heading, each keeping the file it came from) and prints how many
-passages each file gave. It names every file it skipped: PDFs and Word
-files are not read yet.
+reads every Markdown, HTML and PDF file in the folder, turns each web page
+and each PDF into Markdown first (`src/docqa/convert.py` for web pages,
+`src/docqa/pdf.py` for PDFs), cuts each file into passages (one for each
+heading, each keeping the file it came from) and prints how many passages
+each file gave. It names every file it skipped, with the reason: Word files
+are not read.
 
-`samples/` holds the returns policy (`documents/returns-policy.md`) as a
-web page, a PDF and a Word file, with a short "At a glance" table added:
-the web page has a menu, a cookie banner and a footer around the content,
-the PDF a header and a page number on each of its three A5 pages, and the
-Word draft a header, a footer and one tracked change ("30" deleted, "60"
-inserted). They were generated from the Markdown file with fpdf2 and
-python-docx (the tracked change was added to the XML by hand). They are
-not part of the documents DocQA answers from; they show what ingest reads
-and skips:
+A PDF's text comes from its text layer, read with
+[pdfplumber](https://github.com/jsvine/pdfplumber): DocQA puts a page in two
+columns back into reading order, left column first, and marks a line as a
+heading when its letters are bigger than the body text. A scanned page has
+no text layer; DocQA reads it with [Tesseract](https://github.com/tesseract-ocr/tesseract),
+an OCR (optical character recognition) program you install yourself:
+
+```bash
+brew install tesseract             # macOS
+sudo apt install tesseract-ocr     # Ubuntu and Debian
+```
+
+On Windows, run the installer from
+[Tesseract at UB Mannheim](https://github.com/UB-Mannheim/tesseract/wiki),
+and add the folder it installs to (it suggests
+`C:\Program Files\Tesseract-OCR`) to your `PATH`.
+
+Without Tesseract, ingest skips a scanned PDF and says so.
+
+`samples/` holds files that show what ingest reads and skips; they are not
+part of the documents DocQA answers from:
+
+- the returns policy (`documents/returns-policy.md`) as a web page, a PDF and
+  a Word file, with a short "At a glance" table added: the web page has a
+  menu, a cookie banner and a footer around the content, the PDF a header and
+  a page number on each of its three A5 pages, and the Word draft a header, a
+  footer and one tracked change ("30" deleted, "60" inserted);
+- `harbour-leaflet.pdf`, a care leaflet for the Harbour teapots in two
+  columns, whose text layer runs line by line across both columns;
+- `kilnworth-letter.pdf`, a scanned letter from the supplier: one picture of
+  a page and no text layer.
+
+They were generated with fpdf2, python-docx and Pillow (the tracked change
+was added to the XML by hand; the letter was drawn, blurred and turned a
+little, as a cheap scanner would save it).
 
 ```bash
 uv run docqa ingest ../samples
