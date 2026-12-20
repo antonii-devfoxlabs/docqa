@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from docqa.ingest import Passage, load_passages, split_passages
+from docqa.ingest import Passage, load_passages, split_passages, unread_files
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
 
@@ -76,8 +76,27 @@ def test_files_are_read_in_name_order() -> None:
     assert passages[-1].source == "staff-handbook.md"
 
 
-def test_only_markdown_files_are_read(tmp_path: Path) -> None:
+def test_only_markdown_and_html_files_are_read(tmp_path: Path) -> None:
     (tmp_path / "notes.txt").write_text("# Not a document\n\nSkip me.\n")
     (tmp_path / "page.md").write_text("# Page\n\nRead me.\n")
+    (tmp_path / "web.html").write_text("<h1>Web</h1><p>Read me too.</p>")
     passages = load_passages(tmp_path)
-    assert [passage.source for passage in passages] == ["page.md"]
+    assert [passage.source for passage in passages] == ["page.md", "web.html"]
+
+
+def test_a_web_page_is_cut_at_its_headings(tmp_path: Path) -> None:
+    (tmp_path / "help.html").write_text(
+        "<nav>Shop</nav><h1>Help</h1><p>Intro.</p>"
+        "<h2>Refunds</h2><p>14 days.</p>"
+    )
+    assert load_passages(tmp_path) == [
+        Passage("help.html", "Help", "Intro."),
+        Passage("help.html", "Refunds", "14 days."),
+    ]
+
+
+def test_unread_files_names_what_ingest_skips(tmp_path: Path) -> None:
+    for name in ["a.md", "b.html", "c.pdf", "d.docx", ".DS_Store"]:
+        (tmp_path / name).write_text("x")
+    (tmp_path / "old").mkdir()
+    assert unread_files(tmp_path) == ["c.pdf", "d.docx"]

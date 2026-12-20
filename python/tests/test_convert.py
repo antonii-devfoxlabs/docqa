@@ -1,0 +1,82 @@
+from pathlib import Path
+
+from docqa.convert import html_to_markdown
+from docqa.ingest import split_passages
+
+DOCUMENTS = Path(__file__).parents[2] / "documents"
+
+
+def test_headings_become_markdown_headings() -> None:
+    html = "<h1>Gift cards</h1><h2>Lost codes</h2><h3>By post</h3>"
+    assert html_to_markdown(html) == (
+        "# Gift cards\n\n## Lost codes\n\n### By post\n"
+    )
+
+
+def test_a_paragraph_becomes_one_line_with_spaces_squeezed() -> None:
+    html = "<p>Three years\n      from the   day it was bought.</p>"
+    assert html_to_markdown(html) == (
+        "Three years from the day it was bought.\n"
+    )
+
+
+def test_list_items_stay_together() -> None:
+    html = "<ul><li>Mugs</li><li>Teapots</li></ul><p>After.</p>"
+    assert html_to_markdown(html) == "- Mugs\n- Teapots\n\nAfter.\n"
+
+
+def test_each_table_row_is_one_line() -> None:
+    html = (
+        "<table><tr><th>Item</th><th>Days</th></tr>"
+        "<tr><td>Unused item</td><td>60</td></tr></table>"
+    )
+    assert html_to_markdown(html) == (
+        "| Item | Days |\n| Unused item | 60 |\n"
+    )
+
+
+def test_the_head_code_menus_and_footer_are_left_out() -> None:
+    html = (
+        "<html><head><title>Help</title><style>p { color: red; }</style>"
+        "</head><body><header><nav><a href='/'>Shop</a></nav></header>"
+        "<script>track();</script><main><p>Content.</p></main>"
+        "<footer><p>Porto</p></footer></body></html>"
+    )
+    assert html_to_markdown(html) == "Content.\n"
+
+
+def test_entities_become_their_characters() -> None:
+    html = "<p>Mugs &amp; teapots cost 12&nbsp;euros.</p>"
+    assert html_to_markdown(html) == "Mugs & teapots cost 12 euros.\n"
+
+
+def test_the_shipping_page_keeps_its_headings() -> None:
+    page = (DOCUMENTS / "shipping.html").read_text(encoding="utf-8")
+    passages = split_passages("shipping.html", html_to_markdown(page))
+    assert [passage.heading for passage in passages] == [
+        "",  # the cookie banner: no tag says it is not content
+        "Shipping and delivery",
+        "Where the shop delivers",
+        "Delivery times",
+        "Delivery charges",
+        "Customs",
+        "Tracking an order",
+        "Packing",
+        "Delivery to a pickup point",
+        "When nobody is at home",
+        "Delivering to another address",
+        "Gift wrapping",
+        "Large orders",
+        "Delays at busy times",
+    ]
+
+
+def test_the_shipping_page_keeps_its_text() -> None:
+    page = (DOCUMENTS / "shipping.html").read_text(encoding="utf-8")
+    passages = split_passages("shipping.html", html_to_markdown(page))
+    assert passages[4].text == (
+        "Delivery costs 4.90 euros in Portugal and 8.90 euros everywhere"
+        " else. Orders over 60 euros are delivered free in the European"
+        " Union. Orders to the United Kingdom, Norway and Switzerland"
+        " always pay 8.90 euros."
+    )
