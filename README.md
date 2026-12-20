@@ -186,7 +186,24 @@ downloads it from Hugging Face (about 90 MB) and keeps it in the download
 cache, so later runs do not download it again. Every text gives 384 numbers, a
 one-word text and a whole passage alike; texts with the same meaning get
 vectors that lie close together, even when they share no word. Only
-`embed` loads PyTorch, so `ingest`, `search` and `ask` stay quick.
+`embed` and the `--meaning` searches below load PyTorch, so `ingest` and a
+search by keywords stay quick.
+
+## Search by meaning
+
+```bash
+uv run docqa search --meaning "How long can I send a mug back?"
+```
+
+embeds every passage and the question with the same model, and prints the
+three passages whose vectors point most nearly the same way as the
+question's, with their cosine similarity (1 is the same direction).
+`src/docqa/similarity.py` holds the measures: `dot`, `length`, `cosine`,
+`distance` and `nearest`. all-MiniLM-L6-v2 gives vectors of length 1, so
+cosine, the dot product and the distance put the passages in the same order
+here. `ask --meaning` answers from the passages found this way. Each search
+embeds all the passages again, so it takes several seconds; keyword search
+stays the default.
 
 ## Checks
 
