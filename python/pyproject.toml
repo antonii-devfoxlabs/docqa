@@ -5,6 +5,7 @@ description = "Answers questions from a set of documents, with sources."
 requires-python = ">=3.14"
 dependencies = [
     "anthropic>=2.8.0",
+    "pdfplumber>=0.11.11",
     "python-dotenv>=1.2.4",
 ]
 

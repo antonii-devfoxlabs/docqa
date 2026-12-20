@@ -1,8 +1,12 @@
+import shutil
 from pathlib import Path
 
-from docqa.ingest import Passage, load_passages, split_passages, unread_files
+import pytest
+
+from docqa.ingest import Passage, load_passages, skipped_files, split_passages
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
+SAMPLES = Path(__file__).parents[2] / "samples"
 
 GIFT_CARDS = """# Gift cards
 
@@ -76,7 +80,7 @@ def test_files_are_read_in_name_order() -> None:
     assert passages[-1].source == "staff-handbook.md"
 
 
-def test_only_markdown_and_html_files_are_read(tmp_path: Path) -> None:
+def test_only_markdown_html_and_pdf_files_are_read(tmp_path: Path) -> None:
     (tmp_path / "notes.txt").write_text("# Not a document\n\nSkip me.\n")
     (tmp_path / "page.md").write_text("# Page\n\nRead me.\n")
     (tmp_path / "web.html").write_text("<h1>Web</h1><p>Read me too.</p>")
@@ -95,8 +99,34 @@ def test_a_web_page_is_cut_at_its_headings(tmp_path: Path) -> None:
     ]
 
 
-def test_unread_files_names_what_ingest_skips(tmp_path: Path) -> None:
-    for name in ["a.md", "b.html", "c.pdf", "d.docx", ".DS_Store"]:
+def test_skipped_files_names_what_ingest_skips(tmp_path: Path) -> None:
+    for name in ["a.md", "b.html", "c.docx", "d.txt", ".DS_Store"]:
         (tmp_path / name).write_text("x")
     (tmp_path / "old").mkdir()
-    assert unread_files(tmp_path) == ["c.pdf", "d.docx"]
+    assert skipped_files(tmp_path) == {
+        "c.docx": "not Markdown, HTML or PDF",
+        "d.txt": "not Markdown, HTML or PDF",
+    }
+
+
+def test_a_pdf_is_cut_at_its_headings(tmp_path: Path) -> None:
+    shutil.copy(SAMPLES / "harbour-leaflet.pdf", tmp_path)
+    headings = [passage.heading for passage in load_passages(tmp_path)]
+    assert headings == [
+        "Harbour teapots: care and use",
+        "Before the first pot",
+        "Brewing",
+        "Cleaning",
+        "Never on the stove",
+    ]
+
+
+def test_a_scan_is_skipped_without_tesseract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shutil.copy(SAMPLES / "kilnworth-letter.pdf", tmp_path)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    assert load_passages(tmp_path) == []
+    assert skipped_files(tmp_path) == {
+        "kilnworth-letter.pdf": "a scan, and Tesseract is not installed"
+    }

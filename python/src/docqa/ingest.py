@@ -1,10 +1,12 @@
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 from docqa.convert import html_to_markdown
+from docqa.pdf import needs_ocr, pdf_to_markdown
 
 # The formats ingest can turn into Markdown.
-FORMATS = (".md", ".html")
+FORMATS = (".md", ".html", ".pdf")
 
 
 @dataclass
@@ -35,27 +37,40 @@ def split_passages(source: str, text: str) -> list[Passage]:
 
 
 def to_markdown(path: Path) -> str:
-    """The file's text as Markdown: a web page is converted first."""
+    """The file's text as Markdown: web pages and PDFs are converted."""
+    if path.suffix == ".pdf":
+        return pdf_to_markdown(path)
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".html":
         return html_to_markdown(text)
     return text
 
 
+def skip_reason(path: Path) -> str:
+    """Why ingest leaves the file out, or "" when it can read it."""
+    if path.suffix not in FORMATS:
+        return "not Markdown, HTML or PDF"
+    if path.suffix == ".pdf" and needs_ocr(path):
+        if shutil.which("tesseract") is None:
+            return "a scan, and Tesseract is not installed"
+    return ""
+
+
 def load_passages(folder: Path) -> list[Passage]:
-    """Read every Markdown and HTML file in folder; cut each into passages."""
+    """Read every file in folder that ingest can; cut each into passages."""
     passages = []
     for path in sorted(folder.iterdir()):
-        if path.suffix in FORMATS:
+        if path.is_file() and not skip_reason(path):
             passages.extend(split_passages(path.name, to_markdown(path)))
     return passages
 
 
-def unread_files(folder: Path) -> list[str]:
-    """The names of the files in folder that ingest cannot read yet."""
-    names = []
+def skipped_files(folder: Path) -> dict[str, str]:
+    """The files in folder that ingest leaves out, each with the reason."""
+    reasons = {}
     for path in sorted(folder.iterdir()):
-        if path.is_file() and path.suffix not in FORMATS:
-            if not path.name.startswith("."):
-                names.append(path.name)
-    return names
+        if path.is_file() and not path.name.startswith("."):
+            reason = skip_reason(path)
+            if reason:
+                reasons[path.name] = reason
+    return reasons
