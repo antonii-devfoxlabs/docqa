@@ -129,3 +129,87 @@ def test_tesseract_reads_the_scanned_letter() -> None:
     text = pdf_to_markdown(SAMPLES / "kilnworth-letter.pdf")
     assert "Deliveries over the holidays" in text.splitlines()
     assert "9.50 euros" in text
+
+
+def test_a_table_comes_out_as_rows_with_cells_apart() -> None:
+    lines = pdf_to_markdown(SAMPLES / "returns-policy.pdf").splitlines()
+    start = lines.index("## At a glance")
+    assert lines[start + 1 : start + 6] == [
+        "| Item | Return within | Postage paid by |",
+        "| Unused item | 60 days | You |",
+        "| Sale item | 30 days | You |",
+        "| Broken item | Report in 14 days | The shop |",
+        "## Unused items",
+    ]
+
+
+def test_a_tables_words_are_not_kept_twice() -> None:
+    text = pdf_to_markdown(SAMPLES / "returns-policy.pdf")
+    assert "Broken item Report in 14 days The shop" not in text
+    assert text.count("Report in 14 days") == 1
+
+
+def test_an_empty_or_merged_cell_is_an_empty_cell() -> None:
+    class FakeTable:
+        bbox = (10.0, 20.0, 200.0, 60.0)
+
+        def extract(self) -> list[list[str | None]]:
+            return [["Item", "Postage\npaid by"], ["Gift card", None]]
+
+    lines = pdf.table_lines(FakeTable())  # type: ignore[arg-type]
+    assert texts(lines) == [
+        "| Item | Postage paid by |",
+        "| Gift card |  |",
+    ]
+    assert all(line[0]["size"] == 0 for line in lines)
+
+
+def test_rows_and_pictures_get_no_vote_on_the_body_size() -> None:
+    title = [word("Prices", 0, 60, 18)]
+    sentence = [word("Prices", 0, 30), word("before", 32, 60)]
+    rows = [
+        pdf.placed(f"| Mug {n} | 4.10 |", (0, n, 99, n)) for n in range(40)
+    ]
+    marked = mark_headings([title, sentence, *rows])
+    assert [text for text in marked if text.startswith("#")] == ["# Prices"]
+
+
+def test_a_picture_with_words_becomes_one_line_in_its_place(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_tesseract(*args: Any, **kwargs: Any) -> Any:
+        crop = kwargs["input"]
+        assert crop.startswith(b"\x89PNG")
+        # The label is wider than it is tall; the drawing is not.
+        width = int.from_bytes(crop[16:20], "big")
+        height = int.from_bytes(crop[20:24], "big")
+        output = (
+            b"LED BULBS ONLY\nMAX 10 W\n" if width > height * 1.8 else b""
+        )
+        return subprocess.CompletedProcess(args[0], 0, output, b"")
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(subprocess, "run", fake_tesseract)
+    lines = pdf_to_markdown(SAMPLES / "lamp-shades-sheet.pdf").splitlines()
+    picture = "[Picture: LED BULBS ONLY / MAX 10 W]"
+    assert lines.index(picture) == lines.index("## Colours") - 1
+    assert sum(line.startswith("[Picture") for line in lines) == 1
+
+
+def test_a_picture_without_tesseract_is_named_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    text = pdf_to_markdown(SAMPLES / "lamp-shades-sheet.pdf")
+    marker = "[Picture: not read, Tesseract is not installed]"
+    assert text.splitlines().count(marker) == 2
+
+
+@pytest.mark.skipif(
+    shutil.which("tesseract") is None, reason="Tesseract is not installed"
+)
+def test_tesseract_reads_the_label_on_the_lamp_shades_sheet() -> None:
+    lines = pdf_to_markdown(SAMPLES / "lamp-shades-sheet.pdf").splitlines()
+    assert any(line.startswith("[Picture:") for line in lines)
+    assert any("MAX 10 W" in line for line in lines)
+    assert "A medium linen shade in sage green." in lines
