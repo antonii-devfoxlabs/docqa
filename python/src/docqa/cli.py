@@ -26,5 +26,5 @@ def main() -> None:
             counts[passage.source] = counts.get(passage.source, 0) + 1
         for source, count in counts.items():
             word = "passage" if count == 1 else "passages"
-            print(f"{source:26} {count:2} {word}")
+            print(f"{source:<26} {count:>2} {word}")
         print(f"{len(counts)} files, {len(passages)} passages")
