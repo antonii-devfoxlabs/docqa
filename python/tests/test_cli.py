@@ -8,6 +8,7 @@ from test_generate import fake_client
 from docqa.cli import main
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
+SAMPLES = Path(__file__).parents[2] / "samples"
 
 
 def run(monkeypatch: pytest.MonkeyPatch, *arguments: str) -> None:
@@ -111,3 +112,37 @@ def test_ask_prints_the_answer_and_the_files_it_cites(
     prompt = sent[0]["messages"][0]["content"]
     assert "[1] returns-policy.md, Unused items" in prompt
     assert "[3] returns-policy.md, Broken items" in prompt
+
+
+def test_convert_prints_the_markdown_of_a_pdf(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, "convert", str(SAMPLES / "harbour-leaflet.pdf"))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:4] == [
+        "# Harbour teapots: care and use",
+        "Harbour Small and Harbour Large, from 5 October 2026",
+        "## Before the first pot",
+        "Rinse the teapot and the strainer in warm",
+    ]
+
+
+def test_convert_refuses_a_file_it_cannot_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    document = tmp_path / "policy.docx"
+    document.write_bytes(b"PK")
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "convert", str(document))
+    assert stopped.value.code == (
+        "docqa: cannot read policy.docx: not Markdown, HTML or PDF"
+    )
+
+
+def test_convert_refuses_a_missing_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    missing = tmp_path / "nothing.pdf"
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "convert", str(missing))
+    assert stopped.value.code == f"docqa: {missing} is not a file"
