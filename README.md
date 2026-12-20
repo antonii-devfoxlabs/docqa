@@ -57,6 +57,13 @@ and add the folder it installs to (it suggests
 
 Without Tesseract, ingest skips a scanned PDF and says so.
 
+```bash
+uv run docqa convert ../samples/harbour-leaflet.pdf
+```
+
+prints the Markdown that ingest makes of one file, before it is cut into
+passages: the way to check a converter on a new kind of document.
+
 `samples/` holds files that show what ingest reads and skips; they are not
 part of the documents DocQA answers from:
 
