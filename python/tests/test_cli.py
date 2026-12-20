@@ -1,7 +1,9 @@
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
+from test_generate import fake_client
 
 from docqa.cli import main
 
@@ -42,3 +44,55 @@ def test_ingest_refuses_a_missing_folder(
     with pytest.raises(SystemExit) as stopped:
         run(monkeypatch, "ingest", str(missing))
     assert stopped.value.code == f"docqa: {missing} is not a folder"
+
+
+def test_search_prints_the_best_three_passages(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    question = "How many days do I have to return an unused mug?"
+    run(monkeypatch, "search", question, "--documents", str(DOCUMENTS))
+    assert capsys.readouterr().out == (
+        " 74  3 words  returns-policy.md, Unused items\n"
+        " 53  2 words  order-problems.md, Part of the order is missing\n"
+        " 75  2 words  returns-policy.md, Broken items\n"
+    )
+
+
+def test_search_refuses_a_missing_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    missing = tmp_path / "nowhere"
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "search", "mugs", "--documents", str(missing))
+    assert stopped.value.code == f"docqa: {missing} is not a folder"
+
+
+def test_ask_needs_an_api_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)  # no .env here or above it
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "ask", "mugs", "--documents", str(DOCUMENTS))
+    assert stopped.value.code == (
+        "docqa: ANTHROPIC_API_KEY is not set; put it in a .env file"
+    )
+
+
+def test_ask_prints_the_answer_and_the_files_it_cites(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sent: list[dict[str, Any]] = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    question = "How many days do I have to return an unused mug?"
+    run(monkeypatch, "ask", question, "--documents", str(DOCUMENTS))
+    assert capsys.readouterr().out == (
+        "You have 60 days [1].\n\nSources: returns-policy.md\n"
+    )
+    prompt = sent[0]["messages"][0]["content"]
+    assert "[1] returns-policy.md, Unused items" in prompt
+    assert "[3] returns-policy.md, Broken items" in prompt

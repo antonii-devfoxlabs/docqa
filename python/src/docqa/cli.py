@@ -1,8 +1,21 @@
 import argparse
+import os
 import sys
 from pathlib import Path
 
-from docqa.ingest import load_passages
+from anthropic import Anthropic
+from dotenv import find_dotenv, load_dotenv
+
+from docqa.generate import cited_sources, generate
+from docqa.ingest import Passage, load_passages
+from docqa.search import build_index, search
+
+
+def read_folder(folder: Path) -> list[Passage]:
+    """Ingest every Markdown file in folder, or stop if it is not one."""
+    if not folder.is_dir():
+        sys.exit(f"docqa: {folder} is not a folder")
+    return load_passages(folder)
 
 
 def main() -> None:
@@ -15,12 +28,22 @@ def main() -> None:
         "ingest", help="cut every Markdown file in a folder into passages"
     )
     ingest.add_argument("folder", type=Path, help="the documents' folder")
+    for name, text in [
+        ("search", "show the passages a question finds"),
+        ("ask", "answer a question from the documents, with sources"),
+    ]:
+        command = commands.add_parser(name, help=text)
+        command.add_argument("question", help="the question, in quotes")
+        command.add_argument(
+            "--documents",
+            type=Path,
+            default=Path("../documents"),
+            help="the documents' folder (default: ../documents)",
+        )
     options = parser.parse_args()
 
     if options.command == "ingest":
-        if not options.folder.is_dir():
-            sys.exit(f"docqa: {options.folder} is not a folder")
-        passages = load_passages(options.folder)
+        passages = read_folder(options.folder)
         counts: dict[str, int] = {}
         for passage in passages:
             counts[passage.source] = counts.get(passage.source, 0) + 1
@@ -28,3 +51,25 @@ def main() -> None:
             word = "passage" if count == 1 else "passages"
             print(f"{source:<26} {count:>2} {word}")
         print(f"{len(counts)} files, {len(passages)} passages")
+        return
+
+    passages = read_folder(options.documents)
+    found = search(build_index(passages), options.question)
+    if options.command == "search":
+        for number, shared in found:
+            passage = passages[number - 1]
+            word = "word" if shared == 1 else "words"
+            where = f"{passage.source}, {passage.heading}"
+            print(f"{number:>3}  {shared} {word:<5}  {where}")
+        return
+
+    load_dotenv(find_dotenv(usecwd=True))
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        sys.exit("docqa: ANTHROPIC_API_KEY is not set; put it in a .env file")
+    context = []
+    for number, _ in found:
+        context.append(passages[number - 1])
+    answer = generate(Anthropic(), options.question, context)
+    print(answer)
+    print()
+    print("Sources:", ", ".join(cited_sources(answer, context)) or "none")
