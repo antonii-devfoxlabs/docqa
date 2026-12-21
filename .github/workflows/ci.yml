@@ -7,6 +7,20 @@ on:
 jobs:
   python:
     runs-on: ubuntu-24.04
+    # The same database as compose.yaml, for the tests in test_database.py.
+    services:
+      db:
+        image: postgres:19
+        env:
+          POSTGRES_USER: docqa
+          POSTGRES_PASSWORD: docqa
+          POSTGRES_DB: docqa
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U docqa -d docqa"
+          --health-interval 2s
+          --health-retries 15
     defaults:
       run:
         working-directory: python

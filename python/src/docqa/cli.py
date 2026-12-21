@@ -3,9 +3,16 @@ import os
 import sys
 from pathlib import Path
 
+import psycopg
 from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
 
+from docqa.database import (
+    count_by_source,
+    create_tables,
+    database_url,
+    save_passages,
+)
 from docqa.generate import cited_sources, generate
 from docqa.ingest import (
     Metadata,
@@ -126,6 +133,15 @@ def main() -> None:
         "--files",
         action="store_true",
         help="count whole files, as if each were one passage",
+    )
+    database = commands.add_parser(
+        "db", help="save the passages in PostgreSQL, one row each"
+    )
+    database.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
     )
     options = parser.parse_args()
 
@@ -278,6 +294,23 @@ def main() -> None:
         )
         for length, name in sorted(longer, reverse=True):
             print(f"{length:>5}  {name}")
+        return
+
+    if options.command == "db":
+        passages = read_store(options.documents)
+        load_dotenv(find_dotenv(usecwd=True))
+        try:
+            # The block commits at its end, so other connections see the
+            # old rows or the new ones, never half of them.
+            with psycopg.connect(database_url()) as connection:
+                create_tables(connection)
+                save_passages(connection, passages)
+                sources = count_by_source(connection)
+        except psycopg.OperationalError as error:
+            sys.exit(f"docqa: cannot reach the database: {error}")
+        for source, count in sources:
+            print(f"{source:<26} {count:>3}")
+        print(f"saved {len(passages)} passages in PostgreSQL")
         return
 
     passages = read_store(options.documents)

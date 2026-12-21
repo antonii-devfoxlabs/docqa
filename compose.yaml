@@ -1,0 +1,19 @@
+# PostgreSQL for DocQA, reachable from this computer only.
+services:
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: docqa
+      POSTGRES_PASSWORD: docqa
+      POSTGRES_DB: docqa
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "docqa", "-d", "docqa"]
+      interval: 2s
+      retries: 15
+
+volumes:
+  data:
