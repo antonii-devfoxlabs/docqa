@@ -30,8 +30,49 @@ class Passage:
     meta: Metadata  # its document's metadata, the same for every passage
 
 
+# A section longer than this many words is cut into chunks of this many
+# words: about 130 of Granite's tokens in English, far inside the 512 it
+# reads, and small enough to be about one thing.
+CHUNK_WORDS = 100
+
+# How many words each chunk repeats from the end of the chunk before it, so
+# that a statement cut at the end of one chunk is whole in the next.
+OVERLAP_WORDS = 20
+
+
+def fixed_chunks(text: str, size: int, overlap: int) -> list[str]:
+    """Cut text into chunks of size words. Each chunk after the first
+    starts with the last overlap words of the chunk before it."""
+    if not 0 <= overlap < size:
+        raise ValueError(
+            f"overlap must be from 0 to {size - 1} words, not {overlap}"
+        )
+    words = text.split()
+    step = size - overlap
+    chunks = []
+    for start in range(0, len(words), step):
+        chunks.append(" ".join(words[start : start + size]))
+        if start + size >= len(words):
+            break  # this chunk reached the last word
+    return chunks
+
+
+def section_passages(
+    source: str, heading: str, body: str, meta: Metadata
+) -> list[Passage]:
+    """One passage for a section, or, past CHUNK_WORDS words, one passage
+    for each of its fixed-size chunks, all under the section's heading."""
+    if len(body.split()) <= CHUNK_WORDS:
+        return [Passage(source, heading, body, meta)]
+    return [
+        Passage(source, heading, chunk, meta)
+        for chunk in fixed_chunks(body, CHUNK_WORDS, OVERLAP_WORDS)
+    ]
+
+
 def split_passages(source: str, text: str, meta: Metadata) -> list[Passage]:
-    """Cut a Markdown document into passages, one for each heading."""
+    """Cut a Markdown document into passages, one for each heading, and a
+    long section into fixed-size chunks."""
     passages = []
     heading = ""
     lines: list[str] = []
@@ -39,14 +80,14 @@ def split_passages(source: str, text: str, meta: Metadata) -> list[Passage]:
         if line.startswith("#"):
             body = "\n".join(lines).strip()
             if body:
-                passages.append(Passage(source, heading, body, meta))
+                passages += section_passages(source, heading, body, meta)
             heading = line.lstrip("#").strip()
             lines = []
         else:
             lines.append(line)
     body = "\n".join(lines).strip()
     if body:
-        passages.append(Passage(source, heading, body, meta))
+        passages += section_passages(source, heading, body, meta)
     return passages
 
 
