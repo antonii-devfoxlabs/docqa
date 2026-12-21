@@ -222,8 +222,9 @@ The first search by meaning embeds every passage and saves the vectors in
 `embedded 108 passages`. Later searches embed only the question. Each vector
 is saved under the SHA-256 of the passage's text, so after an ingest only
 new or changed passages are embedded, and the vectors of removed ones are
-dropped. The file also records what made the vectors: the model's name and
-its document prompt. When either differs, every passage is embedded again.
+dropped. The file also records what made the vectors: DocQA's `VERSION` for
+vectors (`src/docqa/embed.py`), the model's name and its document prompt.
+When any of them differs, every passage is embedded again.
 
 ## Checks
 

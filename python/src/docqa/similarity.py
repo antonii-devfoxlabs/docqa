@@ -17,8 +17,8 @@ def length(vector: list[float]) -> float:
 def normalize(vector: list[float]) -> list[float]:
     """The same direction at length 1: every number divided by the
     vector's length."""
-    arrow = length(vector)
-    return [number / arrow for number in vector]
+    vector_length = length(vector)
+    return [number / vector_length for number in vector]
 
 
 def cosine(first: list[float], second: list[float]) -> float:

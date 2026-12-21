@@ -13,7 +13,11 @@ from docqa.embed import document_prompt
 from docqa.vectors import load_vectors, save_vectors, text_key, vectors_path
 
 GRANITE = "ibm-granite/granite-embedding-107m-multilingual"
-MADE_BY = {"model": GRANITE, "document_prompt": ""}
+MADE_BY: dict[str, str | int] = {
+    "version": 1,
+    "model": GRANITE,
+    "document_prompt": "",
+}
 QUESTION = "How long can I send a mug back?"
 
 
@@ -45,8 +49,10 @@ def test_no_file_gives_no_vectors(tmp_path: Path) -> None:
 def test_vectors_made_otherwise_are_not_used(tmp_path: Path) -> None:
     path = tmp_path / "vectors.json"
     save_vectors(path, MADE_BY, {"key": [0.6, 0.8]})
-    other_prompt = {"model": GRANITE, "document_prompt": "passage: "}
-    other_model = {"model": "another/model", "document_prompt": ""}
+    other_version: dict[str, str | int] = {**MADE_BY, "version": 2}
+    other_prompt: dict[str, str | int] = {**MADE_BY, "document_prompt": "p: "}
+    other_model: dict[str, str | int] = {**MADE_BY, "model": "another/model"}
+    assert load_vectors(path, other_version) == {}
     assert load_vectors(path, other_prompt) == {}
     assert load_vectors(path, other_model) == {}
 
@@ -192,6 +198,15 @@ def test_a_new_document_prompt_embeds_every_passage_again(
 ) -> None:
     searcher.search()
     searcher.prompts = {"document": "passage: "}
+    _, err = searcher.search()
+    assert err == "embedded 108 passages\n"
+
+
+def test_new_code_embeds_every_passage_again(
+    searcher: Searcher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    searcher.search()
+    monkeypatch.setattr(embed_module, "VERSION", embed_module.VERSION + 1)
     _, err = searcher.search()
     assert err == "embedded 108 passages\n"
 
