@@ -59,6 +59,11 @@ def main() -> None:
     embed_command.add_argument("text", help="the text, in quotes")
     model_help = "the embedding model's name (default: DocQA's model)"
     embed_command.add_argument("--model", help=model_help)
+    embed_command.add_argument(
+        "--question",
+        action="store_true",
+        help="embed the text as a question, not as a passage",
+    )
     for name, text in [
         ("search", "show the passages a question finds"),
         ("ask", "answer a question from the documents, with sources"),
@@ -130,10 +135,14 @@ def main() -> None:
 
     if options.command == "embed":
         # Imported here, so ingest, search and ask never wait for PyTorch.
-        from docqa.embed import MODEL, embed, load_model
+        from docqa.embed import MODEL, embed, embed_question, load_model
 
         model_name = options.model or MODEL
-        [vector] = embed(load_model(model_name), [options.text])
+        model = load_model(model_name)
+        if options.question:
+            vector = embed_question(model, options.text)
+        else:
+            [vector] = embed(model, [options.text])
         print(f"{len(vector)} numbers from {model_name}")
         print("first 8:", " ".join(f"{number:7.4f}" for number in vector[:8]))
         return
@@ -143,12 +152,18 @@ def main() -> None:
     found: list[tuple[int, str]] = []
     if options.meaning:
         # Imported here, so a search by keywords never waits for PyTorch.
-        from docqa.embed import MODEL, embed, load_model, passage_text
+        from docqa.embed import (
+            MODEL,
+            embed,
+            embed_question,
+            load_model,
+            passage_text,
+        )
 
         model = load_model(options.model or MODEL)
         texts = [passage_text(passage) for passage in passages]
         vectors = embed(model, texts)
-        [question] = embed(model, [options.question])
+        question = embed_question(model, options.question)
         for number, score in nearest(question, vectors):
             found.append((number, f"{score:.3f}"))
     else:
