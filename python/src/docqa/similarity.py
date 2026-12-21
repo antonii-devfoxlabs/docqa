@@ -14,6 +14,13 @@ def length(vector: list[float]) -> float:
     return math.sqrt(dot(vector, vector))
 
 
+def normalize(vector: list[float]) -> list[float]:
+    """The same direction at length 1: every number divided by the
+    vector's length."""
+    arrow = length(vector)
+    return [number / arrow for number in vector]
+
+
 def cosine(first: list[float], second: list[float]) -> float:
     """How alike the two directions are, from -1 to 1, whatever the
     lengths: 1 is the same direction, 0 a right angle."""
@@ -30,13 +37,15 @@ def distance(first: list[float], second: list[float]) -> float:
 def nearest(
     question: list[float], vectors: list[list[float]], k: int = 3
 ) -> list[tuple[int, float]]:
-    """The k vectors with the highest cosine to the question, best first.
+    """The k vectors closest in direction to the question, best first.
 
-    Each result is (passage number, cosine). On a tie, the passage that
-    comes first in the documents wins.
+    Every vector must have length 1: then the dot product is the cosine,
+    without working out two lengths for every passage. Each result is
+    (passage number, cosine). On a tie, the passage that comes first in
+    the documents wins.
     """
     scores = []
     for number, vector in enumerate(vectors, start=1):
-        scores.append((number, cosine(question, vector)))
+        scores.append((number, dot(question, vector)))
     ranked = sorted(scores, key=lambda pair: (-pair[1], pair[0]))
     return ranked[:k]

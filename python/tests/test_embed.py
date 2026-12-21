@@ -9,6 +9,7 @@ from docqa import embed as embed_module
 from docqa.cli import main
 from docqa.embed import embed, embed_question, passage_text
 from docqa.ingest import Metadata, Passage
+from docqa.similarity import length, normalize
 
 
 class FakeModel:
@@ -35,9 +36,16 @@ def fake(name: str = "") -> SentenceTransformer:
 
 def test_embed_gives_one_vector_per_text_in_order() -> None:
     assert embed(fake(), ["mug", "a teapot"]) == [
-        [3.0, 0.5, -1.0],
-        [8.0, 0.5, -1.0],
+        normalize([3.0, 0.5, -1.0]),
+        normalize([8.0, 0.5, -1.0]),
     ]
+
+
+def test_embed_and_embed_question_give_vectors_of_length_1() -> None:
+    # The fake model's vectors are longer than 1, as some models' are.
+    for vector in embed(fake(), ["mug", "a teapot"]):
+        assert length(vector) == pytest.approx(1.0)
+    assert length(embed_question(fake(), "mug?")) == pytest.approx(1.0)
 
 
 def test_every_number_is_a_float() -> None:
@@ -51,12 +59,12 @@ def test_vectors_have_the_same_length_for_short_and_long_texts() -> None:
 
 
 def test_embed_embeds_texts_as_passages() -> None:
-    assert embed(fake(), ["mug"]) == [[3.0, 0.5, -1.0]]
+    assert embed(fake(), ["mug"]) == [normalize([3.0, 0.5, -1.0])]
 
 
 def test_embed_question_embeds_one_text_as_a_question() -> None:
     vector = embed_question(fake(), "mug?")
-    assert vector == [4.0, 1.0, -1.0]
+    assert vector == normalize([4.0, 1.0, -1.0])
     assert all(type(number) is float for number in vector)
 
 
@@ -81,7 +89,7 @@ def test_embed_command_prints_the_length_and_the_first_numbers(
     main()
     assert capsys.readouterr().out == (
         "3 numbers from ibm-granite/granite-embedding-107m-multilingual\n"
-        "first 8:  3.0000  0.5000 -1.0000\n"
+        "first 8:  0.9370  0.1562 -0.3123\n"
     )
 
 
@@ -93,7 +101,7 @@ def test_embed_command_embeds_the_text_as_a_question_with_question(
     monkeypatch.setattr(sys, "argv", ["docqa", "embed", "mug", "--question"])
     main()
     assert capsys.readouterr().out.endswith(
-        "first 8:  3.0000  1.0000 -1.0000\n"
+        "first 8:  0.9045  0.3015 -0.3015\n"
     )
 
 

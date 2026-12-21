@@ -1,8 +1,12 @@
 """Turn text into vectors with an open-weight embedding model."""
 
+from pathlib import Path
+
 from sentence_transformers import SentenceTransformer
 
 from docqa.ingest import Passage
+from docqa.similarity import normalize
+from docqa.vectors import load_vectors, save_vectors, text_key, vectors_path
 
 # About 220 MB, downloaded from Hugging Face the first time it is loaded,
 # then kept on this computer and run here: no key, no cost per call. It
@@ -36,19 +40,58 @@ def load_model(name: str = MODEL) -> SentenceTransformer:
 
 def embed(model: SentenceTransformer, texts: list[str]) -> list[list[float]]:
     """One vector for each passage: a list of numbers, the same count of
-    numbers for every text, however long or short the text is. The model's
-    document prompt, if it has one, goes in front of each text."""
+    numbers for every text, however long or short the text is, at length 1.
+    The model's document prompt, if it has one, goes in front of each
+    text."""
     rows = model.encode_document(texts)
-    return [[float(number) for number in row] for row in rows]
+    return [normalize([float(number) for number in row]) for row in rows]
 
 
 def embed_question(model: SentenceTransformer, question: str) -> list[float]:
-    """The vector of a question, with the model's query prompt, if it has
-    one, in front of it."""
+    """The vector of a question, at length 1, with the model's query
+    prompt, if it has one, in front of it."""
     [row] = model.encode_query([question])
-    return [float(number) for number in row]
+    return normalize([float(number) for number in row])
 
 
 def passage_text(passage: Passage) -> str:
     """What DocQA embeds of a passage: its heading, then its text."""
     return f"{passage.heading}\n{passage.text}"
+
+
+def document_prompt(model: SentenceTransformer) -> str:
+    """The text encode_document puts in front of every passage: the
+    first of the model's prompts named document, passage or corpus."""
+    for name in ["document", "passage", "corpus"]:
+        if name in model.prompts:
+            return model.prompts[name] or ""
+    return ""
+
+
+def passage_vectors(
+    model: SentenceTransformer,
+    model_name: str,
+    folder: Path,
+    passages: list[Passage],
+) -> tuple[list[list[float]], int]:
+    """Every passage's vector, in passage order, and how many had to be
+    embedded. Vectors saved by an earlier search are used again; only
+    passages with new text are embedded."""
+    path = vectors_path(folder, model_name)
+    made_by = {"model": model_name, "document_prompt": document_prompt(model)}
+    saved = load_vectors(path, made_by)
+    texts = [passage_text(passage) for passage in passages]
+    keys = [text_key(text) for text in texts]
+    missing = {}
+    for key, text in zip(keys, texts, strict=True):
+        if key not in saved:
+            missing[key] = text
+    if missing:
+        new = embed(model, list(missing.values()))
+        saved.update(zip(missing, new, strict=True))
+    # Keep only the passages there are now: the vectors of removed or
+    # changed passages go.
+    kept = {key: saved[key] for key in keys}
+    if missing or len(kept) != len(saved):
+        save_vectors(path, made_by, kept)
+    return [kept[key] for key in keys], len(missing)

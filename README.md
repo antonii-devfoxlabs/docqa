@@ -207,18 +207,23 @@ by keywords stay quick.
 uv run docqa search --meaning "How long can I send a mug back?"
 ```
 
-embeds every passage, and the question as a question, with the same
-model, and prints the three passages whose vectors point most nearly the
-same way as the question's, with their cosine similarity (1 is the same
-direction).
+embeds the question as a question and prints the three passages whose
+vectors point most nearly the same way as the question's, with their
+cosine similarity (1 is the same direction).
 `src/docqa/similarity.py` holds the measures: `dot`, `length`, `cosine`,
-`distance` and `nearest`. The model gives vectors of length 1, so cosine,
-the dot product and the distance put the passages in the same order here.
-`ask --meaning` answers from the passages found this way, and `--model`
-works here too. Closeness numbers from different models cannot be compared:
-each model spreads its vectors in its own way. Each search embeds all the
-passages again, so it takes several seconds; keyword search stays the
-default.
+`distance`, `normalize` and `nearest`. DocQA sets every vector to length 1
+(`normalize`), so the dot product is the cosine and `nearest` ranks by the
+dot product alone. `ask --meaning` answers from the passages found this way,
+and `--model` works here too. Closeness numbers from different models cannot
+be compared: each model spreads its vectors in its own way.
+
+The first search by meaning embeds every passage and saves the vectors in
+`.docqa/vectors/`, one file per model (`src/docqa/vectors.py`), and prints
+`embedded 108 passages`. Later searches embed only the question. Each vector
+is saved under the SHA-256 of the passage's text, so after an ingest only
+new or changed passages are embedded, and the vectors of removed ones are
+dropped. The file also records what made the vectors: the model's name and
+its document prompt. When either differs, every passage is embedded again.
 
 ## Checks
 
