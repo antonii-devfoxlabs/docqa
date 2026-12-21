@@ -320,10 +320,10 @@ def test_a_line_without_hashes_and_a_space_is_no_heading(line: str) -> None:
 
 
 def test_the_heading_path_leaves_out_the_title() -> None:
-    headings = {1: "Stockist API", 2: "Placing an order", 3: "Order status"}
-    assert heading_path(headings) == "Placing an order > Order status"
-    assert heading_path({1: "Stockist API"}) == "Stockist API"
-    assert heading_path({}) == ""
+    headings = [(1, "Stockist API"), (2, "Placing an order"), (3, "Status")]
+    assert heading_path(headings) == "Placing an order > Status"
+    assert heading_path([(1, "Stockist API")]) == "Stockist API"
+    assert heading_path([]) == ""
 
 
 def test_a_hash_inside_a_code_block_is_no_heading() -> None:

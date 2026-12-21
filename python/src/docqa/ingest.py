@@ -118,11 +118,13 @@ def heading_level(line: str) -> int:
     return hashes if line[hashes : hashes + 1] == " " else 0
 
 
-def heading_path(headings: dict[int, str]) -> str:
+def heading_path(headings: list[tuple[int, str]]) -> str:
     """The headings a section sits under, joined with >: every level below
     the document's title, or the title alone when there is none."""
-    path = [text for level, text in sorted(headings.items()) if level > 1]
-    return " > ".join(path) or headings.get(1, "")
+    below_title = [name for level, name in headings if level > 1]
+    if below_title:
+        return " > ".join(below_title)
+    return headings[0][1] if headings else ""
 
 
 def split_passages(source: str, text: str, meta: Metadata) -> list[Passage]:
@@ -130,7 +132,7 @@ def split_passages(source: str, text: str, meta: Metadata) -> list[Passage]:
     the headings above it, and a long section into chunks of whole
     blocks. A # inside a code block is code, not a heading."""
     passages = []
-    headings: dict[int, str] = {}
+    headings: list[tuple[int, str]] = []  # (level, text), outermost first
     lines: list[str] = []
     in_code = False
     for line in text.splitlines():
@@ -143,12 +145,8 @@ def split_passages(source: str, text: str, meta: Metadata) -> list[Passage]:
                 heading = heading_path(headings)
                 passages += section_passages(source, heading, body, meta)
             # A new heading closes the headings at its own level and deeper.
-            headings = {
-                above: name
-                for above, name in headings.items()
-                if above < level
-            }
-            headings[level] = line[level:].strip()
+            headings = [pair for pair in headings if pair[0] < level]
+            headings.append((level, line[level:].strip()))
             lines = []
         else:
             lines.append(line)
