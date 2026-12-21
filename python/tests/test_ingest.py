@@ -10,8 +10,12 @@ from docqa.ingest import (
     Metadata,
     Passage,
     fixed_chunks,
+    heading_level,
+    heading_path,
+    pack_blocks,
     passage_key,
     skipped_files,
+    split_blocks,
     split_passages,
     without_duplicates,
 )
@@ -82,10 +86,10 @@ def test_an_empty_document_makes_no_passages() -> None:
     assert split_passages("empty.md", "", META) == []
 
 
-def test_the_eleven_shop_documents() -> None:
+def test_the_twelve_shop_documents() -> None:
     passages = read_all(DOCUMENTS)
     sources = {passage.source for passage in passages}
-    assert len(sources) == 11
+    assert len(sources) == 12
     assert "returns-policy.md" in sources
     assert all(passage.text for passage in passages)
 
@@ -244,3 +248,119 @@ def test_the_workshop_talk_is_cut_into_overlapping_chunks() -> None:
     for before, after in zip(passages, passages[1:], strict=False):
         repeated = before.text.split()[-OVERLAP_WORDS:]
         assert after.text.split()[:OVERLAP_WORDS] == repeated
+
+
+CODE_WITH_A_BLANK_LINE = """```python
+import os
+
+# The key comes from the environment
+key = os.environ["SHOP_API_KEY"]
+```"""
+
+
+def test_blocks_are_cut_at_blank_lines() -> None:
+    body = "First paragraph,\nover two lines.\n\n- Mugs\n- Teapots\n\nLast."
+    assert split_blocks(body) == [
+        "First paragraph,\nover two lines.",
+        "- Mugs\n- Teapots",
+        "Last.",
+    ]
+
+
+def test_a_code_block_stays_whole_with_its_blank_lines() -> None:
+    body = f"Run this:\n\n{CODE_WITH_A_BLANK_LINE}\n\nIt prints nothing."
+    assert split_blocks(body) == [
+        "Run this:",
+        CODE_WITH_A_BLANK_LINE,
+        "It prints nothing.",
+    ]
+
+
+def test_several_blank_lines_make_no_empty_block() -> None:
+    assert split_blocks("\n\nOne.\n\n\n\nTwo.\n\n") == ["One.", "Two."]
+
+
+def test_blocks_are_packed_up_to_size_words() -> None:
+    blocks = ["a b c", "d e", "f g h i", "j"]
+    assert pack_blocks(blocks, 5) == ["a b c\n\nd e", "f g h i\n\nj"]
+
+
+def test_no_block_is_split_between_two_chunks() -> None:
+    blocks = [" ".join(["w"] * count) for count in [40, 50, 30, 60, 20]]
+    chunks = pack_blocks(blocks, CHUNK_WORDS)
+    assert all(len(chunk.split()) <= CHUNK_WORDS for chunk in chunks)
+    assert [chunk.split("\n\n") for chunk in chunks] == [
+        blocks[:2],
+        blocks[2:4],
+        blocks[4:],
+    ]
+
+
+def test_a_block_longer_than_size_is_cut_by_length() -> None:
+    long_block = " ".join(f"w{number}" for number in range(1, 151))
+    chunks = pack_blocks(["Before.", long_block, "After."], CHUNK_WORDS)
+    assert chunks[0] == "Before."
+    assert chunks[1:-1] == fixed_chunks(
+        long_block, CHUNK_WORDS, OVERLAP_WORDS
+    )
+    assert chunks[-1] == "After."
+
+
+@pytest.mark.parametrize(
+    ("line", "level"),
+    [("# Title", 1), ("## Errors", 2), ("### Order status", 3)],
+)
+def test_heading_level_counts_the_hashes(line: str, level: int) -> None:
+    assert heading_level(line) == level
+
+
+@pytest.mark.parametrize("line", ["#hashtag", "#", "Text", ""])
+def test_a_line_without_hashes_and_a_space_is_no_heading(line: str) -> None:
+    assert heading_level(line) == 0
+
+
+def test_the_heading_path_leaves_out_the_title() -> None:
+    headings = {1: "Stockist API", 2: "Placing an order", 3: "Order status"}
+    assert heading_path(headings) == "Placing an order > Order status"
+    assert heading_path({1: "Stockist API"}) == "Stockist API"
+    assert heading_path({}) == ""
+
+
+def test_a_hash_inside_a_code_block_is_no_heading() -> None:
+    text = f"# API\n\n## Keys\n\n{CODE_WITH_A_BLANK_LINE}\n"
+    [passage] = split_passages("api.md", text, META)
+    assert passage.heading == "Keys"
+    assert passage.text == CODE_WITH_A_BLANK_LINE
+
+
+def test_a_section_sits_under_the_headings_above_it() -> None:
+    text = (
+        "# API\n\nIntro.\n\n## Orders\n\n### Create\n\nPost it.\n\n"
+        "### Cancel\n\nDelete it.\n\n## Limits\n\nSixty.\n"
+    )
+    passages = split_passages("api.md", text, META)
+    assert [passage.heading for passage in passages] == [
+        "API",
+        "Orders > Create",
+        "Orders > Cancel",
+        "Limits",
+    ]
+
+
+def test_the_stockist_api_keeps_its_code_and_tables_whole() -> None:
+    passages = [
+        passage
+        for passage in read_all(DOCUMENTS)
+        if passage.source == "stockist-api.md"
+    ]
+    page = (DOCUMENTS / "stockist-api.md").read_text(encoding="utf-8")
+    kept = [
+        block
+        for block in split_blocks(page)
+        if block.startswith(("```", "|"))
+    ]
+    assert len(passages) == 10
+    assert len(kept) == 5
+    for block in kept:
+        assert any(block in passage.text for passage in passages)
+    assert all(len(p.text.split()) <= CHUNK_WORDS for p in passages)

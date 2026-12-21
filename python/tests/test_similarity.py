@@ -175,7 +175,7 @@ def test_search_by_meaning_embeds_the_question_as_a_question(
     folder = str(documents)
     run(monkeypatch, "search", question, "--meaning", "--documents", folder)
     assert model.questions == [question]
-    assert len(model.passages) == 122
+    assert len(model.passages) == 132
     assert question not in model.passages
 
 

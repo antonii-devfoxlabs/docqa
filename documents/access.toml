@@ -9,5 +9,6 @@ public = [
     "product-care.md",
     "returns-policy.md",
     "shipping.html",
+    "stockist-api.md",
     "workshop-live-qa.md",
 ]

@@ -48,15 +48,15 @@ def test_ingest_names_the_files_it_skips(
     )
 
 
-def test_ingest_reads_the_eleven_shop_documents(
+def test_ingest_reads_the_twelve_shop_documents(
     monkeypatch: pytest.MonkeyPatch,
     documents: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     run(monkeypatch, "ingest", str(documents))
     assert capsys.readouterr().out.splitlines()[-2:] == [
-        "11 files, 122 passages",
-        "11 read, 0 unchanged, 0 removed",
+        "12 files, 132 passages",
+        "12 read, 0 unchanged, 0 removed",
     ]
 
 
@@ -249,8 +249,8 @@ def test_a_second_ingest_reads_nothing(
     capsys.readouterr()
     run(monkeypatch, "ingest", str(documents))
     assert capsys.readouterr().out.splitlines() == [
-        "11 files, 122 passages",
-        "0 read, 11 unchanged, 0 removed",
+        "12 files, 132 passages",
+        "0 read, 12 unchanged, 0 removed",
     ]
 
 
@@ -264,8 +264,8 @@ def test_ingest_names_a_deleted_file(
     capsys.readouterr()
     run(monkeypatch, "ingest", str(documents))
     assert capsys.readouterr().out.splitlines() == [
-        "10 files, 110 passages",
-        "0 read, 10 unchanged, 1 removed",
+        "11 files, 120 passages",
+        "0 read, 11 unchanged, 1 removed",
         "removed lamp-shades.md: 12 passages",
     ]
 
