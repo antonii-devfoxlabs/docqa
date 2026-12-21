@@ -19,10 +19,11 @@ def text_key(text: str) -> str:
 
 
 def load_vectors(
-    path: Path, made_by: dict[str, str]
+    path: Path, made_by: dict[str, str | int]
 ) -> dict[str, list[float]]:
     """The saved vectors by text key; none if the file is missing or was
-    made by another model or another document prompt."""
+    made by another version of DocQA, another model or another document
+    prompt."""
     if not path.is_file():
         return {}
     saved = json.loads(path.read_text(encoding="utf-8"))
@@ -33,7 +34,7 @@ def load_vectors(
 
 
 def save_vectors(
-    path: Path, made_by: dict[str, str], vectors: dict[str, list[float]]
+    path: Path, made_by: dict[str, str | int], vectors: dict[str, list[float]]
 ) -> None:
     """Write the vectors and what made them; a run stopped halfway leaves
     the old file."""

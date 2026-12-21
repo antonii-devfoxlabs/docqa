@@ -14,6 +14,11 @@ from docqa.vectors import load_vectors, save_vectors, text_key, vectors_path
 # in a customer's own language finds the English passage that answers it.
 MODEL = "ibm-granite/granite-embedding-107m-multilingual"
 
+# Saved with the vectors. Raise it when DocQA changes how it makes a vector
+# (the 32-bit numbers, the normalising): vectors saved by older code are
+# then made again, as the store's VERSION does for passages.
+VERSION = 1
+
 # What a model was trained to see in front of a question ("query") and in
 # front of a passage ("document"), copied from its model card, for models
 # that do not carry it in their own settings. Granite needs no entry: its
@@ -78,7 +83,11 @@ def passage_vectors(
     embedded. Vectors saved by an earlier search are used again; only
     passages with new text are embedded."""
     path = vectors_path(folder, model_name)
-    made_by = {"model": model_name, "document_prompt": document_prompt(model)}
+    made_by: dict[str, str | int] = {
+        "version": VERSION,
+        "model": model_name,
+        "document_prompt": document_prompt(model),
+    }
     saved = load_vectors(path, made_by)
     texts = [passage_text(passage) for passage in passages]
     keys = [text_key(text) for text in texts]
