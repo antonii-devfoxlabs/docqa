@@ -1,0 +1,124 @@
+import json
+import sys
+from pathlib import Path
+from typing import cast
+
+import pytest
+from sentence_transformers import SentenceTransformer
+from test_similarity import MapModel
+
+from docqa import context as context_module
+from docqa import embed as embed_module
+from docqa.cli import main
+from docqa.context import (
+    INSTRUCTION,
+    build_prompt,
+    context_lines,
+    contexts_path,
+    contextual,
+    documents,
+)
+from docqa.ingest import Metadata, Passage
+
+META = Metadata("Shipping and delivery", "2026-11-16", "", "public")
+GENERATOR = "Qwen/Qwen3-0.6B"
+
+
+def passages() -> list[Passage]:
+    return [
+        Passage(
+            "shipping.html", "Shipping and delivery", "Sent from Porto.", META
+        ),
+        Passage("shipping.html", "Large orders", "Several boxes.", META),
+        Passage("gift-cards.md", "Gift cards", "Sold online.", META),
+    ]
+
+
+def test_documents_puts_each_file_back_together_in_order() -> None:
+    assert documents(passages()) == {
+        "shipping.html": "Shipping and delivery\nSent from Porto.\n\n"
+        "Large orders\nSeveral boxes.",
+        "gift-cards.md": "Gift cards\nSold online.",
+    }
+
+
+def test_the_prompt_holds_the_document_then_the_chunk_then_the_task() -> None:
+    prompt = build_prompt("The whole page.", "One box each.")
+    assert prompt.index("The whole page.") < prompt.index("One box each.")
+    assert prompt.endswith(INSTRUCTION)
+    assert prompt.startswith("<document>\nThe whole page.\n</document>")
+
+
+def test_a_contextual_chunk_has_its_line_in_front_of_its_text() -> None:
+    chunk = Passage("shipping.html", "Large orders", "Several boxes.", META)
+    [found] = contextual([chunk], ["About orders of over 20 items."])
+    assert found.heading == "Large orders"
+    assert found.text == "About orders of over 20 items.\nSeveral boxes."
+    assert found.source == "shipping.html"
+
+
+def test_lines_are_written_once_and_saved(tmp_path: Path) -> None:
+    items = passages()
+    lines, written = context_lines(tmp_path, items, items)
+    assert lines == [
+        "From Shipping and delivery.",
+        "From Shipping and delivery.",
+        "From Gift cards.",
+    ]
+    assert written == 3
+    assert contexts_path(tmp_path, GENERATOR).is_file()
+    again, written = context_lines(tmp_path, items, items)
+    assert again == lines
+    assert written == 0
+
+
+def test_a_changed_document_gets_new_lines_for_its_chunks_only(
+    tmp_path: Path,
+) -> None:
+    items = passages()
+    context_lines(tmp_path, items, items)
+    items[1] = Passage("shipping.html", "Large orders", "Two boxes.", META)
+    _, written = context_lines(tmp_path, items, items)
+    # Both shipping chunks: the document they sit in changed.
+    assert written == 2
+    saved = json.loads(contexts_path(tmp_path, GENERATOR).read_text())
+    assert len(saved["lines"]) == 3
+
+
+def test_lines_from_another_version_are_written_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    items = passages()
+    context_lines(tmp_path, items, items)
+    monkeypatch.setattr(context_module, "VERSION", 2)
+    _, written = context_lines(tmp_path, items, items)
+    assert written == 3
+
+
+def run(monkeypatch: pytest.MonkeyPatch, *arguments: str) -> None:
+    monkeypatch.setattr(sys, "argv", ["docqa", *arguments])
+    main()
+
+
+def test_search_embeds_each_child_with_its_line(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    model = MapModel()
+    monkeypatch.setattr(
+        embed_module,
+        "load_model",
+        lambda name="": cast(SentenceTransformer, model),
+    )
+    capsys.readouterr()
+    folder = str(documents)
+    run(monkeypatch, "search", "mug", "--meaning", "--documents", folder)
+    err = capsys.readouterr().err
+    assert "wrote 175 context lines" in err
+    assert "Large orders\nFrom Shipping and delivery.\nEach box" in "".join(
+        model.passages
+    )
+    run(monkeypatch, "search", "mug", "--meaning", "--documents", folder)
+    assert capsys.readouterr().err == ""

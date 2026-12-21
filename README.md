@@ -260,6 +260,27 @@ changed texts are embedded, and the vectors of removed ones are dropped. The fil
 vectors (`src/docqa/embed.py`), the model's name and its document prompt.
 When any of them differs, every passage is embedded again.
 
+### Contextual chunks
+
+Before a child is embedded, a small open-weight model, Qwen3 0.6B
+(`Qwen/Qwen3-0.6B`, Apache 2.0, about 1.5 GB, downloaded once and run on
+this computer), reads the child's whole document and writes one line on
+where the child sits and what it is about (`src/docqa/context.py`). The
+line goes between the heading and the child's text, so the child "Each box
+gets its own tracking link." is embedded with a line saying it belongs to
+the shipping page's section on large orders. The model only helps search:
+the passages the model answers from are unchanged.
+
+The first search writes a line for every child and prints
+`wrote 175 context lines`; on a laptop's processor that takes several
+minutes. The lines are saved in `.docqa/contexts/<generator>.json`, each
+under the SHA-256 of its prompt, so later searches write none. When a
+document changes, every child of that document gets a new line, since the
+line depends on the whole document. Raise `VERSION` in
+`src/docqa/context.py` when the instruction changes: every line is then
+written again. The tests never load the model: a fixture in
+`tests/conftest.py` writes a line that names the document's title.
+
 ## Map the collection
 
 ```bash

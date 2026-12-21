@@ -135,7 +135,7 @@ def test_the_first_search_embeds_and_saves_every_child(
     searcher: Searcher,
 ) -> None:
     out, err = searcher.search()
-    assert err == "embedded 175 chunks\n"
+    assert err == "wrote 175 context lines\nembedded 175 chunks\n"
     assert out.startswith(" 74  1.000  ")
     assert len(searcher.embedded()) == 175
     path = vectors_path(searcher.documents, GRANITE, "children")
@@ -166,7 +166,10 @@ def test_an_edited_child_is_the_only_one_embedded_again(
     )
     searcher.ingest()
     _, err = searcher.search()
-    assert err == "embedded 1 chunk\n"
+    # Every child of the policy gets a new line, since its document
+    # changed; the test's lines name only the title, so they read the
+    # same, and only the edited child is embedded again.
+    assert err == "wrote 18 context lines\nembedded 1 chunk\n"
     [child] = searcher.embedded()
     assert child.startswith("Unused items\n")
     assert "within 90 days" in child
@@ -183,7 +186,7 @@ def test_vectors_follow_the_text_when_passage_numbers_move(
     )
     searcher.ingest()
     out, err = searcher.search()
-    assert err == "embedded 1 chunk\n"
+    assert err == "wrote 1 context line\nembedded 1 chunk\n"
     assert out.startswith(" 75  1.000  ")
     assert "returns-policy.md, Unused items\n" in out.splitlines(True)[0]
 

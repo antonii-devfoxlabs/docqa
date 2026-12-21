@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from docqa import ingest
+from docqa import context, ingest
 
 REPOSITORY = Path(__file__).parents[2]
 # A store left by your own docqa ingest would make every file unchanged.
@@ -48,3 +48,17 @@ def recorded_gap_scores(monkeypatch: pytest.MonkeyPatch) -> None:
         return [1.0] * (len(parts) - 1)
 
     monkeypatch.setattr(ingest, "gap_scores", scores)
+
+
+@pytest.fixture(autouse=True)
+def fake_context_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A search by meaning gives each child a line written by a generator
+    model. In the tests, no model is loaded: the line names the document's
+    title, the first line inside the prompt's <document> tag."""
+
+    def write_line(generator: object, prompt: str) -> str:
+        title = prompt.split("\n")[1]
+        return f"From {title}."
+
+    monkeypatch.setattr(context, "load_generator", lambda name="": None)
+    monkeypatch.setattr(context, "write_line", write_line)
