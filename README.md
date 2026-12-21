@@ -190,9 +190,16 @@ they share no word. The model reads twelve languages (English, Portuguese,
 Spanish, French, German and seven more), so a question in Portuguese finds
 the English passage that answers it. `--model` names another
 sentence-transformers model to use instead, as
-`--model sentence-transformers/all-MiniLM-L6-v2`. Only `embed` and the
-`--meaning` searches below load PyTorch, so `ingest` and a search by
-keywords stay quick.
+`--model sentence-transformers/all-MiniLM-L6-v2`. `embed` makes the
+vector a passage gets; `--question` makes the one a question gets instead.
+Granite makes the same vector either way, but some models are trained to
+see a question and a passage marked differently: Qwen3-Embedding wants an
+instruction in front of a question, multilingual-e5 wants `query: ` and
+`passage: `. `src/docqa/embed.py` adds them (`embed_question` for a
+question, `embed` for passages), from the model's own settings or, where
+those name none, from `PROMPTS`, copied from the model card. Only `embed`
+and the `--meaning` searches below load PyTorch, so `ingest` and a search
+by keywords stay quick.
 
 ## Search by meaning
 
@@ -200,9 +207,10 @@ keywords stay quick.
 uv run docqa search --meaning "How long can I send a mug back?"
 ```
 
-embeds every passage and the question with the same model, and prints the
-three passages whose vectors point most nearly the same way as the
-question's, with their cosine similarity (1 is the same direction).
+embeds every passage, and the question as a question, with the same
+model, and prints the three passages whose vectors point most nearly the
+same way as the question's, with their cosine similarity (1 is the same
+direction).
 `src/docqa/similarity.py` holds the measures: `dot`, `length`, `cosine`,
 `distance` and `nearest`. The model gives vectors of length 1, so cosine,
 the dot product and the distance put the passages in the same order here.

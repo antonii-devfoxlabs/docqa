@@ -7,7 +7,7 @@ from sentence_transformers import SentenceTransformer
 
 from docqa import embed as embed_module
 from docqa.cli import main
-from docqa.embed import embed, passage_text
+from docqa.embed import embed, embed_question, passage_text
 from docqa.ingest import Metadata, Passage
 
 
@@ -18,9 +18,15 @@ class FakeModel:
     def __init__(self) -> None:
         self.seen: list[str] = []
 
-    def encode(self, texts: list[str]) -> list[list[Any]]:
+    def encode_document(self, texts: list[str]) -> list[list[Any]]:
         self.seen.extend(texts)
         return [[len(text), 0.5, -1] for text in texts]
+
+    def encode_query(self, texts: list[str]) -> list[list[Any]]:
+        # A question comes out with 1.0 in the middle, a passage with 0.5,
+        # so a test can tell which way a text was embedded.
+        self.seen.extend(texts)
+        return [[len(text), 1.0, -1] for text in texts]
 
 
 def fake(name: str = "") -> SentenceTransformer:
@@ -42,6 +48,16 @@ def test_every_number_is_a_float() -> None:
 def test_vectors_have_the_same_length_for_short_and_long_texts() -> None:
     short, long = embed(fake(), ["mug", "a very long passage " * 50])
     assert len(short) == len(long)
+
+
+def test_embed_embeds_texts_as_passages() -> None:
+    assert embed(fake(), ["mug"]) == [[3.0, 0.5, -1.0]]
+
+
+def test_embed_question_embeds_one_text_as_a_question() -> None:
+    vector = embed_question(fake(), "mug?")
+    assert vector == [4.0, 1.0, -1.0]
+    assert all(type(number) is float for number in vector)
 
 
 def test_passage_text_puts_the_heading_before_the_text() -> None:
@@ -66,6 +82,18 @@ def test_embed_command_prints_the_length_and_the_first_numbers(
     assert capsys.readouterr().out == (
         "3 numbers from ibm-granite/granite-embedding-107m-multilingual\n"
         "first 8:  3.0000  0.5000 -1.0000\n"
+    )
+
+
+def test_embed_command_embeds_the_text_as_a_question_with_question(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(embed_module, "load_model", fake)
+    monkeypatch.setattr(sys, "argv", ["docqa", "embed", "mug", "--question"])
+    main()
+    assert capsys.readouterr().out.endswith(
+        "first 8:  3.0000  1.0000 -1.0000\n"
     )
 
 
@@ -116,6 +144,40 @@ def test_load_model_runs_the_model_in_32_bit_numbers(
 
     monkeypatch.setattr(embed_module, "SentenceTransformer", record)
     embed_module.load_model()
-    assert calls == [
-        (embed_module.MODEL, {"model_kwargs": {"dtype": "float32"}})
-    ]
+    assert calls[0][1]["model_kwargs"] == {"dtype": "float32"}
+
+
+def test_load_model_gives_granite_no_prompts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Granite was trained on plain text. None leaves a model's own
+    # prompts in place, as Qwen3-Embedding's question instruction.
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def record(name: str, **options: Any) -> SentenceTransformer:
+        calls.append((name, options))
+        return fake()
+
+    monkeypatch.setattr(embed_module, "SentenceTransformer", record)
+    embed_module.load_model()
+    embed_module.load_model("Qwen/Qwen3-Embedding-0.6B")
+    assert [options["prompts"] for _, options in calls] == [None, None]
+
+
+def test_load_model_gives_e5_the_prefixes_from_its_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # multilingual-e5-small's card asks for "query: " and "passage: ",
+    # but its own settings name no prompts, so DocQA passes them.
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def record(name: str, **options: Any) -> SentenceTransformer:
+        calls.append((name, options))
+        return fake()
+
+    monkeypatch.setattr(embed_module, "SentenceTransformer", record)
+    embed_module.load_model("intfloat/multilingual-e5-small")
+    assert calls[0][1]["prompts"] == {
+        "query": "query: ",
+        "document": "passage: ",
+    }

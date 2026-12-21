@@ -78,15 +78,28 @@ def test_nearest_keeps_k_and_breaks_ties_by_passage_number() -> None:
 
 class MapModel:
     """Stands in for the embedding model: passage 74, "Unused items", and
-    the mug question point one way, every other text the other way."""
+    the mug question point one way, every other text the other way. It
+    records how each text was embedded."""
 
-    def encode(self, texts: list[str]) -> list[list[float]]:
+    def __init__(self) -> None:
+        self.questions: list[str] = []
+        self.passages: list[str] = []
+
+    def place(self, texts: list[str]) -> list[list[float]]:
         return [
             [1.0, 0.0]
             if text.startswith(("Unused items", "How long can"))
             else [0.0, 1.0]
             for text in texts
         ]
+
+    def encode_query(self, texts: list[str]) -> list[list[float]]:
+        self.questions.extend(texts)
+        return self.place(texts)
+
+    def encode_document(self, texts: list[str]) -> list[list[float]]:
+        self.passages.extend(texts)
+        return self.place(texts)
 
 
 def map_model(name: str = "") -> SentenceTransformer:
@@ -116,6 +129,24 @@ def test_search_by_meaning_prints_the_scores(
         "  2  0.000    public  2026-09-14  contact-and-hours.md,"
         " Email\n"
     )
+
+
+def test_search_by_meaning_embeds_the_question_as_a_question(
+    monkeypatch: pytest.MonkeyPatch, documents: Path
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    model = MapModel()
+    monkeypatch.setattr(
+        embed_module,
+        "load_model",
+        lambda name="": cast(SentenceTransformer, model),
+    )
+    question = "How long can I send a mug back?"
+    folder = str(documents)
+    run(monkeypatch, "search", question, "--meaning", "--documents", folder)
+    assert model.questions == [question]
+    assert len(model.passages) == 108
+    assert question not in model.passages
 
 
 def test_search_by_meaning_loads_docqa_model_or_the_one_named(
