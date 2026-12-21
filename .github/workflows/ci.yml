@@ -10,7 +10,7 @@ jobs:
     # The same database as compose.yaml, for the tests in test_database.py.
     services:
       db:
-        image: postgres:19
+        image: pgvector/pgvector:pg19
         env:
           POSTGRES_USER: docqa
           POSTGRES_PASSWORD: docqa

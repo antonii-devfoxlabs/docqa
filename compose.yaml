@@ -1,7 +1,7 @@
 # PostgreSQL for DocQA, reachable from this computer only.
 services:
   db:
-    image: postgres:19
+    image: pgvector/pgvector:pg19
     environment:
       POSTGRES_USER: docqa
       POSTGRES_PASSWORD: docqa

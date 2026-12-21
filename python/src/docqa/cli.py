@@ -2,6 +2,7 @@ import argparse
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import psycopg
 from anthropic import Anthropic
@@ -11,6 +12,8 @@ from docqa.database import (
     count_by_source,
     create_tables,
     database_url,
+    nearest_parents_in,
+    save_children,
     save_passages,
 )
 from docqa.generate import cited_sources, generate
@@ -28,6 +31,11 @@ from docqa.search import build_index, search
 from docqa.similarity import nearest
 from docqa.store import load_store, refresh, store_path, stored_passages
 
+# Only for the type checker: importing sentence_transformers loads
+# PyTorch, which ingest and keyword search do not need.
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
+
 
 def check_folder(folder: Path) -> None:
     """Stop with a message when folder is not a folder."""
@@ -43,6 +51,33 @@ def read_store(folder: Path) -> list[Passage]:
         sys.exit(f"docqa: nothing ingested yet; run: docqa ingest {folder}")
     passages, _ = without_duplicates(stored_passages(entries))
     return passages
+
+
+def child_vectors(
+    folder: Path,
+    passages: list[Passage],
+    model: SentenceTransformer,
+    model_name: str,
+) -> tuple[list[list[float]], list[int]]:
+    """Every child's vector, each made from the child's context line and
+    its text, and the number of each child's parent. Lines and vectors
+    saved by an earlier run are used again."""
+    # Imported here, so ingest and keyword search never wait for PyTorch.
+    from docqa.context import context_lines, contextual
+    from docqa.embed import passage_vectors
+
+    chunks, parents = children(passages)
+    lines, written = context_lines(folder, passages, chunks)
+    if written:
+        word = "line" if written == 1 else "lines"
+        print(f"wrote {written} context {word}", file=sys.stderr)
+    vectors, embedded = passage_vectors(
+        model, model_name, folder, contextual(chunks, lines), "children"
+    )
+    if embedded:
+        word = "chunk" if embedded == 1 else "chunks"
+        print(f"embedded {embedded} {word}", file=sys.stderr)
+    return vectors, parents
 
 
 def main() -> None:
@@ -90,6 +125,16 @@ def main() -> None:
             action="store_true",
             help="find passages by meaning, with the embedding model",
         )
+        command.add_argument(
+            "--database",
+            action="store_true",
+            help="find passages by meaning in PostgreSQL; run docqa db first",
+        )
+        command.add_argument(
+            "--public",
+            action="store_true",
+            help="with --database: only passages everyone may read",
+        )
         command.add_argument("--model", help=model_help)
     map_command = commands.add_parser(
         "map", help="draw the passages as points on a flat map, in a file"
@@ -135,7 +180,8 @@ def main() -> None:
         help="count whole files, as if each were one passage",
     )
     database = commands.add_parser(
-        "db", help="save the passages in PostgreSQL, one row each"
+        "db",
+        help="save the passages and their children's vectors in PostgreSQL",
     )
     database.add_argument(
         "--documents",
@@ -297,7 +343,12 @@ def main() -> None:
         return
 
     if options.command == "db":
+        from docqa.embed import MODEL, load_model
+
         passages = read_store(options.documents)
+        vectors, parents = child_vectors(
+            options.documents, passages, load_model(MODEL), MODEL
+        )
         load_dotenv(find_dotenv(usecwd=True))
         try:
             # The block commits at its end, so other connections see the
@@ -305,48 +356,55 @@ def main() -> None:
             with psycopg.connect(database_url()) as connection:
                 create_tables(connection)
                 save_passages(connection, passages)
+                save_children(connection, vectors, parents, passages)
                 sources = count_by_source(connection)
         except psycopg.OperationalError as error:
             sys.exit(f"docqa: cannot reach the database: {error}")
         for source, count in sources:
             print(f"{source:<26} {count:>3}")
         print(f"saved {len(passages)} passages in PostgreSQL")
+        print(f"saved {len(vectors)} child vectors in PostgreSQL")
         return
+
+    if options.public and not options.database:
+        sys.exit("docqa: --public works with --database only")
 
     passages = read_store(options.documents)
     # Each result: the passage number, and how close it is, as text.
     found: list[tuple[int, str]] = []
-    if options.meaning:
+    if options.database:
         # Imported here, so a search by keywords never waits for PyTorch.
-        from docqa.context import context_lines, contextual
-        from docqa.embed import (
-            MODEL,
-            embed_question,
-            load_model,
-            passage_vectors,
-        )
+        from docqa.embed import MODEL, embed_question, load_model
+
+        # The table holds vectors of DocQA's model, so the question must
+        # be embedded by the same one.
+        question = embed_question(load_model(MODEL), options.question)
+        load_dotenv(find_dotenv(usecwd=True))
+        try:
+            with psycopg.connect(database_url()) as connection:
+                ranked = nearest_parents_in(
+                    connection, question, public_only=options.public
+                )
+        except psycopg.OperationalError as error:
+            sys.exit(f"docqa: cannot reach the database: {error}")
+        except psycopg.ProgrammingError:
+            # No vector type or no children table: docqa db never ran.
+            sys.exit("docqa: no vectors in the database yet; run: docqa db")
+        for number, score in ranked:
+            found.append((number, f"{score:.3f}"))
+    elif options.meaning:
+        # Imported here, so a search by keywords never waits for PyTorch.
+        from docqa.embed import MODEL, embed_question, load_model
 
         model_name = options.model or MODEL
         model = load_model(model_name)
         # Search runs on the small children; each found child stands for
-        # its parent passage, which the model reads.
-        chunks, parents = children(passages)
-        # Each child gets a line on where it sits in its document, in
-        # front of its text, before its vector is made.
-        lines, written = context_lines(options.documents, passages, chunks)
-        if written:
-            word = "line" if written == 1 else "lines"
-            print(f"wrote {written} context {word}", file=sys.stderr)
-        vectors, embedded = passage_vectors(
-            model,
-            model_name,
-            options.documents,
-            contextual(chunks, lines),
-            "children",
+        # its parent passage, which the model reads. Each child gets a
+        # line on where it sits in its document, in front of its text,
+        # before its vector is made.
+        vectors, parents = child_vectors(
+            options.documents, passages, model, model_name
         )
-        if embedded:
-            word = "chunk" if embedded == 1 else "chunks"
-            print(f"embedded {embedded} {word}", file=sys.stderr)
         question = embed_question(model, options.question)
         for number, score in nearest_parents(question, vectors, parents):
             found.append((number, f"{score:.3f}"))
