@@ -359,6 +359,18 @@ as `--meaning` does. It is an exact search; 175 children need no index.
 `--public` keeps only the passages everyone may read, by `access.toml`.
 `ask` takes both options too.
 
+### Why PostgreSQL and not a dedicated vector database
+
+DocQA keeps its vectors in the same database as its passages on purpose.
+A passage, its access and its children's vectors change in one
+transaction, so a search can never return a child whose passage was
+deleted or made private a moment ago. A dedicated vector database, such
+as Qdrant, Milvus, Weaviate, Chroma or Pinecone, would hold a second copy
+that has to be kept in step by DocQA's own code. That is worth it when
+the vectors no longer fit one server, or when measured search load is
+more than PostgreSQL and its replicas can serve. DocQA has 175 children;
+both are far away.
+
 ## Checks
 
 ```bash
