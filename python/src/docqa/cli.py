@@ -194,7 +194,6 @@ def main() -> None:
 
     if options.command == "map":
         # Imported here, so ingest and keyword search never wait for them.
-        from docqa.context import context_lines, contextual
         from docqa.embed import (
             MODEL,
             embed_question,
