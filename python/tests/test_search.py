@@ -79,3 +79,15 @@ def test_other_words_for_the_same_thing_miss_the_passage() -> None:
     for number, _ in found:
         headings.append(passages[number - 1].heading)
     assert "Unused items" not in headings
+
+
+def test_only_allowed_passages_are_counted_before_the_best_are_kept() -> None:
+    passages = [
+        Passage("a.md", "Refunds", "refunds take five days", META),
+        Passage("b.md", "Refunds", "refunds for staff", META),
+        Passage("c.md", "Mugs", "mugs and refunds", META),
+    ]
+    index = build_index(passages)
+    assert [number for number, _ in search(index, "refunds", k=2)] == [1, 2]
+    found = search(index, "refunds", k=2, allowed={1, 3})
+    assert [number for number, _ in found] == [1, 3]

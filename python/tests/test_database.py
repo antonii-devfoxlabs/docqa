@@ -24,11 +24,13 @@ from docqa.database import (
 )
 from docqa.ingest import Metadata, Passage
 from docqa.parents import nearest_parents
+from docqa.readers import READERS
 from docqa.similarity import normalize
 
 PUBLIC = Metadata("Returns policy", "2026-12-01", "", "public")
 NO_DATE = Metadata("Lamp shades", "", "", "public")
 STAFF = Metadata("Staff handbook", "2026-11-03", "", "staff")
+EVERY_GROUP = ["public", "staff"]
 
 
 def random_vector(seed: str) -> list[float]:
@@ -194,22 +196,24 @@ def three_parents() -> list[Passage]:
     ]
 
 
-def test_each_child_is_a_row_with_its_vector_and_its_parents_access(
+def test_each_child_is_a_row_with_its_vector_and_its_parents_file(
     url: str,
 ) -> None:
     vectors = [random_vector(str(number)) for number in range(3)]
+    query = """
+        SELECT id, parent, source, access, embedding FROM children
+        ORDER BY id
+    """
     with psycopg.connect(url) as connection:
         create_tables(connection)
         save_children(connection, vectors, [1, 2, 2], three_parents())
-        rows = connection.execute(
-            "SELECT id, parent, access, embedding FROM children ORDER BY id"
-        ).fetchall()
-    assert [row[:3] for row in rows] == [
-        (1, 1, "public"),
-        (2, 2, "staff"),
-        (3, 2, "staff"),
+        rows = connection.execute(query).fetchall()
+    assert [row[:4] for row in rows] == [
+        (1, 1, "returns-policy.md", "public"),
+        (2, 2, "staff-handbook.md", "staff"),
+        (3, 2, "staff-handbook.md", "staff"),
     ]
-    assert numpy.allclose(rows[0][3].to_list(), vectors[0], atol=1e-7)
+    assert numpy.allclose(rows[0][4].to_list(), vectors[0], atol=1e-7)
 
 
 def test_a_vector_of_another_length_is_refused(url: str) -> None:
@@ -229,7 +233,9 @@ def test_the_database_finds_the_parents_that_nearest_parents_finds(
     with psycopg.connect(url) as connection:
         create_tables(connection)
         save_children(connection, vectors, parents, three_parents())
-        found = nearest_parents_in(connection, question, k=3)
+        found = nearest_parents_in(
+            connection, question, k=3, groups=EVERY_GROUP
+        )
     expected = nearest_parents(question, vectors, parents, k=3)
     assert [parent for parent, _ in found] == [
         parent for parent, _ in expected
@@ -247,23 +253,66 @@ def test_a_parent_counts_once_however_many_children_are_close(
     with psycopg.connect(url) as connection:
         create_tables(connection)
         save_children(connection, vectors, [1, 1, 3], three_parents())
-        found = nearest_parents_in(connection, question, k=3)
+        found = nearest_parents_in(
+            connection, question, k=3, groups=EVERY_GROUP
+        )
     assert [parent for parent, _ in found] == [1, 3]
 
 
-def test_public_only_leaves_the_staff_passages_out(url: str) -> None:
+def test_a_customer_never_gets_a_staff_passage(url: str) -> None:
     question = random_vector("question")
     vectors = [random_vector("far"), question, random_vector("other")]
     with psycopg.connect(url) as connection:
         create_tables(connection)
         save_children(connection, vectors, [1, 2, 3], three_parents())
-        everyone = nearest_parents_in(connection, question, k=1)
-        public = nearest_parents_in(
-            connection, question, k=3, public_only=True
+        staff = nearest_parents_in(
+            connection, question, k=1, groups=READERS["staff"]
         )
-    assert everyone[0][0] == 2
-    assert 2 not in [parent for parent, _ in public]
-    assert len(public) == 2
+        customer = nearest_parents_in(
+            connection, question, k=3, groups=READERS["customer"]
+        )
+    assert staff[0][0] == 2
+    assert sorted(parent for parent, _ in customer) == [1, 3]
+
+
+def test_the_filter_runs_before_the_limit(url: str) -> None:
+    # Every child of the staff passage is closer than any public child,
+    # so a filter after the LIMIT would leave nothing.
+    question = random_vector("question")
+    near = [value * 0.99 for value in question]
+    vectors = [near, near, near, random_vector("a"), random_vector("b")]
+    with psycopg.connect(url) as connection:
+        create_tables(connection)
+        save_children(connection, vectors, [2, 2, 2, 1, 3], three_parents())
+        found = nearest_parents_in(
+            connection, question, k=2, groups=READERS["customer"]
+        )
+    assert sorted(parent for parent, _ in found) == [1, 3]
+
+
+def test_sources_keep_only_the_passages_from_those_files(url: str) -> None:
+    question = random_vector("question")
+    vectors = [question, random_vector("a"), random_vector("b")]
+    with psycopg.connect(url) as connection:
+        create_tables(connection)
+        save_children(connection, vectors, [1, 2, 3], three_parents())
+        found = nearest_parents_in(
+            connection,
+            question,
+            k=3,
+            groups=EVERY_GROUP,
+            sources=["lamp-shades.md", "staff-handbook.md"],
+        )
+    assert sorted(parent for parent, _ in found) == [2, 3]
+
+
+def test_a_search_must_say_who_is_asking(url: str) -> None:
+    question = random_vector("question")
+    with psycopg.connect(url) as connection:
+        create_tables(connection)
+        with pytest.raises(TypeError) as refused:
+            nearest_parents_in(connection, question, k=3)  # type: ignore[call-arg]
+    assert "required keyword-only argument: 'groups'" in str(refused.value)
 
 
 def test_search_in_the_database_prints_what_search_by_meaning_prints(
@@ -288,7 +337,7 @@ def test_search_in_the_database_prints_what_search_by_meaning_prints(
     assert capsys.readouterr().out.splitlines() == by_meaning
 
 
-def test_search_with_public_shows_no_staff_passage(
+def test_search_shows_a_customer_no_staff_passage(
     url: str,
     fake_model: None,
     documents: Path,
@@ -301,14 +350,38 @@ def test_search_with_public_shows_no_staff_passage(
         main()
     capsys.readouterr()
     question = "what do staff do about refunds"
-    arguments = ["search", question, "--database", "--public"]
-    monkeypatch.setattr(
-        sys, "argv", ["docqa", *arguments, "--documents", folder]
-    )
+    for reader in [[], ["--reader", "customer"]]:
+        arguments = ["search", question, "--database", *reader]
+        monkeypatch.setattr(
+            sys, "argv", ["docqa", *arguments, "--documents", folder]
+        )
+        main()
+        lines = capsys.readouterr().out.splitlines()
+        assert len(lines) == 3
+        assert all("  public  " in line for line in lines)
+
+
+def test_staff_see_staff_passages(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = str(documents)
+    for arguments in [["ingest", folder], ["db", "--documents", folder]]:
+        monkeypatch.setattr(sys, "argv", ["docqa", *arguments])
+        main()
+    capsys.readouterr()
+    arguments = [
+        *["search", "refunds", "--database", "--reader", "staff"],
+        *["--source", "staff-handbook.md", "--documents", folder],
+    ]
+    monkeypatch.setattr(sys, "argv", ["docqa", *arguments])
     main()
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 3
-    assert all("  public  " in line for line in lines)
+    assert all("staff-handbook.md" in line for line in lines)
 
 
 def test_search_in_the_database_before_db_says_what_to_run(
@@ -331,13 +404,32 @@ def test_search_in_the_database_before_db_says_what_to_run(
     )
 
 
-def test_public_without_database_is_refused(
+def test_an_unknown_source_is_refused_with_the_known_ones(
     documents: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(sys, "argv", ["docqa", "ingest", str(documents)])
     main()
-    arguments = ["search", "mug", "--public", "--documents"]
+    arguments = ["search", "mug", "--source", "returns.md", "--documents"]
     monkeypatch.setattr(sys, "argv", ["docqa", *arguments, str(documents)])
     with pytest.raises(SystemExit) as stopped:
         main()
-    assert str(stopped.value) == "docqa: --public works with --database only"
+    assert str(stopped.value).startswith(
+        "docqa: no passages from returns.md; the sources are: "
+    )
+    assert "returns-policy.md" in str(stopped.value)
+
+
+def test_a_customer_asking_only_staff_files_is_refused(
+    documents: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["docqa", "ingest", str(documents)])
+    main()
+    arguments = ["search", "holidays", "--source", "staff-handbook.md"]
+    monkeypatch.setattr(
+        sys, "argv", ["docqa", *arguments, "--documents", str(documents)]
+    )
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert str(stopped.value) == (
+        "docqa: a customer may read none of these passages"
+    )

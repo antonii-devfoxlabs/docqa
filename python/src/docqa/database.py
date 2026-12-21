@@ -28,6 +28,7 @@ CREATE INDEX IF NOT EXISTS passages_source ON passages (source);
 CREATE TABLE IF NOT EXISTS children (
     id integer PRIMARY KEY,
     parent integer NOT NULL,
+    source text NOT NULL,
     access text NOT NULL,
     embedding vector(384) NOT NULL
 );
@@ -39,28 +40,23 @@ VALUES (%s, %s, %s, %s, %s, %s)
 """
 
 INSERT_CHILD = """
-INSERT INTO children (id, parent, access, embedding)
-VALUES (%s, %s, %s, %s)
+INSERT INTO children (id, parent, source, access, embedding)
+VALUES (%s, %s, %s, %s, %s)
 """
 
-# The closest child of each parent, closest parents first. Exact search:
-# every child's distance is worked out. For 175 children that is enough.
+# The closest child of each parent, closest parents first, among the
+# children the reader may read, and with sources only those from these
+# files. The WHERE runs before the LIMIT, so the LIMIT counts only rows
+# that passed it. Exact search: every row left is measured, which is
+# enough for 175 children.
 NEAREST = """
-SELECT parent, min(embedding <=> %s) AS distance
+SELECT parent, min(embedding <=> %(question)s) AS distance
 FROM children
+WHERE access = ANY(%(groups)s)
+  AND (%(sources)s::text[] IS NULL OR source = ANY(%(sources)s))
 GROUP BY parent
 ORDER BY distance, parent
-LIMIT %s
-"""
-
-# The same, over the children of public passages only.
-NEAREST_PUBLIC = """
-SELECT parent, min(embedding <=> %s) AS distance
-FROM children
-WHERE access = 'public'
-GROUP BY parent
-ORDER BY distance, parent
-LIMIT %s
+LIMIT %(k)s
 """
 
 
@@ -108,14 +104,17 @@ def save_children(
     passages: list[Passage],
 ) -> None:
     """Replace every child row: its vector, the number of its parent
-    passage, and its parent's access, numbered from 1 in child order."""
+    passage, and its parent's file and access, numbered from 1 in child
+    order."""
     rows = []
     for number, (vector, parent) in enumerate(
         zip(vectors, parents, strict=True), start=1
     ):
-        access = passages[parent - 1].meta.access
+        passage = passages[parent - 1]
         embedding = numpy.asarray(vector, dtype=numpy.float32)
-        rows.append((number, parent, access, embedding))
+        rows.append(
+            (number, parent, passage.source, passage.meta.access, embedding)
+        )
     connection.execute("DELETE FROM children")
     with connection.cursor() as cursor:
         cursor.executemany(INSERT_CHILD, rows)
@@ -125,15 +124,23 @@ def nearest_parents_in(
     connection: psycopg.Connection,
     question: list[float],
     k: int = 3,
-    public_only: bool = False,
+    *,
+    groups: list[str],
+    sources: list[str] | None = None,
 ) -> list[tuple[int, float]]:
     """The k parents whose children are closest to the question, best
     first, as nearest_parents finds them: (parent number, the cosine of
-    its closest child). With public_only, staff passages are left out."""
+    its closest child). Only passages in the reader's access groups count;
+    with sources, only those from these files. groups has no default, so
+    no search can forget who is asking."""
     register_vector(connection)
-    query = NEAREST_PUBLIC if public_only else NEAREST
-    vector = numpy.asarray(question, dtype=numpy.float32)
-    rows = connection.execute(query, (vector, k)).fetchall()
+    values = {
+        "question": numpy.asarray(question, dtype=numpy.float32),
+        "groups": groups,
+        "sources": sources,
+        "k": k,
+    }
+    rows = connection.execute(NEAREST, values).fetchall()
     # Cosine distance is 1 minus the cosine, so the cosine is 1 minus it.
     return [(parent, 1 - distance) for parent, distance in rows]
 
