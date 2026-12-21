@@ -43,8 +43,8 @@ INSERT INTO children (id, parent, access, embedding)
 VALUES (%s, %s, %s, %s)
 """
 
-# The closest child of each parent, closest parents first. Every child's
-# distance is worked out: exact search, which 175 children need.
+# The closest child of each parent, closest parents first. Exact search:
+# every child's distance is worked out. For 175 children that is enough.
 NEAREST = """
 SELECT parent, min(embedding <=> %s) AS distance
 FROM children
