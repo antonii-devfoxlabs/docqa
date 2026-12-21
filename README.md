@@ -322,6 +322,26 @@ most of DocQA's files are longer than 512 tokens, which is one reason
 ingest cuts them into passages. `token_count` in `src/docqa/embed.py` does
 the counting, with the model's own tokenizer.
 
+## Save the passages in PostgreSQL
+
+```bash
+docker compose up -d --wait
+uv run docqa db
+```
+
+`docker compose up` starts PostgreSQL 19 in Docker, as `compose.yaml`
+says: reachable from this computer only, on port 5433, with its files in a
+Docker volume named `data` that outlives the container. `docqa db` makes
+the `passages` table and its index on `source` if they are missing, then
+replaces every row with the passages of the last ingest, one row each,
+numbered as `search` numbers them, and prints how many each source has.
+The whole save is one transaction: another connection sees the old rows
+until it commits. Set `DATABASE_URL` (in the environment or a `.env` file)
+to use another database; `src/docqa/database.py` holds the SQL. Open the
+database yourself with
+`docker compose exec db psql -U docqa -d docqa`, and stop it with
+`docker compose stop`.
+
 ## Checks
 
 ```bash
@@ -336,5 +356,8 @@ use a stand-in model, so they download nothing. Ingest scores the
 transcript's gaps with the embedding model; the tests read the scores it
 gave from `tests/talk_scores.json` instead. Record them again with
 `uv run python tests/record_scores.py` when the transcript, the model or
-`WINDOW` changes. GitHub Actions
-runs the same checks on every push.
+`WINDOW` changes. The tests in `tests/test_database.py` need the database
+of `compose.yaml` and are skipped when it is not running; each works in a
+schema of its own and drops it, so your own `passages` table is never
+touched. GitHub Actions runs the same checks on every push, with the same
+database.
