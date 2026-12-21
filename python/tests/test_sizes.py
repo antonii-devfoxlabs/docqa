@@ -78,15 +78,15 @@ def test_sizes_counts_every_passage(
     lengths = sorted(words(passage_text(p)) for p in read_all(documents))
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == (
-        "132 passages, in tokens of "
+        "129 passages, in tokens of "
         "ibm-granite/granite-embedding-107m-multilingual"
     )
     middle = lengths[len(lengths) // 2]
     assert lines[1] == (
         f"shortest {lengths[0]}, middle {middle}, longest {lengths[-1]}"
     )
-    # The stand-in model reads 100 words; the workshop talk's chunks are
-    # 100 words plus their heading, so they are listed.
+    # The stand-in model reads 100 words; most of the workshop talk's
+    # chunks are longer, so they are listed.
     longer = [length for length in lengths if length > 100]
     assert longer
     assert lines[2] == f"longer than the 100 tokens it reads: {len(longer)}"

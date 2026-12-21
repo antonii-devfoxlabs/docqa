@@ -52,10 +52,16 @@ than `CHUNK_WORDS` words (100) is cut by its structure: into blocks at its
 blank lines (paragraphs, lists, tables, and code blocks, which stay whole
 with their blank lines), then whole blocks are packed into chunks of at
 most that many words (`split_blocks` and `pack_blocks` in
-`src/docqa/ingest.py`). Only a block longer than a chunk on its own, such
-as the transcript, is cut into fixed-size chunks of that many words, each
-starting with the last `OVERLAP_WORDS` words (20) of the chunk before it,
-so a statement cut at the end of one chunk is whole in the next
+`src/docqa/ingest.py`). A block of up to `TOPIC_WORDS` words (150) stays
+whole. A longer block, a run of text with no marks such as the transcript,
+is cut where its topic changes: into sentences, then each gap between two
+sentences gets a score, how alike in meaning the `WINDOW` sentences (3)
+before it and after it are, from the embedding model (`gap_scores`). The
+block is cut at its lowest-scoring gap, and each side the same way, until
+every piece has at most `TOPIC_WORDS` words, and no cut leaves fewer than
+`MIN_WORDS` words (30) on either side (`cut_at_weakest`). Only a sentence
+longer than that is cut into fixed-size chunks of `CHUNK_WORDS` words, each
+starting with the last `OVERLAP_WORDS` words (20) of the chunk before it
 (`fixed_chunks`). Every chunk keeps its section's heading. A
 hundred English words are about 130 of Granite's tokens, far inside the
 512 it reads; `docqa sizes` checks it. It names every file it skipped, with the reason: Word files
@@ -236,7 +242,7 @@ be compared: each model spreads its vectors in its own way.
 
 The first search by meaning embeds every passage and saves the vectors in
 `.docqa/vectors/`, one file per model (`src/docqa/vectors.py`), and prints
-`embedded 132 passages`. Later searches embed only the question. Each vector
+`embedded 129 passages`. Later searches embed only the question. Each vector
 is saved under the SHA-256 of the passage's text, so after an ingest only
 new or changed passages are embedded, and the vectors of removed ones are
 dropped. The file also records what made the vectors: DocQA's `VERSION` for
@@ -292,5 +298,9 @@ uv run pytest
 ```
 
 The tests never call a model, so they need no API key; the embedding tests
-use a stand-in model, so they download nothing. GitHub Actions
+use a stand-in model, so they download nothing. Ingest scores the
+transcript's gaps with the embedding model; the tests read the scores it
+gave from `tests/talk_scores.json` instead. Record them again with
+`uv run python tests/record_scores.py` when the transcript, the model or
+`WINDOW` changes. GitHub Actions
 runs the same checks on every push.

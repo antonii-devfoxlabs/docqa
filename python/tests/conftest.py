@@ -1,7 +1,10 @@
+import json
 import shutil
 from pathlib import Path
 
 import pytest
+
+from docqa import ingest
 
 REPOSITORY = Path(__file__).parents[2]
 # A store left by your own docqa ingest would make every file unchanged.
@@ -22,3 +25,26 @@ def samples(tmp_path: Path) -> Path:
     return shutil.copytree(
         REPOSITORY / "samples", tmp_path / "samples", ignore=NO_STORE
     )
+
+
+# The embedding model's gap scores for the workshop talk, recorded once by
+# tests/record_scores.py.
+TALK_SCORES = json.loads(
+    (Path(__file__).parent / "talk_scores.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.fixture(autouse=True)
+def recorded_gap_scores(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ingest cuts a long run of text where its topic changes, which needs
+    the embedding model. In the tests, the talk gets the scores the model
+    gave it, so no test loads PyTorch or downloads the model. Any other
+    text gets the same score at every gap: it is cut at the first gap
+    allowed."""
+
+    def scores(parts: list[str]) -> list[float]:
+        if " ".join(parts) == TALK_SCORES["text"]:
+            return list(TALK_SCORES["scores"])
+        return [1.0] * (len(parts) - 1)
+
+    monkeypatch.setattr(ingest, "gap_scores", scores)
