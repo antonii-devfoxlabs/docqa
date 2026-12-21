@@ -226,6 +226,28 @@ dropped. The file also records what made the vectors: DocQA's `VERSION` for
 vectors (`src/docqa/embed.py`), the model's name and its document prompt.
 When any of them differs, every passage is embedded again.
 
+## Map the collection
+
+```bash
+uv run docqa map --question "Can I pay with PayPal?"
+```
+
+squashes each saved vector (384 numbers) into two, so every passage can
+stand as a dot on a flat map, and writes the map to `map.svg`: open it in a
+browser, and point at a dot to see its passage. Dots are coloured by
+document; each `--question` is a black ring. `--method tsne` (the default)
+keeps each passage's nearest neighbours near it; `--method pca` keeps the two
+directions the passages spread along most, and prints how much of the
+spread that is. `src/docqa/plot.py` holds `flatten`, `spread_kept`,
+`neighbours_kept` and `svg_map`, on scikit-learn's `PCA` and `TSNE`.
+
+A map always loses something. `neighbours kept` says how much: for each
+passage, the share of its five nearest neighbours in all 384 numbers that
+are still among its five nearest on the map. For each question, `map` also
+prints its closeness to the nearest passage, worked out in all 384 numbers,
+not on the map: a low number points to something the documents do not
+cover.
+
 ## Checks
 
 ```bash
