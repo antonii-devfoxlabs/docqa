@@ -1,24 +1,63 @@
+import hashlib
 import os
 import sys
 import uuid
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
+from typing import Any, cast
 
+import numpy
 import psycopg
 import pytest
+from sentence_transformers import SentenceTransformer
 
+from docqa import embed as embed_module
 from docqa.cli import main
 from docqa.database import (
     count_by_source,
     create_tables,
     database_url,
+    nearest_parents_in,
+    save_children,
     save_passages,
 )
 from docqa.ingest import Metadata, Passage
+from docqa.parents import nearest_parents
+from docqa.similarity import normalize
 
 PUBLIC = Metadata("Returns policy", "2026-12-01", "", "public")
 NO_DATE = Metadata("Lamp shades", "", "", "public")
+STAFF = Metadata("Staff handbook", "2026-11-03", "", "staff")
+
+
+def random_vector(seed: str) -> list[float]:
+    """384 numbers at length 1, the same for the same seed."""
+    number = int(hashlib.sha256(seed.encode("utf-8")).hexdigest(), 16)
+    rows = numpy.random.default_rng(number).standard_normal(384)
+    return normalize([float(value) for value in rows])
+
+
+class FakeModel:
+    """Stands in for the embedding model with 384 numbers per text, as
+    many as the children table holds, so no test downloads the model."""
+
+    prompts: dict[str, str] = {}
+
+    def encode_document(self, texts: list[str]) -> list[list[Any]]:
+        return [random_vector(text) for text in texts]
+
+    def encode_query(self, texts: list[str]) -> list[list[Any]]:
+        return [random_vector(text) for text in texts]
+
+
+@pytest.fixture
+def fake_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        embed_module,
+        "load_model",
+        lambda name="": cast(SentenceTransformer, FakeModel()),
+    )
 
 
 @pytest.fixture
@@ -29,6 +68,9 @@ def url(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     base = database_url()
     try:
         with psycopg.connect(base, connect_timeout=3) as connection:
+            # The vector type lives in the public schema, which the test
+            # schema is searched before.
+            connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
             schema = f"test_{uuid.uuid4().hex}"
             connection.execute(f"CREATE SCHEMA {schema}")
     except psycopg.OperationalError:
@@ -36,7 +78,7 @@ def url(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
         if os.environ.get("CI"):
             raise
         pytest.skip("no database; run: docker compose up -d --wait")
-    url = f"{base}?options=-csearch_path%3D{schema}"
+    url = f"{base}?options=-csearch_path%3D{schema},public"
     monkeypatch.setenv("DATABASE_URL", url)
     yield url
     with psycopg.connect(base) as connection:
@@ -113,6 +155,7 @@ def test_source_has_an_index(url: str) -> None:
 
 def test_db_saves_the_store_and_counts_each_source(
     url: str,
+    fake_model: None,
     documents: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -125,11 +168,12 @@ def test_db_saves_the_store_and_counts_each_source(
     main()
     output = capsys.readouterr().out
     assert output.splitlines()[0] == "contact-and-hours.md        12"
-    assert output.splitlines()[-1] == "saved 125 passages in PostgreSQL"
+    assert output.splitlines()[-2] == "saved 125 passages in PostgreSQL"
+    assert output.splitlines()[-1] == "saved 175 child vectors in PostgreSQL"
 
 
 def test_db_says_when_the_database_does_not_answer(
-    documents: Path, monkeypatch: pytest.MonkeyPatch
+    fake_model: None, documents: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(sys, "argv", ["docqa", "ingest", str(documents)])
     main()
@@ -140,3 +184,160 @@ def test_db_says_when_the_database_does_not_answer(
     with pytest.raises(SystemExit) as stopped:
         main()
     assert str(stopped.value).startswith("docqa: cannot reach the database")
+
+
+def three_parents() -> list[Passage]:
+    return [
+        Passage("returns-policy.md", "Unused items", "60 days.", PUBLIC),
+        Passage("staff-handbook.md", "Refunds", "Ask a lead.", STAFF),
+        Passage("lamp-shades.md", "Bulbs", "LED only.", NO_DATE),
+    ]
+
+
+def test_each_child_is_a_row_with_its_vector_and_its_parents_access(
+    url: str,
+) -> None:
+    vectors = [random_vector(str(number)) for number in range(3)]
+    with psycopg.connect(url) as connection:
+        create_tables(connection)
+        save_children(connection, vectors, [1, 2, 2], three_parents())
+        rows = connection.execute(
+            "SELECT id, parent, access, embedding FROM children ORDER BY id"
+        ).fetchall()
+    assert [row[:3] for row in rows] == [
+        (1, 1, "public"),
+        (2, 2, "staff"),
+        (3, 2, "staff"),
+    ]
+    assert numpy.allclose(rows[0][3].to_list(), vectors[0], atol=1e-7)
+
+
+def test_a_vector_of_another_length_is_refused(url: str) -> None:
+    with psycopg.connect(url) as connection:
+        create_tables(connection)
+        with pytest.raises(psycopg.errors.DataException) as refused:
+            save_children(connection, [[1.0, 0.0]], [1], three_parents())
+    assert "expected 384 dimensions, not 2" in str(refused.value)
+
+
+def test_the_database_finds_the_parents_that_nearest_parents_finds(
+    url: str,
+) -> None:
+    parents = [number % 3 + 1 for number in range(60)]
+    vectors = [random_vector(f"child {number}") for number in range(60)]
+    question = random_vector("question")
+    with psycopg.connect(url) as connection:
+        create_tables(connection)
+        save_children(connection, vectors, parents, three_parents())
+        found = nearest_parents_in(connection, question, k=3)
+    expected = nearest_parents(question, vectors, parents, k=3)
+    assert [parent for parent, _ in found] == [
+        parent for parent, _ in expected
+    ]
+    for (_, score), (_, cosine) in zip(found, expected, strict=True):
+        assert score == pytest.approx(cosine, abs=1e-6)
+
+
+def test_a_parent_counts_once_however_many_children_are_close(
+    url: str,
+) -> None:
+    question = random_vector("question")
+    near = [value * 0.99 for value in question]
+    vectors = [near, near, random_vector("far")]
+    with psycopg.connect(url) as connection:
+        create_tables(connection)
+        save_children(connection, vectors, [1, 1, 3], three_parents())
+        found = nearest_parents_in(connection, question, k=3)
+    assert [parent for parent, _ in found] == [1, 3]
+
+
+def test_public_only_leaves_the_staff_passages_out(url: str) -> None:
+    question = random_vector("question")
+    vectors = [random_vector("far"), question, random_vector("other")]
+    with psycopg.connect(url) as connection:
+        create_tables(connection)
+        save_children(connection, vectors, [1, 2, 3], three_parents())
+        everyone = nearest_parents_in(connection, question, k=1)
+        public = nearest_parents_in(
+            connection, question, k=3, public_only=True
+        )
+    assert everyone[0][0] == 2
+    assert 2 not in [parent for parent, _ in public]
+    assert len(public) == 2
+
+
+def test_search_in_the_database_prints_what_search_by_meaning_prints(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = str(documents)
+    for arguments in [
+        ["ingest", folder],
+        ["db", "--documents", folder],
+        ["search", "a broken mug", "--meaning", "--documents", folder],
+    ]:
+        monkeypatch.setattr(sys, "argv", ["docqa", *arguments])
+        main()
+    by_meaning = capsys.readouterr().out.splitlines()[-3:]
+    arguments = ["search", "a broken mug", "--database", "--documents"]
+    monkeypatch.setattr(sys, "argv", ["docqa", *arguments, folder])
+    main()
+    assert capsys.readouterr().out.splitlines() == by_meaning
+
+
+def test_search_with_public_shows_no_staff_passage(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = str(documents)
+    for arguments in [["ingest", folder], ["db", "--documents", folder]]:
+        monkeypatch.setattr(sys, "argv", ["docqa", *arguments])
+        main()
+    capsys.readouterr()
+    question = "what do staff do about refunds"
+    arguments = ["search", question, "--database", "--public"]
+    monkeypatch.setattr(
+        sys, "argv", ["docqa", *arguments, "--documents", folder]
+    )
+    main()
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 3
+    assert all("  public  " in line for line in lines)
+
+
+def test_search_in_the_database_before_db_says_what_to_run(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["docqa", "ingest", str(documents)])
+    main()
+    # Only the test's own schema: once you have run docqa db, the public
+    # schema holds your children table, which would answer instead.
+    monkeypatch.setenv("DATABASE_URL", url.removesuffix(",public"))
+    arguments = ["search", "mug", "--database", "--documents"]
+    monkeypatch.setattr(sys, "argv", ["docqa", *arguments, str(documents)])
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert str(stopped.value) == (
+        "docqa: no vectors in the database yet; run: docqa db"
+    )
+
+
+def test_public_without_database_is_refused(
+    documents: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["docqa", "ingest", str(documents)])
+    main()
+    arguments = ["search", "mug", "--public", "--documents"]
+    monkeypatch.setattr(sys, "argv", ["docqa", *arguments, str(documents)])
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert str(stopped.value) == "docqa: --public works with --database only"

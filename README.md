@@ -329,18 +329,35 @@ docker compose up -d --wait
 uv run docqa db
 ```
 
-`docker compose up` starts PostgreSQL 19 in Docker, as `compose.yaml`
-says: reachable from this computer only, on port 5433, with its files in a
-Docker volume named `data` that outlives the container. `docqa db` makes
-the `passages` table and its index on `source` if they are missing, then
+`docker compose up` starts PostgreSQL 19 with the pgvector extension in
+Docker, as `compose.yaml` says: reachable from this computer only, on port
+5433, with its files in a Docker volume named `data` that outlives the
+container. `docqa db` turns pgvector on, makes the `passages` table, its
+index on `source` and the `children` table if they are missing, then
 replaces every row with the passages of the last ingest, one row each,
 numbered as `search` numbers them, and prints how many each source has.
-The whole save is one transaction: another connection sees the old rows
-until it commits. Set `DATABASE_URL` (in the environment or a `.env` file)
-to use another database; `src/docqa/database.py` holds the SQL. Open the
-database yourself with
+It then saves the children of those passages (see "Search by meaning"),
+one row each: the number of its parent, its parent's access and its
+vector, a `vector(384)` column. A child's vector is taken from
+`.docqa/vectors` when its text has not changed, so a second run embeds
+nothing. The whole save is one transaction: another connection sees the
+old rows until it commits. Set `DATABASE_URL` (in the environment or a
+`.env` file) to use another database; `src/docqa/database.py` holds the
+SQL. Open the database yourself with
 `docker compose exec db psql -U docqa -d docqa`, and stop it with
 `docker compose stop`.
+
+```bash
+uv run docqa search "How many days of holiday do I get?" --database
+uv run docqa search "How many days of holiday do I get?" --database --public
+```
+
+`--database` finds passages by meaning in PostgreSQL instead of the file:
+one query measures every child with pgvector's cosine distance (`<=>`),
+keeps each parent's closest child and returns the three closest parents,
+as `--meaning` does. It is an exact search; 175 children need no index.
+`--public` keeps only the passages everyone may read, by `access.toml`.
+`ask` takes both options too.
 
 ## Checks
 
