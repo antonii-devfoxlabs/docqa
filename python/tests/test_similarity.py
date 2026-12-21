@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
+import numpy
 import pytest
 from sentence_transformers import SentenceTransformer
 
@@ -103,6 +104,35 @@ def test_nearest_ranks_vectors_of_length_1_by_cosine_best_first() -> None:
 def test_nearest_keeps_k_and_breaks_ties_by_passage_number() -> None:
     vectors = [DELIVERY, QUESTION, [0.0, 1.0], QUESTION]
     assert nearest(QUESTION, vectors, k=2) == [(2, 1.0), (4, 1.0)]
+
+
+def test_nearest_keeps_the_first_passages_of_a_tie_at_the_kth_place() -> None:
+    vectors = [QUESTION, DELIVERY, QUESTION, QUESTION]
+    assert nearest(QUESTION, vectors, k=2) == [(1, 1.0), (3, 1.0)]
+
+
+def test_nearest_takes_a_numpy_matrix_as_well_as_a_list() -> None:
+    vectors = [normalize(v) for v in [DELIVERY, MIXED, LONG_RETURNS]]
+    matrix = numpy.array(vectors, dtype=numpy.float32)
+    assert nearest(QUESTION, matrix) == nearest(QUESTION, vectors)
+
+
+def test_nearest_finds_nothing_among_no_vectors() -> None:
+    assert nearest(QUESTION, numpy.zeros((0, 2)), k=3) == []
+
+
+def test_nearest_ranks_as_comparing_one_by_one_does() -> None:
+    # Exact search: the matrix product must pick the same ten vectors, in
+    # the same order, as a dot product with every vector in plain Python.
+    generator = numpy.random.default_rng(7)
+    rows = generator.standard_normal((500, 16))
+    vectors = [normalize([float(x) for x in row]) for row in rows]
+    question = vectors[0]
+    one_by_one = sorted(
+        range(1, 501), key=lambda n: (-dot(question, vectors[n - 1]), n)
+    )
+    found = nearest(question, vectors, k=10)
+    assert [number for number, _ in found] == one_by_one[:10]
 
 
 class MapModel:

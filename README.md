@@ -246,7 +246,9 @@ matches a question sharply; its parent holds the whole answer around it.
 `src/docqa/similarity.py` holds the measures: `dot`, `length`, `cosine`,
 `distance`, `normalize` and `nearest`. DocQA sets every vector to length 1
 (`normalize`), so the dot product is the cosine and `nearest` ranks by the
-dot product alone. `ask --meaning` answers from the passages found this way,
+dot product alone. The search is exact: `nearest` compares the question
+with every vector, in one NumPy matrix product of 4-byte numbers, so it
+always finds the true closest vectors. `ask --meaning` answers from the passages found this way,
 and `--model` works here too. Closeness numbers from different models cannot
 be compared: each model spreads its vectors in its own way.
 

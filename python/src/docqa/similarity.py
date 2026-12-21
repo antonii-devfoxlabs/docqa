@@ -2,6 +2,9 @@
 
 import math
 
+import numpy
+from numpy.typing import ArrayLike
+
 
 def dot(first: list[float], second: list[float]) -> float:
     """Multiply the two vectors number by number, then add it all up."""
@@ -35,17 +38,30 @@ def distance(first: list[float], second: list[float]) -> float:
 
 
 def nearest(
-    question: list[float], vectors: list[list[float]], k: int = 3
+    question: ArrayLike, vectors: ArrayLike, k: int = 3
 ) -> list[tuple[int, float]]:
     """The k vectors closest in direction to the question, best first.
 
-    Every vector must have length 1: then the dot product is the cosine,
-    without working out two lengths for every passage. Each result is
-    (passage number, cosine). On a tie, the passage that comes first in
-    the documents wins.
+    Exact search: the question is compared with every vector. Every vector
+    must have length 1: then the dot product is the cosine, without working
+    out two lengths for every passage. Each result is (passage number,
+    cosine). On a tie, the passage that comes first in the documents wins.
+
+    vectors is a list of vectors or a NumPy matrix, one row per vector.
+    With many vectors, make the matrix once and pass it: turning a long
+    list of lists into a matrix takes longer than the search itself.
     """
-    scores = []
-    for number, vector in enumerate(vectors, start=1):
-        scores.append((number, dot(question, vector)))
-    ranked = sorted(scores, key=lambda pair: (-pair[1], pair[0]))
-    return ranked[:k]
+    matrix = numpy.asarray(vectors, dtype=numpy.float32)
+    # One matrix product: the dot product of the question with every row.
+    scores = matrix @ numpy.asarray(question, dtype=numpy.float32)
+    count = min(k, len(scores))
+    if count == 0:
+        return []
+    # The k-th best score, found without sorting every score: partition
+    # only puts the k best first, in no order.
+    kth = -numpy.partition(-scores, count - 1)[count - 1]
+    # Every vector that scores at least that much, ties included, sorted
+    # best first and then by passage number.
+    candidates = numpy.flatnonzero(scores >= kth)
+    ranked = sorted(candidates, key=lambda row: (-scores[row], row))
+    return [(int(row) + 1, float(scores[row])) for row in ranked[:count]]
