@@ -73,7 +73,8 @@ def test_a_parent_counts_once_with_the_score_of_its_best_child() -> None:
     vectors = [[0.6, 0.8], [1.0, 0.0], [0.8, 0.6], [0.0, 1.0]]
     parents = [1, 2, 2, 3]
     found = nearest_parents([1.0, 0.0], vectors, parents, k=2)
-    assert found == [(2, 1.0), (1, 0.6)]
+    # Scores come back as float32 numbers: 0.6 to about seven digits.
+    assert found == [(2, 1.0), (1, pytest.approx(0.6))]
 
 
 def test_fewer_parents_than_k_gives_every_parent() -> None:
