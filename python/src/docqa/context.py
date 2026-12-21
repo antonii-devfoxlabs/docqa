@@ -69,7 +69,8 @@ def load_generator(name: str = GENERATOR) -> Generator:
 
 def write_line(generator: Generator, prompt: str) -> str:
     """The model's answer to the prompt: its first line, without spaces
-    around it. Greedy decoding, so the same prompt gives the same line."""
+    around it. Greedy decoding: the model always takes its likeliest next
+    token, so on one computer the same prompt gives the same line."""
     tokenizer, model = generator
     # Qwen3 thinks before it answers unless told not to; one short
     # sentence needs no thinking.
