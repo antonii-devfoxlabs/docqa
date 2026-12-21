@@ -12,8 +12,8 @@ MODEL = "ibm-granite/granite-embedding-107m-multilingual"
 
 # What a model was trained to see in front of a question ("query") and in
 # front of a passage ("document"), copied from its model card, for models
-# that do not carry it in their own settings. Granite needs no entry: it
-# was trained on plain text. Qwen3-Embedding carries its own.
+# that do not carry it in their own settings. Granite needs no entry: its
+# card uses no prompt. Qwen3-Embedding carries its own.
 PROMPTS = {
     "intfloat/multilingual-e5-small": {
         "query": "query: ",
@@ -35,9 +35,9 @@ def load_model(name: str = MODEL) -> SentenceTransformer:
 
 
 def embed(model: SentenceTransformer, texts: list[str]) -> list[list[float]]:
-    """One vector for each passage: a list of numbers, the same length for
-    every text, however long or short the text is. The model's document
-    prompt, if it has one, goes in front of each text."""
+    """One vector for each passage: a list of numbers, the same count of
+    numbers for every text, however long or short the text is. The model's
+    document prompt, if it has one, goes in front of each text."""
     rows = model.encode_document(texts)
     return [[float(number) for number in row] for row in rows]
 
