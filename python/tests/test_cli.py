@@ -223,11 +223,34 @@ def test_search_marks_a_staff_passage(
     run(monkeypatch, "ingest", str(documents))
     capsys.readouterr()
     question = "What does a standard teapot cost?"
-    run(monkeypatch, "search", question, "--documents", str(documents))
+    folder = str(documents)
+    run(
+        monkeypatch,
+        "search",
+        question,
+        "--reader",
+        "staff",
+        "--documents",
+        folder,
+    )
     first = capsys.readouterr().out.splitlines()[0]
     assert first == (
         " 30  2 words  staff   2025-03-01  kilnworth-price-list.md, Teapots"
     )
+
+
+def test_keyword_search_shows_a_customer_no_staff_passage(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    question = "What does a standard teapot cost?"
+    run(monkeypatch, "search", question, "--documents", str(documents))
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 3
+    assert all("  public  " in line for line in lines)
 
 
 def test_search_before_any_ingest_says_what_to_run(

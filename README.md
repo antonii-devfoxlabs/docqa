@@ -337,8 +337,8 @@ index on `source` and the `children` table if they are missing, then
 replaces every row with the passages of the last ingest, one row each,
 numbered as `search` numbers them, and prints how many each source has.
 It then saves the children of those passages (see "Search by meaning"),
-one row each: the number of its parent, its parent's access and its
-vector, a `vector(384)` column. A child's vector is taken from
+one row each: the number of its parent, its parent's file (`source`) and
+access, and its vector, a `vector(384)` column. A child's vector is taken from
 `.docqa/vectors` when its text has not changed, so a second run embeds
 nothing. The whole save is one transaction: another connection sees the
 old rows until it commits. Set `DATABASE_URL` (in the environment or a
@@ -349,15 +349,31 @@ SQL. Open the database yourself with
 
 ```bash
 uv run docqa search "How many days of holiday do I get?" --database
-uv run docqa search "How many days of holiday do I get?" --database --public
+uv run docqa search "How many days of holiday do I get?" --database --reader staff
+uv run docqa search "Can it come on Saturday?" --database --source shipping.html
 ```
 
 `--database` finds passages by meaning in PostgreSQL instead of the file:
 one query measures every child with pgvector's cosine distance (`<=>`),
 keeps each parent's closest child and returns the three closest parents,
 as `--meaning` does. It is an exact search; 175 children need no index.
-`--public` keeps only the passages everyone may read, by `access.toml`.
-`ask` takes both options too.
+
+Every search knows who is asking. `--reader` is `customer` (the default)
+or `staff`, and `src/docqa/readers.py` maps each to the access groups it
+may read: a customer reads `public` passages only, staff read `public` and
+`staff`. Without `--reader`, a search reads as a customer: the least
+access, never the most. `--source` keeps only the passages from that file;
+give it again for more files. Both are part of the search, not a step
+after it: in PostgreSQL they are the query's `WHERE`, which runs before
+its `LIMIT`, so the three passages are the closest three the reader may
+read. `nearest_parents_in` has no default for `groups`, so no code can
+search without saying who asks. The keyword and `--meaning` searches take
+both options too, and so does `ask`.
+
+`docqa db` makes the `children` table only when it is missing. A
+database made before the `source` column existed needs it made again:
+`docker compose exec db psql -U docqa -d docqa -c "DROP TABLE children"`,
+then `uv run docqa db`.
 
 ### Why PostgreSQL and not a dedicated vector database
 

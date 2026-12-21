@@ -27,6 +27,7 @@ from docqa.ingest import (
     without_duplicates,
 )
 from docqa.parents import children, nearest_parents
+from docqa.readers import READERS, allowed_numbers
 from docqa.search import build_index, search
 from docqa.similarity import nearest
 from docqa.store import load_store, refresh, store_path, stored_passages
@@ -131,9 +132,16 @@ def main() -> None:
             help="find passages by meaning in PostgreSQL; run docqa db first",
         )
         command.add_argument(
-            "--public",
-            action="store_true",
-            help="with --database: only passages everyone may read",
+            "--reader",
+            choices=sorted(READERS),
+            default="customer",
+            help="who is asking (default: customer, who sees public "
+            "passages only)",
+        )
+        command.add_argument(
+            "--source",
+            action="append",
+            help="only passages from this file; give it again for more",
         )
         command.add_argument("--model", help=model_help)
     map_command = commands.add_parser(
@@ -366,10 +374,22 @@ def main() -> None:
         print(f"saved {len(vectors)} child vectors in PostgreSQL")
         return
 
-    if options.public and not options.database:
-        sys.exit("docqa: --public works with --database only")
-
     passages = read_store(options.documents)
+    groups = READERS[options.reader]
+    sources = options.source
+    if sources:
+        known = sorted({passage.source for passage in passages})
+        for source in sources:
+            if source not in known:
+                sys.exit(
+                    f"docqa: no passages from {source}; the sources are: "
+                    + ", ".join(known)
+                )
+    # The passages this reader may read. Each search counts only these,
+    # before it keeps its best few.
+    allowed = allowed_numbers(passages, groups, sources)
+    if not allowed:
+        sys.exit(f"docqa: a {options.reader} may read none of these passages")
     # Each result: the passage number, and how close it is, as text.
     found: list[tuple[int, str]] = []
     if options.database:
@@ -383,7 +403,7 @@ def main() -> None:
         try:
             with psycopg.connect(database_url()) as connection:
                 ranked = nearest_parents_in(
-                    connection, question, public_only=options.public
+                    connection, question, groups=groups, sources=sources
                 )
         except psycopg.OperationalError as error:
             sys.exit(f"docqa: cannot reach the database: {error}")
@@ -406,10 +426,22 @@ def main() -> None:
             options.documents, passages, model, model_name
         )
         question = embed_question(model, options.question)
-        for number, score in nearest_parents(question, vectors, parents):
+        # Only the children of passages this reader may read.
+        kept_vectors = []
+        kept_parents = []
+        for vector, parent in zip(vectors, parents, strict=True):
+            if parent in allowed:
+                kept_vectors.append(vector)
+                kept_parents.append(parent)
+        for number, score in nearest_parents(
+            question, kept_vectors, kept_parents
+        ):
             found.append((number, f"{score:.3f}"))
     else:
-        for number, shared in search(build_index(passages), options.question):
+        index = build_index(passages)
+        for number, shared in search(
+            index, options.question, allowed=allowed
+        ):
             word = "word" if shared == 1 else "words"
             found.append((number, f"{shared} {word}"))
     if options.command == "search":

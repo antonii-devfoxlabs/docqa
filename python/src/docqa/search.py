@@ -24,16 +24,22 @@ def build_index(passages: list[Passage]) -> dict[str, set[int]]:
 
 
 def search(
-    index: dict[str, set[int]], question: str, k: int = 3
+    index: dict[str, set[int]],
+    question: str,
+    k: int = 3,
+    allowed: set[int] | None = None,
 ) -> list[tuple[int, int]]:
     """The k passages sharing the most words with the question, best first.
 
     Each result is (passage number, words shared). On a tie, the passage
-    that comes first in the documents wins.
+    that comes first in the documents wins. With allowed, only those
+    passage numbers are counted, before the k best are kept.
     """
     counts: dict[int, int] = {}
     for word in words(question):
         for number in index.get(word, set()):
+            if allowed is not None and number not in allowed:
+                continue
             counts[number] = counts.get(number, 0) + 1
     ranked = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
     return ranked[:k]
