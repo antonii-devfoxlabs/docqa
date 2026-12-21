@@ -82,6 +82,34 @@ def main() -> None:
             help="find passages by meaning, with the embedding model",
         )
         command.add_argument("--model", help=model_help)
+    map_command = commands.add_parser(
+        "map", help="draw the passages as points on a flat map, in a file"
+    )
+    map_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    map_command.add_argument("--model", help=model_help)
+    map_command.add_argument(
+        "--method",
+        choices=["tsne", "pca"],
+        default="tsne",
+        help="how to flatten the vectors (default: tsne)",
+    )
+    map_command.add_argument(
+        "--question",
+        action="append",
+        default=[],
+        help="a question to put on the map too; give it again for more",
+    )
+    map_command.add_argument(
+        "--out",
+        type=Path,
+        default=Path("map.svg"),
+        help="the picture to write (default: map.svg)",
+    )
     options = parser.parse_args()
 
     if options.command == "ingest":
@@ -145,6 +173,52 @@ def main() -> None:
             [vector] = embed(model, [options.text])
         print(f"{len(vector)} numbers from {model_name}")
         print("first 8:", " ".join(f"{number:7.4f}" for number in vector[:8]))
+        return
+
+    if options.command == "map":
+        # Imported here, so ingest and keyword search never wait for them.
+        from docqa.embed import (
+            MODEL,
+            embed_question,
+            load_model,
+            passage_vectors,
+        )
+        from docqa.plot import flatten, neighbours_kept, spread_kept, svg_map
+
+        passages = read_store(options.documents)
+        model_name = options.model or MODEL
+        model = load_model(model_name)
+        vectors, embedded = passage_vectors(
+            model, model_name, options.documents, passages
+        )
+        if embedded:
+            word = "passage" if embedded == 1 else "passages"
+            print(f"embedded {embedded} {word}", file=sys.stderr)
+        questions = [embed_question(model, text) for text in options.question]
+        points = flatten(vectors + questions, options.method)
+        groups = [passage.source for passage in passages]
+        titles = [
+            f"{number} {passage.source}, {passage.heading}"
+            for number, passage in enumerate(passages, start=1)
+        ]
+        groups += ["question"] * len(questions)
+        titles += options.question
+        svg = svg_map(points, groups, titles)
+        options.out.write_text(svg, encoding="utf-8")
+        print(
+            f"{options.out}: {len(passages)} passages, "
+            f"{len(questions)} questions, {options.method}"
+        )
+        if options.method == "pca":
+            print(f"spread kept: {spread_kept(vectors + questions):.0%}")
+        kept = neighbours_kept(vectors, points[: len(vectors)])
+        print(f"neighbours kept: {kept:.0%}")
+        for text, question in zip(options.question, questions, strict=True):
+            [(number, score)] = nearest(question, vectors, k=1)
+            passage = passages[number - 1]
+            where = f"{passage.source}, {passage.heading}"
+            print(f"{score:.3f}  {text}")
+            print(f"       nearest: {number} {where}")
         return
 
     passages = read_store(options.documents)
