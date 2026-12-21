@@ -78,7 +78,7 @@ def test_sizes_counts_every_passage(
     lengths = sorted(words(passage_text(p)) for p in read_all(documents))
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == (
-        "122 passages, in tokens of "
+        "132 passages, in tokens of "
         "ibm-granite/granite-embedding-107m-multilingual"
     )
     middle = lengths[len(lengths) // 2]
@@ -109,7 +109,7 @@ def test_sizes_files_counts_whole_files_and_lists_the_long_ones(
         reverse=True,
     )
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith("11 files, in tokens of ")
+    assert lines[0].startswith("12 files, in tokens of ")
     assert lines[2] == f"longer than the 100 tokens it reads: {len(longer)}"
     assert lines[3:] == [f"{length:>5}  {name}" for length, name in longer]
     # The longest file comes first.
@@ -144,7 +144,7 @@ def test_sizes_names_the_model_it_counts_with(
         "ibm-granite/granite-embedding-107m-multilingual",
         other,
     ]
-    assert f"11 files, in tokens of {other}" in capsys.readouterr().out
+    assert f"12 files, in tokens of {other}" in capsys.readouterr().out
 
 
 def test_sizes_of_passages_needs_an_ingest_first(

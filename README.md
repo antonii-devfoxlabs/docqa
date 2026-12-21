@@ -8,13 +8,15 @@ module.
 
 ## The documents
 
-`documents/` holds eleven files for a small online shop that sells mugs,
+`documents/` holds twelve files for a small online shop that sells mugs,
 teapots and lamp shades: its returns policy, shipping rules, product
 guides, two private files (a supplier's price list and part of the
-staff handbook) and the transcript of a live video in which the shop's
+staff handbook), the transcript of a live video in which the shop's
 potter answers customers' questions (`workshop-live-qa.md`, one long run
-of text with no headings), and `access.toml`, which says which files
-everyone may read. Ten are Markdown; `shipping.html` is the shipping page
+of text with no headings) and the page for shops that resell its goods
+(`stockist-api.md`, with subheadings, lists, tables and code blocks), and
+`access.toml`, which says which files everyone may read. Eleven are
+Markdown; `shipping.html` is the shipping page
 as the shop's help centre serves it, menu, cookie banner and footer
 included. The shop, its policies and every name in them were
 written for the course; they describe no real shop or person.
@@ -43,11 +45,18 @@ reads every Markdown, HTML and PDF file in the folder, turns each web page
 and each PDF into Markdown first (`src/docqa/convert.py` for web pages,
 `src/docqa/pdf.py` for PDFs), cuts each file into passages (one for each
 heading, each keeping the file it came from) and prints how many passages
-each file gave. A section longer than `CHUNK_WORDS` words (100) is cut
-into fixed-size chunks of that many words, each starting with the last
-`OVERLAP_WORDS` words (20) of the chunk before it, so a statement cut at
-the end of one chunk is whole in the next (`fixed_chunks` in
-`src/docqa/ingest.py`). Every chunk keeps its section's heading. A
+each file gave. A passage's heading is the path of headings above it,
+such as `Placing an order > Order status`, without the document's title;
+a `#` line inside a code block is code, not a heading. A section longer
+than `CHUNK_WORDS` words (100) is cut by its structure: into blocks at its
+blank lines (paragraphs, lists, tables, and code blocks, which stay whole
+with their blank lines), then whole blocks are packed into chunks of at
+most that many words (`split_blocks` and `pack_blocks` in
+`src/docqa/ingest.py`). Only a block longer than a chunk on its own, such
+as the transcript, is cut into fixed-size chunks of that many words, each
+starting with the last `OVERLAP_WORDS` words (20) of the chunk before it,
+so a statement cut at the end of one chunk is whole in the next
+(`fixed_chunks`). Every chunk keeps its section's heading. A
 hundred English words are about 130 of Granite's tokens, far inside the
 512 it reads; `docqa sizes` checks it. It names every file it skipped, with the reason: Word files
 are not read.
@@ -227,7 +236,7 @@ be compared: each model spreads its vectors in its own way.
 
 The first search by meaning embeds every passage and saves the vectors in
 `.docqa/vectors/`, one file per model (`src/docqa/vectors.py`), and prints
-`embedded 122 passages`. Later searches embed only the question. Each vector
+`embedded 132 passages`. Later searches embed only the question. Each vector
 is saved under the SHA-256 of the passage's text, so after an ingest only
 new or changed passages are embedded, and the vectors of removed ones are
 dropped. The file also records what made the vectors: DocQA's `VERSION` for

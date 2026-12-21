@@ -57,37 +57,106 @@ def fixed_chunks(text: str, size: int, overlap: int) -> list[str]:
     return chunks
 
 
+def split_blocks(body: str) -> list[str]:
+    """Cut a section's text into blocks at its blank lines: paragraphs,
+    lists, tables and code blocks. A code block stays whole, blank lines
+    and all."""
+    blocks = []
+    lines: list[str] = []
+    in_code = False
+    for line in body.splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+        if line.strip() or in_code:
+            lines.append(line)
+        elif lines:
+            blocks.append("\n".join(lines))
+            lines = []
+    if lines:
+        blocks.append("\n".join(lines))
+    return blocks
+
+
+def pack_blocks(blocks: list[str], size: int) -> list[str]:
+    """Join whole blocks into chunks of at most size words. A block longer
+    than size on its own is cut into fixed-size chunks with overlap."""
+    chunks = []
+    current: list[str] = []
+    words = 0
+    for block in blocks:
+        count = len(block.split())
+        if current and words + count > size:
+            chunks.append("\n\n".join(current))
+            current = []
+            words = 0
+        if count > size:
+            chunks += fixed_chunks(block, size, OVERLAP_WORDS)
+        else:
+            current.append(block)
+            words += count
+    if current:
+        chunks.append("\n\n".join(current))
+    return chunks
+
+
 def section_passages(
     source: str, heading: str, body: str, meta: Metadata
 ) -> list[Passage]:
     """One passage for a section, or, past CHUNK_WORDS words, one passage
-    for each of its fixed-size chunks, all under the section's heading."""
+    for each chunk of whole blocks, all under the section's heading."""
     if len(body.split()) <= CHUNK_WORDS:
         return [Passage(source, heading, body, meta)]
     return [
         Passage(source, heading, chunk, meta)
-        for chunk in fixed_chunks(body, CHUNK_WORDS, OVERLAP_WORDS)
+        for chunk in pack_blocks(split_blocks(body), CHUNK_WORDS)
     ]
 
 
+def heading_level(line: str) -> int:
+    """1 for a # heading, 2 for ##, and so on; 0 for any other line."""
+    hashes = len(line) - len(line.lstrip("#"))
+    return hashes if line[hashes : hashes + 1] == " " else 0
+
+
+def heading_path(headings: dict[int, str]) -> str:
+    """The headings a section sits under, joined with >: every level below
+    the document's title, or the title alone when there is none."""
+    path = [text for level, text in sorted(headings.items()) if level > 1]
+    return " > ".join(path) or headings.get(1, "")
+
+
 def split_passages(source: str, text: str, meta: Metadata) -> list[Passage]:
-    """Cut a Markdown document into passages, one for each heading, and a
-    long section into fixed-size chunks."""
+    """Cut a Markdown document into passages, one for each heading, under
+    the headings above it, and a long section into chunks of whole
+    blocks. A # inside a code block is code, not a heading."""
     passages = []
-    heading = ""
+    headings: dict[int, str] = {}
     lines: list[str] = []
+    in_code = False
     for line in text.splitlines():
-        if line.startswith("#"):
+        if line.startswith("```"):
+            in_code = not in_code
+        level = 0 if in_code else heading_level(line)
+        if level:
             body = "\n".join(lines).strip()
             if body:
+                heading = heading_path(headings)
                 passages += section_passages(source, heading, body, meta)
-            heading = line.lstrip("#").strip()
+            # A new heading closes the headings at its own level and deeper.
+            headings = {
+                above: name
+                for above, name in headings.items()
+                if above < level
+            }
+            headings[level] = line[level:].strip()
             lines = []
         else:
             lines.append(line)
     body = "\n".join(lines).strip()
     if body:
-        passages += section_passages(source, heading, body, meta)
+        passages += section_passages(
+            source, heading_path(headings), body, meta
+        )
     return passages
 
 

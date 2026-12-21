@@ -126,14 +126,14 @@ def test_the_first_search_embeds_and_saves_every_passage(
     searcher: Searcher,
 ) -> None:
     out, err = searcher.search()
-    assert err == "embedded 122 passages\n"
+    assert err == "embedded 132 passages\n"
     assert out.startswith(" 74  1.000  ")
-    assert len(searcher.embedded()) == 122
+    assert len(searcher.embedded()) == 132
     saved = json.loads(
         vectors_path(searcher.documents, GRANITE).read_text(encoding="utf-8")
     )
     assert saved["made_by"] == MADE_BY
-    assert len(saved["vectors"]) == 122
+    assert len(saved["vectors"]) == 132
 
 
 def test_a_second_search_embeds_only_the_question(
@@ -190,7 +190,7 @@ def test_the_vectors_of_removed_passages_are_dropped(
     assert err == ""
     path = vectors_path(searcher.documents, GRANITE)
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert len(saved["vectors"]) == 113
+    assert len(saved["vectors"]) == 123
 
 
 def test_a_new_document_prompt_embeds_every_passage_again(
@@ -199,7 +199,7 @@ def test_a_new_document_prompt_embeds_every_passage_again(
     searcher.search()
     searcher.prompts = {"document": "passage: "}
     _, err = searcher.search()
-    assert err == "embedded 122 passages\n"
+    assert err == "embedded 132 passages\n"
 
 
 def test_new_code_embeds_every_passage_again(
@@ -208,7 +208,7 @@ def test_new_code_embeds_every_passage_again(
     searcher.search()
     monkeypatch.setattr(embed_module, "VERSION", embed_module.VERSION + 1)
     _, err = searcher.search()
-    assert err == "embedded 122 passages\n"
+    assert err == "embedded 132 passages\n"
 
 
 def test_a_new_query_prompt_embeds_no_passage_again(
@@ -224,7 +224,7 @@ def test_each_model_keeps_its_own_vectors(searcher: Searcher) -> None:
     other = "sentence-transformers/all-MiniLM-L6-v2"
     searcher.search()
     _, err = searcher.search("--model", other)
-    assert err == "embedded 122 passages\n"
+    assert err == "embedded 132 passages\n"
     _, err = searcher.search()
     assert err == ""
     assert vectors_path(searcher.documents, other).is_file()
