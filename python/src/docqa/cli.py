@@ -10,6 +10,7 @@ from docqa.generate import cited_sources, generate
 from docqa.ingest import (
     Metadata,
     Passage,
+    readable_files,
     skip_reason,
     skipped_files,
     to_markdown,
@@ -109,6 +110,21 @@ def main() -> None:
         type=Path,
         default=Path("map.svg"),
         help="the picture to write (default: map.svg)",
+    )
+    sizes = commands.add_parser(
+        "sizes", help="count the tokens of every passage, or every file"
+    )
+    sizes.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    sizes.add_argument("--model", help=model_help)
+    sizes.add_argument(
+        "--files",
+        action="store_true",
+        help="count whole files, as if each were one passage",
     )
     options = parser.parse_args()
 
@@ -219,6 +235,48 @@ def main() -> None:
             where = f"{passage.source}, {passage.heading}"
             print(f"{score:.3f}  {text}")
             print(f"       nearest: {number} {where}")
+        return
+
+    if options.command == "sizes":
+        # Imported here, so ingest and keyword search never wait for them.
+        from docqa.embed import MODEL, load_model, passage_text, token_count
+
+        model_name = options.model or MODEL
+        model = load_model(model_name)
+        if options.files:
+            check_folder(options.documents)
+            paths = readable_files(options.documents)
+            names = [path.name for path in paths]
+            texts = [to_markdown(path) for path in paths]
+            kind = "file" if len(paths) == 1 else "files"
+        else:
+            passages = read_store(options.documents)
+            names = [
+                f"{number} {passage.source}, {passage.heading}"
+                for number, passage in enumerate(passages, start=1)
+            ]
+            texts = [passage_text(passage) for passage in passages]
+            kind = "passage" if len(passages) == 1 else "passages"
+        lengths = [token_count(model, text) for text in texts]
+        ordered = sorted(lengths)
+        print(f"{len(lengths)} {kind}, in tokens of {model_name}")
+        print(
+            f"shortest {ordered[0]}, middle {ordered[len(ordered) // 2]}, "
+            f"longest {ordered[-1]}"
+        )
+        # The most tokens the model reads; every model DocQA uses has one.
+        limit = model.max_seq_length or 0
+        longer = [
+            (length, name)
+            for length, name in zip(lengths, names, strict=True)
+            if length > limit
+        ]
+        print(
+            f"longer than the {limit} tokens it reads: "
+            f"{len(longer) if longer else 'none'}"
+        )
+        for length, name in sorted(longer, reverse=True):
+            print(f"{length:>5}  {name}")
         return
 
     passages = read_store(options.documents)

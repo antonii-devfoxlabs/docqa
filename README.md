@@ -248,6 +248,23 @@ prints its closeness to the nearest passage, worked out in all 384 numbers,
 not on the map: a low number points to something the documents do not
 cover.
 
+## Count the tokens
+
+```bash
+uv run docqa sizes
+uv run docqa sizes --files
+```
+
+counts how many tokens the embedding model reads of each passage (its
+heading and text, with the model's document prompt and its start and end
+marks), and prints the shortest, the middle and the longest. An embedding
+model reads only so many tokens, 512 for DocQA's model, and drops the rest
+without a word, so `sizes` lists every passage longer than that, longest
+first. `--files` counts each whole file instead, as if it were one passage:
+most of DocQA's files are longer than 512 tokens, which is one reason
+ingest cuts them into passages. `token_count` in `src/docqa/embed.py` does
+the counting, with the model's own tokenizer.
+
 ## Checks
 
 ```bash

@@ -64,6 +64,17 @@ def passage_text(passage: Passage) -> str:
     return f"{passage.heading}\n{passage.text}"
 
 
+def token_count(model: SentenceTransformer, text: str) -> int:
+    """How many tokens the model reads when text is embedded as a
+    passage: its document prompt, the text, and the start and end marks
+    the model adds. Past model.max_seq_length, it reads only the first
+    ones and drops the rest."""
+    # verbose=False: counting a long text is fine, so the tokenizer need
+    # not warn that the model would cut it.
+    tokens = model.tokenizer(document_prompt(model) + text, verbose=False)
+    return len(tokens["input_ids"])
+
+
 def document_prompt(model: SentenceTransformer) -> str:
     """The text encode_document puts in front of every passage: the
     first of the model's prompts named document, passage or corpus."""
