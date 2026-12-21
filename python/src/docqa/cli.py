@@ -194,6 +194,7 @@ def main() -> None:
 
     if options.command == "map":
         # Imported here, so ingest and keyword search never wait for them.
+        from docqa.context import context_lines, contextual
         from docqa.embed import (
             MODEL,
             embed_question,
@@ -285,6 +286,7 @@ def main() -> None:
     found: list[tuple[int, str]] = []
     if options.meaning:
         # Imported here, so a search by keywords never waits for PyTorch.
+        from docqa.context import context_lines, contextual
         from docqa.embed import (
             MODEL,
             embed_question,
@@ -297,8 +299,18 @@ def main() -> None:
         # Search runs on the small children; each found child stands for
         # its parent passage, which the model reads.
         chunks, parents = children(passages)
+        # Each child gets a line on where it sits in its document, in
+        # front of its text, before its vector is made.
+        lines, written = context_lines(options.documents, passages, chunks)
+        if written:
+            word = "line" if written == 1 else "lines"
+            print(f"wrote {written} context {word}", file=sys.stderr)
         vectors, embedded = passage_vectors(
-            model, model_name, options.documents, chunks, "children"
+            model,
+            model_name,
+            options.documents,
+            contextual(chunks, lines),
+            "children",
         )
         if embedded:
             word = "chunk" if embedded == 1 else "chunks"

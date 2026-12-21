@@ -1,0 +1,156 @@
+"""Give each child a line that says where it sits in its document, written
+by a small open-weight model that reads the whole document."""
+
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from docqa.ingest import Passage
+from docqa.vectors import text_key
+
+# Only for the type checker: importing transformers loads PyTorch, which a
+# search that finds every line saved does not need.
+if TYPE_CHECKING:
+    from transformers import GenerationMixin, PreTrainedTokenizerBase
+
+# About 1.5 GB, downloaded from Hugging Face the first time it is loaded,
+# then kept on this computer and run here: no key, no cost per call. Qwen3
+# 0.6B is an open-weight model under the Apache 2.0 licence, small enough
+# to run on a laptop's processor.
+GENERATOR = "Qwen/Qwen3-0.6B"
+
+# Saved with the lines. Raise it when DocQA changes how it writes a line
+# (the instruction, the length): lines saved by older code are then
+# written again.
+VERSION = 1
+
+INSTRUCTION = (
+    "Write one short sentence that says where this chunk sits in the"
+    " document and what it is about, so that search can find it. Answer"
+    " with the sentence only."
+)
+
+# A line is one short sentence; this many tokens leave room for it.
+LINE_TOKENS = 60
+
+Generator = tuple["PreTrainedTokenizerBase", "GenerationMixin"]
+
+
+def documents(passages: list[Passage]) -> dict[str, str]:
+    """Each file's whole text, put back together from its passages: every
+    heading and its text, in order."""
+    found: dict[str, list[str]] = {}
+    for passage in passages:
+        found.setdefault(passage.source, []).append(
+            f"{passage.heading}\n{passage.text}"
+        )
+    return {source: "\n\n".join(parts) for source, parts in found.items()}
+
+
+def build_prompt(document: str, chunk: str) -> str:
+    """The whole document first, then the chunk, then the instruction."""
+    return (
+        f"<document>\n{document}\n</document>\n\n"
+        f"Here is one chunk of the document:\n<chunk>\n{chunk}\n</chunk>"
+        f"\n\n{INSTRUCTION}"
+    )
+
+
+def load_generator(name: str = GENERATOR) -> Generator:
+    """The model that writes the lines, and its tokenizer, from the
+    download cache after the first time."""
+    # Imported here, so the tests, which write no lines, never load it.
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(name)
+    model = AutoModelForCausalLM.from_pretrained(name, dtype="float32")
+    return tokenizer, model
+
+
+def write_line(generator: Generator, prompt: str) -> str:
+    """The model's answer to the prompt: its first line, without spaces
+    around it. Greedy decoding, so the same prompt gives the same line."""
+    tokenizer, model = generator
+    # Qwen3 thinks before it answers unless told not to; one short
+    # sentence needs no thinking.
+    text = tokenizer.apply_chat_template(
+        [{"role": "user", "content": prompt}],
+        add_generation_prompt=True,
+        tokenize=False,
+        enable_thinking=False,
+    )
+    tokens = tokenizer(text, return_tensors="pt")
+    output = model.generate(
+        **tokens,
+        max_new_tokens=LINE_TOKENS,
+        do_sample=False,
+        temperature=None,
+        top_p=None,
+        top_k=None,
+    )
+    # The output starts with the prompt's tokens; the answer follows them.
+    start = tokens["input_ids"].shape[1]
+    [answer] = tokenizer.batch_decode(
+        output[:, start:], skip_special_tokens=True
+    )
+    return answer.strip().split("\n")[0]
+
+
+def contexts_path(folder: Path, generator_name: str) -> Path:
+    """One file of lines per generator, beside the store."""
+    name = generator_name.replace("/", "--")
+    return folder / ".docqa" / "contexts" / f"{name}.json"
+
+
+def context_lines(
+    folder: Path,
+    passages: list[Passage],
+    chunks: list[Passage],
+    generator_name: str = GENERATOR,
+) -> tuple[list[str], int]:
+    """A line for each chunk, in chunk order, and how many had to be
+    written. Lines saved by an earlier search are used again; a line is
+    written again when its chunk or its document changed."""
+    path = contexts_path(folder, generator_name)
+    made_by: dict[str, str | int] = {
+        "version": VERSION,
+        "generator": generator_name,
+    }
+    saved: dict[str, str] = {}
+    if path.is_file():
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if stored["made_by"] == made_by:
+            saved = stored["lines"]
+    whole = documents(passages)
+    prompts = [
+        build_prompt(whole[chunk.source], chunk.text) for chunk in chunks
+    ]
+    keys = [text_key(prompt) for prompt in prompts]
+    generator = None
+    written = 0
+    for key, prompt in zip(keys, prompts, strict=True):
+        if key not in saved:
+            if generator is None:
+                generator = load_generator(generator_name)
+            saved[key] = write_line(generator, prompt)
+            written += 1
+    # Keep only the lines of the chunks there are now.
+    kept = {key: saved[key] for key in keys}
+    if written or len(kept) != len(saved):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = json.dumps({"made_by": made_by, "lines": kept}, indent=1)
+        partial = path.with_name(path.name + ".partial")
+        partial.write_text(text, encoding="utf-8")
+        partial.replace(path)
+    return [kept[key] for key in keys], written
+
+
+def contextual(chunks: list[Passage], lines: list[str]) -> list[Passage]:
+    """Each chunk with its line in front of its text: a contextual chunk.
+    Its vector is made of the heading, the line and the text."""
+    return [
+        Passage(
+            chunk.source, chunk.heading, f"{line}\n{chunk.text}", chunk.meta
+        )
+        for chunk, line in zip(chunks, lines, strict=True)
+    ]
