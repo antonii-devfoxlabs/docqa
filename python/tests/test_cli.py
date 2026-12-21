@@ -55,7 +55,7 @@ def test_ingest_reads_the_twelve_shop_documents(
 ) -> None:
     run(monkeypatch, "ingest", str(documents))
     assert capsys.readouterr().out.splitlines()[-2:] == [
-        "12 files, 129 passages",
+        "12 files, 125 passages",
         "12 read, 0 unchanged, 0 removed",
     ]
 
@@ -249,7 +249,7 @@ def test_a_second_ingest_reads_nothing(
     capsys.readouterr()
     run(monkeypatch, "ingest", str(documents))
     assert capsys.readouterr().out.splitlines() == [
-        "12 files, 129 passages",
+        "12 files, 125 passages",
         "0 read, 12 unchanged, 0 removed",
     ]
 
@@ -264,7 +264,7 @@ def test_ingest_names_a_deleted_file(
     capsys.readouterr()
     run(monkeypatch, "ingest", str(documents))
     assert capsys.readouterr().out.splitlines() == [
-        "11 files, 117 passages",
+        "11 files, 113 passages",
         "0 read, 11 unchanged, 1 removed",
         "removed lamp-shades.md: 12 passages",
     ]

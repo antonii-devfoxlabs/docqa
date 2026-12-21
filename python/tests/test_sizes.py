@@ -78,7 +78,7 @@ def test_sizes_counts_every_passage(
     lengths = sorted(words(passage_text(p)) for p in read_all(documents))
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == (
-        "129 passages, in tokens of "
+        "125 passages, in tokens of "
         "ibm-granite/granite-embedding-107m-multilingual"
     )
     middle = lengths[len(lengths) // 2]

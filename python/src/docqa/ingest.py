@@ -31,10 +31,12 @@ class Passage:
     meta: Metadata  # its document's metadata, the same for every passage
 
 
-# A section longer than this many words is cut into chunks of this many
-# words: about 130 of Granite's tokens in English, far inside the 512 it
-# reads, and small enough to be about one thing.
-CHUNK_WORDS = 100
+# A section longer than this many words is cut into chunks of at most this
+# many words. A chunk is a parent: the model reads it whole, and search runs
+# on its children instead. 200 words keep a short section whole, such as
+# the stockist page's "Create an order", with its code and both paragraphs
+# around it; they are about 260 of Granite's tokens, inside the 512 it reads.
+CHUNK_WORDS = 200
 
 # How many words each chunk repeats from the end of the chunk before it, so
 # that a statement cut at the end of one chunk is whole in the next.
@@ -42,9 +44,9 @@ OVERLAP_WORDS = 20
 
 # A block longer than this is a run of text with no marks, such as a talk.
 # It is cut where its topic changes, into pieces of at most this many
-# words. Most topics of the workshop talk run 60 to 140 words, so 100 would
-# cut half of them in two. 150 words is about 200 of Granite's tokens.
-TOPIC_WORDS = 150
+# words. Most topics of the workshop talk run 60 to 140 words, so a piece
+# holds one or two whole topics; its children keep search on one thing.
+TOPIC_WORDS = 200
 
 # How many sentences on each side of a gap are compared. One sentence says
 # too little: two sentences of one answer can be far apart in meaning.
@@ -53,6 +55,12 @@ WINDOW = 3
 # No cut leaves fewer words than this on either side: a sentence or two on
 # its own loses its subject.
 MIN_WORDS = 30
+
+# Search runs on children: small chunks of whole sentences, cut from each
+# passage, of at least this many words. Each child leads back to its
+# passage, its parent, and the model reads the parent. Ten words are often
+# a sentence without its subject; thirty are often two things again.
+CHILD_WORDS = 20
 
 
 def fixed_chunks(text: str, size: int, overlap: int) -> list[str]:
@@ -135,6 +143,25 @@ def cut_at_weakest(
     return cut_at_weakest(
         parts[:cut], scores[: cut - 1], size
     ) + cut_at_weakest(parts[cut:], scores[cut:], size)
+
+
+def child_chunks(text: str) -> list[str]:
+    """Cut a passage's text into children: whole sentences, joined until a
+    child has at least CHILD_WORDS words. Sentences left over at the end
+    join the last child, so no child is shorter than that, unless the
+    whole text is."""
+    children: list[str] = []
+    current: list[str] = []
+    for sentence in sentences(text):
+        current.append(sentence)
+        if word_count(current) >= CHILD_WORDS:
+            children.append(" ".join(current))
+            current = []
+    if current and children:
+        children[-1] += " " + " ".join(current)
+    elif current:
+        children.append(" ".join(current))
+    return children
 
 
 def split_blocks(body: str) -> list[str]:

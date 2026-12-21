@@ -43,7 +43,7 @@ def test_the_first_run_reads_every_file(documents: Path) -> None:
     assert set(status.values()) == {"new"}
     assert len(status) == 12
     assert removed == {}
-    assert len(stored_passages(entries)) == 129
+    assert len(stored_passages(entries)) == 125
 
 
 def test_a_second_run_reads_nothing(

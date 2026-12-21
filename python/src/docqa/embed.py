@@ -89,11 +89,13 @@ def passage_vectors(
     model_name: str,
     folder: Path,
     passages: list[Passage],
+    kind: str = "",
 ) -> tuple[list[list[float]], int]:
     """Every passage's vector, in passage order, and how many had to be
     embedded. Vectors saved by an earlier search are used again; only
-    passages with new text are embedded."""
-    path = vectors_path(folder, model_name)
+    passages with new text are embedded. kind names the file they are
+    saved in, such as "children"."""
+    path = vectors_path(folder, model_name, kind)
     made_by: dict[str, str | int] = {
         "version": VERSION,
         "model": model_name,
