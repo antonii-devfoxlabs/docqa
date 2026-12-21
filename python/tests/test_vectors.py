@@ -19,6 +19,8 @@ MADE_BY: dict[str, str | int] = {
     "document_prompt": "",
 }
 QUESTION = "How long can I send a mug back?"
+# The children of staff-handbook.md, whose vectors go when the file goes.
+STAFF_HANDBOOK_CHILDREN = 9
 
 
 def test_text_key_is_the_sha256_of_the_text() -> None:
@@ -32,6 +34,13 @@ def test_vectors_path_is_one_file_per_model_beside_the_store() -> None:
     assert vectors_path(Path("docs"), GRANITE) == Path(
         "docs/.docqa/vectors/"
         "ibm-granite--granite-embedding-107m-multilingual.json"
+    )
+
+
+def test_each_kind_of_text_gets_a_file_of_its_own() -> None:
+    assert vectors_path(Path("docs"), GRANITE, "children") == Path(
+        "docs/.docqa/vectors/"
+        "ibm-granite--granite-embedding-107m-multilingual.children.json"
     )
 
 
@@ -122,18 +131,17 @@ def searcher(
     return searcher
 
 
-def test_the_first_search_embeds_and_saves_every_passage(
+def test_the_first_search_embeds_and_saves_every_child(
     searcher: Searcher,
 ) -> None:
     out, err = searcher.search()
-    assert err == "embedded 129 passages\n"
+    assert err == "embedded 175 chunks\n"
     assert out.startswith(" 74  1.000  ")
-    assert len(searcher.embedded()) == 129
-    saved = json.loads(
-        vectors_path(searcher.documents, GRANITE).read_text(encoding="utf-8")
-    )
+    assert len(searcher.embedded()) == 175
+    path = vectors_path(searcher.documents, GRANITE, "children")
+    saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["made_by"] == MADE_BY
-    assert len(saved["vectors"]) == 129
+    assert len(saved["vectors"]) == 175
 
 
 def test_a_second_search_embeds_only_the_question(
@@ -147,7 +155,7 @@ def test_a_second_search_embeds_only_the_question(
     assert second == first
 
 
-def test_an_edited_passage_is_the_only_one_embedded_again(
+def test_an_edited_child_is_the_only_one_embedded_again(
     searcher: Searcher,
 ) -> None:
     searcher.search()
@@ -158,10 +166,10 @@ def test_an_edited_passage_is_the_only_one_embedded_again(
     )
     searcher.ingest()
     _, err = searcher.search()
-    assert err == "embedded 1 passage\n"
-    [passage] = searcher.embedded()
-    assert passage.startswith("Unused items\n")
-    assert "within 90 days" in passage
+    assert err == "embedded 1 chunk\n"
+    [child] = searcher.embedded()
+    assert child.startswith("Unused items\n")
+    assert "within 90 days" in child
 
 
 def test_vectors_follow_the_text_when_passage_numbers_move(
@@ -175,7 +183,7 @@ def test_vectors_follow_the_text_when_passage_numbers_move(
     )
     searcher.ingest()
     out, err = searcher.search()
-    assert err == "embedded 1 passage\n"
+    assert err == "embedded 1 chunk\n"
     assert out.startswith(" 75  1.000  ")
     assert "returns-policy.md, Unused items\n" in out.splitlines(True)[0]
 
@@ -188,27 +196,27 @@ def test_the_vectors_of_removed_passages_are_dropped(
     searcher.ingest()
     _, err = searcher.search()
     assert err == ""
-    path = vectors_path(searcher.documents, GRANITE)
+    path = vectors_path(searcher.documents, GRANITE, "children")
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert len(saved["vectors"]) == 120
+    assert len(saved["vectors"]) == 175 - STAFF_HANDBOOK_CHILDREN
 
 
-def test_a_new_document_prompt_embeds_every_passage_again(
+def test_a_new_document_prompt_embeds_every_child_again(
     searcher: Searcher,
 ) -> None:
     searcher.search()
     searcher.prompts = {"document": "passage: "}
     _, err = searcher.search()
-    assert err == "embedded 129 passages\n"
+    assert err == "embedded 175 chunks\n"
 
 
-def test_new_code_embeds_every_passage_again(
+def test_new_code_embeds_every_child_again(
     searcher: Searcher, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     searcher.search()
     monkeypatch.setattr(embed_module, "VERSION", embed_module.VERSION + 1)
     _, err = searcher.search()
-    assert err == "embedded 129 passages\n"
+    assert err == "embedded 175 chunks\n"
 
 
 def test_a_new_query_prompt_embeds_no_passage_again(
@@ -224,7 +232,7 @@ def test_each_model_keeps_its_own_vectors(searcher: Searcher) -> None:
     other = "sentence-transformers/all-MiniLM-L6-v2"
     searcher.search()
     _, err = searcher.search("--model", other)
-    assert err == "embedded 129 passages\n"
+    assert err == "embedded 175 chunks\n"
     _, err = searcher.search()
     assert err == ""
-    assert vectors_path(searcher.documents, other).is_file()
+    assert vectors_path(searcher.documents, other, "children").is_file()

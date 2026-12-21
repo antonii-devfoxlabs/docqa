@@ -15,7 +15,7 @@ from docqa.ingest import (
 
 # Raise it when a change to the code changes the passages ingest makes
 # of a file: the next run then reads every file again.
-VERSION = 4
+VERSION = 5
 
 
 @dataclass

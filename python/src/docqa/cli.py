@@ -16,6 +16,7 @@ from docqa.ingest import (
     to_markdown,
     without_duplicates,
 )
+from docqa.parents import children, nearest_parents
 from docqa.search import build_index, search
 from docqa.similarity import nearest
 from docqa.store import load_store, refresh, store_path, stored_passages
@@ -293,14 +294,17 @@ def main() -> None:
 
         model_name = options.model or MODEL
         model = load_model(model_name)
+        # Search runs on the small children; each found child stands for
+        # its parent passage, which the model reads.
+        chunks, parents = children(passages)
         vectors, embedded = passage_vectors(
-            model, model_name, options.documents, passages
+            model, model_name, options.documents, chunks, "children"
         )
         if embedded:
-            word = "passage" if embedded == 1 else "passages"
+            word = "chunk" if embedded == 1 else "chunks"
             print(f"embedded {embedded} {word}", file=sys.stderr)
         question = embed_question(model, options.question)
-        for number, score in nearest(question, vectors):
+        for number, score in nearest_parents(question, vectors, parents):
             found.append((number, f"{score:.3f}"))
     else:
         for number, shared in search(build_index(passages), options.question):

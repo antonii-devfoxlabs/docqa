@@ -228,12 +228,12 @@ def test_overlap_must_be_less_than_size(overlap: int) -> None:
 
 
 def test_a_long_section_becomes_chunks_under_its_heading() -> None:
-    words = " ".join(f"w{number}" for number in range(1, 251))
+    words = " ".join(f"w{number}" for number in range(1, 451))
     passages = split_passages("talk.md", f"# A talk\n\n{words}\n", META)
     assert [len(passage.text.split()) for passage in passages] == [
         CHUNK_WORDS,
         CHUNK_WORDS,
-        250 - 2 * (CHUNK_WORDS - OVERLAP_WORDS),
+        450 - 2 * (CHUNK_WORDS - OVERLAP_WORDS),
     ]
     assert {passage.heading for passage in passages} == {"A talk"}
     assert passages[1].text.startswith(f"w{CHUNK_WORDS - OVERLAP_WORDS + 1} ")
@@ -245,11 +245,11 @@ def test_a_short_section_keeps_its_lines() -> None:
     assert passage.text == "- Mugs\n- Teapots"
 
 
-# Where each part of the talk starts: the welcome, then one part for each
-# question, as the embedding model's recorded scores cut it.
+# Where each part of the talk starts, as the embedding model's recorded
+# scores cut it: the welcome with the glaze answer, then mostly one part
+# for each question, and the teapot lid with the chipped mug at the end.
 TALK_STARTS = [
     "Hello everyone,",
-    "Many of you ask whether the glaze",
     "So you can drink from the inside",
     "Someone asks how hot the kiln gets.",
     "Here is a question I like:",
@@ -258,7 +258,6 @@ TALK_STARTS = [
     "Another one: can I visit the workshop?",
     "Now, a lot of questions came in about plates.",
     "A question about the Harbour teapots:",
-    "Someone asks whether a chipped mug",
 ]
 
 
@@ -425,7 +424,7 @@ def test_blocks_are_packed_up_to_size_words() -> None:
 
 
 def test_no_block_is_split_between_two_chunks() -> None:
-    blocks = [" ".join(["w"] * count) for count in [40, 50, 30, 60, 20]]
+    blocks = [" ".join(["w"] * count) for count in [80, 100, 60, 120, 40]]
     chunks = pack_blocks(blocks, CHUNK_WORDS)
     assert all(len(chunk.split()) <= CHUNK_WORDS for chunk in chunks)
     assert [chunk.split("\n\n") for chunk in chunks] == [
@@ -443,11 +442,11 @@ def test_a_block_of_up_to_topic_words_stays_whole_and_alone() -> None:
 
 def test_a_longer_block_is_cut_between_sentences() -> None:
     sentence = " ".join(["word"] * 39) + "."
-    block = " ".join([sentence] * 5)
+    block = " ".join([sentence] * 8)
     chunks = pack_blocks([block], CHUNK_WORDS)
     # The stand-in scores are the same at every gap, so the first gap
     # allowed is cut, again and again, until each piece fits.
-    assert chunks == [sentence, sentence, " ".join([sentence] * 3)]
+    assert chunks == [sentence] * 3 + [" ".join([sentence] * 5)]
 
 
 @pytest.mark.parametrize(
@@ -503,7 +502,7 @@ def test_the_stockist_api_keeps_its_code_and_tables_whole() -> None:
         for block in split_blocks(page)
         if block.startswith(("```", "|"))
     ]
-    assert len(passages) == 10
+    assert len(passages) == 8
     assert len(kept) == 5
     for block in kept:
         assert any(block in passage.text for passage in passages)

@@ -5,10 +5,13 @@ import json
 from pathlib import Path
 
 
-def vectors_path(folder: Path, model_name: str) -> Path:
+def vectors_path(folder: Path, model_name: str, kind: str = "") -> Path:
     """One file of vectors per model, beside the store. A slash cannot
-    be in a file name, so ibm-granite/granite-… becomes ibm-granite--…."""
-    file_name = model_name.replace("/", "--") + ".json"
+    be in a file name, so ibm-granite/granite-… becomes ibm-granite--….
+    Another kind of text, such as "children", gets a file of its own, so
+    each kind keeps its vectors when the other is embedded."""
+    name = model_name.replace("/", "--")
+    file_name = f"{name}.{kind}.json" if kind else f"{name}.json"
     return folder / ".docqa" / "vectors" / file_name
 
 
