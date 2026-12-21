@@ -6,6 +6,7 @@ from pathlib import Path
 
 from docqa.convert import html_fields, html_to_markdown
 from docqa.pdf import needs_ocr, pdf_to_markdown
+from docqa.similarity import dot
 
 # The formats ingest can turn into Markdown.
 FORMATS = (".md", ".html", ".pdf")
@@ -39,6 +40,20 @@ CHUNK_WORDS = 100
 # that a statement cut at the end of one chunk is whole in the next.
 OVERLAP_WORDS = 20
 
+# A block longer than this, a run of text with no marks such as a talk, is
+# cut where its topic changes into pieces of at most this many words. Most
+# topics of the workshop talk run 60 to 140 words, so 100 would cut half of
+# them in two. 150 words is about 200 of Granite's tokens, inside its 512.
+TOPIC_WORDS = 150
+
+# How many sentences on each side of a gap are compared. One sentence says
+# too little: two sentences of one answer can be far apart in meaning.
+WINDOW = 3
+
+# No cut leaves fewer words than this on either side: a sentence or two on
+# its own loses its subject.
+MIN_WORDS = 30
+
 
 def fixed_chunks(text: str, size: int, overlap: int) -> list[str]:
     """Cut text into chunks of size words. Each chunk after the first
@@ -55,6 +70,70 @@ def fixed_chunks(text: str, size: int, overlap: int) -> list[str]:
         if start + size >= len(words):
             break  # this chunk reached the last word
     return chunks
+
+
+def sentences(text: str) -> list[str]:
+    """Cut text into sentences: a sentence ends with a word that ends with
+    a full stop, a question mark or an exclamation mark."""
+    found = []
+    current: list[str] = []
+    for word in text.split():
+        current.append(word)
+        if word.endswith((".", "?", "!")):
+            found.append(" ".join(current))
+            current = []
+    if current:
+        found.append(" ".join(current))
+    return found
+
+
+def word_count(parts: list[str]) -> int:
+    """How many words the sentences hold together."""
+    return sum(len(part.split()) for part in parts)
+
+
+def gap_scores(parts: list[str]) -> list[float]:
+    """For each gap between two sentences, how alike in meaning the WINDOW
+    sentences before it and the WINDOW sentences after it are: near 1 on
+    one topic, lower where the topic changes. The first score is the gap
+    after parts[0]."""
+    if len(parts) < 2:
+        return []
+    # Imported here: PyTorch takes seconds to load, and only a long block
+    # with no marks needs the model.
+    from docqa.embed import embed, load_model
+
+    gaps = range(1, len(parts))
+    before = [" ".join(parts[max(0, gap - WINDOW) : gap]) for gap in gaps]
+    after = [" ".join(parts[gap : gap + WINDOW]) for gap in gaps]
+    vectors = embed(load_model(), before + after)
+    count = len(before)
+    # embed gives vectors of length 1, so their dot product is the cosine.
+    return [dot(vectors[i], vectors[count + i]) for i in range(count)]
+
+
+def cut_at_weakest(
+    parts: list[str], scores: list[float], size: int
+) -> list[str]:
+    """Join sentences into pieces of at most size words. Too long, they are
+    cut at the gap with the lowest score, and each side is cut the same
+    way. No cut leaves fewer than MIN_WORDS words on either side."""
+    if word_count(parts) <= size:
+        return [" ".join(parts)]
+    # The gap before parts[gap] has the score scores[gap - 1].
+    allowed = [
+        gap
+        for gap in range(1, len(parts))
+        if word_count(parts[:gap]) >= MIN_WORDS
+        and word_count(parts[gap:]) >= MIN_WORDS
+    ]
+    if not allowed:
+        # A sentence or two longer than size: no gap to cut at.
+        return fixed_chunks(" ".join(parts), CHUNK_WORDS, OVERLAP_WORDS)
+    cut = min(allowed, key=lambda gap: scores[gap - 1])
+    return cut_at_weakest(
+        parts[:cut], scores[: cut - 1], size
+    ) + cut_at_weakest(parts[cut:], scores[cut:], size)
 
 
 def split_blocks(body: str) -> list[str]:
@@ -78,8 +157,9 @@ def split_blocks(body: str) -> list[str]:
 
 
 def pack_blocks(blocks: list[str], size: int) -> list[str]:
-    """Join whole blocks into chunks of at most size words. A block longer
-    than size on its own is cut into fixed-size chunks with overlap."""
+    """Join whole blocks into chunks of at most size words. A block of up
+    to TOPIC_WORDS words stays whole, alone if it is longer than size. A
+    longer block is cut between sentences, where its topic changes."""
     chunks = []
     current: list[str] = []
     words = 0
@@ -89,8 +169,9 @@ def pack_blocks(blocks: list[str], size: int) -> list[str]:
             chunks.append("\n\n".join(current))
             current = []
             words = 0
-        if count > size:
-            chunks += fixed_chunks(block, size, OVERLAP_WORDS)
+        if count > TOPIC_WORDS:
+            parts = sentences(block)
+            chunks += cut_at_weakest(parts, gap_scores(parts), TOPIC_WORDS)
         else:
             current.append(block)
             words += count

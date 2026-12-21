@@ -1,19 +1,27 @@
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from helpers import read_all
 
+from docqa import embed
 from docqa.ingest import (
     CHUNK_WORDS,
+    MIN_WORDS,
     OVERLAP_WORDS,
+    TOPIC_WORDS,
     Metadata,
     Passage,
+    cut_at_weakest,
     fixed_chunks,
+    gap_scores,
     heading_level,
     heading_path,
     pack_blocks,
     passage_key,
+    sentences,
     skipped_files,
     split_blocks,
     split_passages,
@@ -237,17 +245,148 @@ def test_a_short_section_keeps_its_lines() -> None:
     assert passage.text == "- Mugs\n- Teapots"
 
 
-def test_the_workshop_talk_is_cut_into_overlapping_chunks() -> None:
+# Where each part of the talk starts: the welcome, then one part for each
+# question, as the embedding model's recorded scores cut it.
+TALK_STARTS = [
+    "Hello everyone,",
+    "Many of you ask whether the glaze",
+    "So you can drink from the inside",
+    "Someone asks how hot the kiln gets.",
+    "Here is a question I like:",
+    "Now a question about the oven.",
+    "Somebody types: can you paint my name",
+    "Another one: can I visit the workshop?",
+    "Now, a lot of questions came in about plates.",
+    "A question about the Harbour teapots:",
+    "Someone asks whether a chipped mug",
+]
+
+
+def test_the_workshop_talk_is_cut_where_its_topic_changes() -> None:
     passages = [
         passage
         for passage in read_all(DOCUMENTS)
         if passage.source == "workshop-live-qa.md"
     ]
-    assert len(passages) == 14
-    assert all(len(p.text.split()) <= CHUNK_WORDS for p in passages)
-    for before, after in zip(passages, passages[1:], strict=False):
-        repeated = before.text.split()[-OVERLAP_WORDS:]
-        assert after.text.split()[:OVERLAP_WORDS] == repeated
+    assert len(passages) == len(TALK_STARTS)
+    for passage, start in zip(passages, TALK_STARTS, strict=True):
+        assert passage.text.startswith(start)
+        assert MIN_WORDS <= len(passage.text.split()) <= TOPIC_WORDS
+
+
+def test_sentences_end_after_a_full_stop_a_question_or_an_exclamation() -> (
+    None
+):
+    text = "Can I visit?\nNo. It is\nsmall!  The showroom is open"
+    assert sentences(text) == [
+        "Can I visit?",
+        "No.",
+        "It is small!",
+        "The showroom is open",
+    ]
+
+
+class WindowModel:
+    """Stands in for the embedding model: a text's vector is [1, 0] when it
+    holds the word mug, in any case, and [0, 1] when it does not. It keeps
+    every text it was given."""
+
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    def encode_document(self, texts: list[str]) -> list[list[float]]:
+        self.texts += texts
+        return [
+            [1.0, 0.0] if "mug" in text.lower() else [0.0, 1.0]
+            for text in texts
+        ]
+
+
+def test_gap_scores_compare_the_window_before_with_the_window_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = WindowModel()
+    monkeypatch.setattr(embed, "load_model", lambda: model)
+    parts = [
+        "A mug.",
+        "Big mug.",
+        "Mugs.",
+        "Tea.",
+        "Hot tea.",
+        "Pots.",
+        "Lid.",
+    ]
+    # The texts before each gap, then the texts after each gap: up to three
+    # sentences on each side, fewer near the ends.
+    before = ["A mug.", "A mug. Big mug.", "A mug. Big mug. Mugs."]
+    before += [
+        "Big mug. Mugs. Tea.",
+        "Mugs. Tea. Hot tea.",
+        "Tea. Hot tea. Pots.",
+    ]
+    after = [
+        "Big mug. Mugs. Tea.",
+        "Mugs. Tea. Hot tea.",
+        "Tea. Hot tea. Pots.",
+    ]
+    after += ["Hot tea. Pots. Lid.", "Pots. Lid.", "Lid."]
+    # A score is 0 where the word mug is on one side of the gap only.
+    assert gap_scores(parts) == [1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    assert model.texts == before + after
+
+
+def test_ingest_loads_pytorch_only_for_a_long_block() -> None:
+    script = (
+        "import sys\n"
+        "from docqa.ingest import Metadata, split_passages\n"
+        "meta = Metadata('Gift cards', '', '', 'public')\n"
+        "split_passages('a.md', '# Gift cards\\n\\nThree years.', meta)\n"
+        "print('torch' in sys.modules)"
+    )
+    loaded = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert loaded.stdout == "False\n"
+
+
+def test_one_sentence_has_no_gap_and_loads_no_model() -> None:
+    assert gap_scores(["One sentence."]) == []
+
+
+# Six sentences of 30 words each, named s1 to s6 by their first word.
+SIX = [" ".join([f"s{number}"] + ["word"] * 29) for number in range(1, 7)]
+
+
+def test_a_text_that_fits_is_one_piece() -> None:
+    assert cut_at_weakest(SIX[:2], [0.1], 60) == [" ".join(SIX[:2])]
+
+
+def test_the_cut_falls_at_the_lowest_score() -> None:
+    pieces = cut_at_weakest(SIX, [0.9, 0.8, 0.3, 0.7, 0.9], 120)
+    assert [piece.split()[0] for piece in pieces] == ["s1", "s4"]
+
+
+def test_each_side_is_cut_again_until_it_fits() -> None:
+    pieces = cut_at_weakest(SIX, [0.9, 0.5, 0.3, 0.7, 0.9], 60)
+    assert [piece.split()[0] for piece in pieces] == ["s1", "s3", "s4", "s5"]
+    assert all(len(piece.split()) <= 60 for piece in pieces)
+
+
+def test_no_cut_leaves_fewer_than_min_words() -> None:
+    # The first sentence has 20 words, and the lowest score is after it.
+    parts = [" ".join(["s1"] + ["word"] * 19)] + SIX[1:]
+    pieces = cut_at_weakest(parts, [0.1, 0.8, 0.6, 0.7, 0.9], 120)
+    assert [piece.split()[0] for piece in pieces] == ["s1", "s4"]
+
+
+def test_a_sentence_longer_than_size_is_cut_by_length() -> None:
+    long_sentence = " ".join(["word"] * 200) + "."
+    assert cut_at_weakest([long_sentence], [], TOPIC_WORDS) == fixed_chunks(
+        long_sentence, CHUNK_WORDS, OVERLAP_WORDS
+    )
 
 
 CODE_WITH_A_BLANK_LINE = """```python
@@ -296,14 +435,19 @@ def test_no_block_is_split_between_two_chunks() -> None:
     ]
 
 
-def test_a_block_longer_than_size_is_cut_by_length() -> None:
-    long_block = " ".join(f"w{number}" for number in range(1, 151))
-    chunks = pack_blocks(["Before.", long_block, "After."], CHUNK_WORDS)
-    assert chunks[0] == "Before."
-    assert chunks[1:-1] == fixed_chunks(
-        long_block, CHUNK_WORDS, OVERLAP_WORDS
-    )
-    assert chunks[-1] == "After."
+def test_a_block_of_up_to_topic_words_stays_whole_and_alone() -> None:
+    block = " ".join(["w"] * TOPIC_WORDS)
+    chunks = pack_blocks(["Before.", block, "After."], CHUNK_WORDS)
+    assert chunks == ["Before.", block, "After."]
+
+
+def test_a_longer_block_is_cut_between_sentences() -> None:
+    sentence = " ".join(["word"] * 39) + "."
+    block = " ".join([sentence] * 5)
+    chunks = pack_blocks([block], CHUNK_WORDS)
+    # The stand-in scores are the same at every gap, so the first gap
+    # allowed is cut, again and again, until each piece fits.
+    assert chunks == [sentence, sentence, " ".join([sentence] * 3)]
 
 
 @pytest.mark.parametrize(

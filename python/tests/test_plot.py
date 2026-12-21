@@ -112,11 +112,11 @@ def test_map_writes_the_picture_and_says_how_far_to_trust_it(
     run_map(monkeypatch, documents, "--out", str(picture))
     printed = capsys.readouterr()
     lines = printed.out.splitlines()
-    assert lines[-2] == f"{picture}: 132 passages, 0 questions, tsne"
+    assert lines[-2] == f"{picture}: 129 passages, 0 questions, tsne"
     assert lines[-1].startswith("neighbours kept: ")
-    assert printed.err == "embedded 132 passages\n"
+    assert printed.err == "embedded 129 passages\n"
     svg = picture.read_text(encoding="utf-8")
-    assert svg.count("<title>") == 132
+    assert svg.count("<title>") == 129
     assert "<title>74 returns-policy.md, Unused items</title>" in svg
 
 
@@ -129,7 +129,7 @@ def test_map_with_pca_also_says_how_much_spread_it_kept(
     picture = tmp_path / "map.svg"
     run_map(monkeypatch, documents, "--method", "pca", "--out", str(picture))
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-3] == f"{picture}: 132 passages, 0 questions, pca"
+    assert lines[-3] == f"{picture}: 129 passages, 0 questions, pca"
     assert lines[-2] == "spread kept: 100%"
 
 
@@ -152,7 +152,7 @@ def test_map_puts_each_question_on_it_with_its_nearest_passage(
         str(picture),
     )
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-6] == f"{picture}: 132 passages, 2 questions, tsne"
+    assert lines[-6] == f"{picture}: 129 passages, 2 questions, tsne"
     assert lines[-4:-2] == [
         f"1.000  {question}",
         "       nearest: 74 returns-policy.md, Unused items",
