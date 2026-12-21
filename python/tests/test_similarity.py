@@ -8,7 +8,14 @@ from sentence_transformers import SentenceTransformer
 
 from docqa import embed as embed_module
 from docqa.cli import main
-from docqa.similarity import cosine, distance, dot, length, nearest
+from docqa.similarity import (
+    cosine,
+    distance,
+    dot,
+    length,
+    nearest,
+    normalize,
+)
 
 QUESTION = [1.0, 0.0]  # the hand-made map: returns words, delivery words
 LONG_RETURNS = [3.0, 0.0]  # the same direction, three times as long
@@ -65,14 +72,36 @@ def test_for_vectors_of_length_1_the_measures_agree() -> None:
     )
 
 
-def test_nearest_ranks_by_cosine_best_first() -> None:
-    found = nearest(QUESTION, [DELIVERY, MIXED, LONG_RETURNS])
+def test_normalize_keeps_the_direction_and_sets_length_1() -> None:
+    assert normalize([3.0, 4.0]) == [0.6, 0.8]
+    assert normalize(LONG_RETURNS) == QUESTION
+    assert length(normalize(MIXED)) == pytest.approx(1.0)
+
+
+def test_after_normalizing_the_three_measures_agree() -> None:
+    # Before, the dot product put the long returns arrow far ahead and
+    # the distance put the mixed passage first (the test above).
+    passages = [
+        normalize(vector) for vector in [LONG_RETURNS, MIXED, DELIVERY]
+    ]
+    by_cosine = [cosine(QUESTION, passage) for passage in passages]
+    by_dot = [dot(QUESTION, passage) for passage in passages]
+    by_distance = [distance(QUESTION, passage) for passage in passages]
+    assert by_dot == pytest.approx(by_cosine)
+    assert sorted(range(3), key=lambda i: -by_dot[i]) == [0, 1, 2]
+    assert sorted(range(3), key=lambda i: by_distance[i]) == [0, 1, 2]
+
+
+def test_nearest_ranks_vectors_of_length_1_by_cosine_best_first() -> None:
+    vectors = [normalize(v) for v in [DELIVERY, MIXED, LONG_RETURNS]]
+    found = nearest(QUESTION, vectors)
     assert [number for number, _ in found] == [3, 2, 1]
     assert found[0][1] == 1.0
+    assert found[1][1] == pytest.approx(cosine(QUESTION, MIXED))
 
 
 def test_nearest_keeps_k_and_breaks_ties_by_passage_number() -> None:
-    vectors = [DELIVERY, LONG_RETURNS, [0.0, 5.0], QUESTION]
+    vectors = [DELIVERY, QUESTION, [0.0, 1.0], QUESTION]
     assert nearest(QUESTION, vectors, k=2) == [(2, 1.0), (4, 1.0)]
 
 
@@ -81,7 +110,8 @@ class MapModel:
     the mug question point one way, every other text the other way. It
     records how each text was embedded."""
 
-    def __init__(self) -> None:
+    def __init__(self, prompts: dict[str, str] | None = None) -> None:
+        self.prompts = prompts or {}
         self.questions: list[str] = []
         self.passages: list[str] = []
 

@@ -154,15 +154,19 @@ def main() -> None:
         # Imported here, so a search by keywords never waits for PyTorch.
         from docqa.embed import (
             MODEL,
-            embed,
             embed_question,
             load_model,
-            passage_text,
+            passage_vectors,
         )
 
-        model = load_model(options.model or MODEL)
-        texts = [passage_text(passage) for passage in passages]
-        vectors = embed(model, texts)
+        model_name = options.model or MODEL
+        model = load_model(model_name)
+        vectors, embedded = passage_vectors(
+            model, model_name, options.documents, passages
+        )
+        if embedded:
+            word = "passage" if embedded == 1 else "passages"
+            print(f"embedded {embedded} {word}", file=sys.stderr)
         question = embed_question(model, options.question)
         for number, score in nearest(question, vectors):
             found.append((number, f"{score:.3f}"))
