@@ -40,10 +40,10 @@ CHUNK_WORDS = 100
 # that a statement cut at the end of one chunk is whole in the next.
 OVERLAP_WORDS = 20
 
-# A block longer than this, a run of text with no marks such as a talk, is
-# cut where its topic changes into pieces of at most this many words. Most
-# topics of the workshop talk run 60 to 140 words, so 100 would cut half of
-# them in two. 150 words is about 200 of Granite's tokens, inside its 512.
+# A block longer than this is a run of text with no marks, such as a talk.
+# It is cut where its topic changes, into pieces of at most this many
+# words. Most topics of the workshop talk run 60 to 140 words, so 100 would
+# cut half of them in two. 150 words is about 200 of Granite's tokens.
 TOPIC_WORDS = 150
 
 # How many sentences on each side of a gap are compared. One sentence says
@@ -93,8 +93,8 @@ def word_count(parts: list[str]) -> int:
 
 
 def gap_scores(parts: list[str]) -> list[float]:
-    """For each gap between two sentences, how alike in meaning the WINDOW
-    sentences before it and the WINDOW sentences after it are: near 1 on
+    """One score for each gap between two sentences. It compares the WINDOW
+    sentences before the gap with the WINDOW sentences after it: near 1 on
     one topic, lower where the topic changes. The first score is the gap
     after parts[0]."""
     if len(parts) < 2:
@@ -115,9 +115,10 @@ def gap_scores(parts: list[str]) -> list[float]:
 def cut_at_weakest(
     parts: list[str], scores: list[float], size: int
 ) -> list[str]:
-    """Join sentences into pieces of at most size words. Too long, they are
-    cut at the gap with the lowest score, and each side is cut the same
-    way. No cut leaves fewer than MIN_WORDS words on either side."""
+    """Join sentences into pieces of at most size words. If they are too
+    long, they are cut at the gap with the lowest score, and each side is
+    cut the same way. No cut leaves fewer than MIN_WORDS words on either
+    side."""
     if word_count(parts) <= size:
         return [" ".join(parts)]
     # The gap before parts[gap] has the score scores[gap - 1].
