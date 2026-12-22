@@ -204,7 +204,8 @@ keyword matching on purpose: Module 1 of the course ends by showing the
 questions it misses.
 
 `docqa search` shows three passages, the number `ask` reads. `--top 8`
-shows eight, with `--meaning`, `--database`, `--bm25` or keywords: use it
+shows eight, with `--meaning`, `--database`, `--bm25`, `--hybrid`,
+`--rerank` or keywords: use it
 when you label a question, to find every passage that answers it. Give one
 way to search at most.
 
@@ -563,7 +564,7 @@ exactly, so it needs no database, and each setting keeps its vectors in
 synthetic cases together are the set you tune on. `--setting` names the
 settings, in order; without it, it runs the steps DocQA took (keywords,
 whole passages, children, children with a context line, all with Granite)
-and the setting it uses now, `e5`. `--list` names them all; they are in
+then `e5`, and the setting it uses now, `rerank`. `--list` names them all; they are in
 `SETTINGS` in `src/docqa/compare.py`.
 
 Then it compares every setting with the first one, case by case: on how
@@ -645,6 +646,44 @@ high. Other values of `RRF_K` (1 to 100) and a lower weight for BM25 did
 not beat E5 either, so DocQA still searches with E5; the setting stays to
 be compared again when the documents or the models change.
 
+## Sort the first passages again: reranking
+
+```bash
+uv run docqa search "Can I swap a mug for one in a different colour?" \
+  --rerank
+uv run docqa compare ../evals/questions.json ../evals/synthetic.json \
+  --setting e5 --setting rerank --changed
+uv run docqa eval ../evals/questions.json --search-only --rerank
+```
+
+`--rerank` searches by meaning with E5, takes the first `RERANK_DEPTH`
+(30) passages, and sorts them again with a reranker
+(`src/docqa/rerank.py`): `BAAI/bge-reranker-v2-m3`, an open-weight
+cross-encoder (Apache 2.0) that reads about a hundred languages. E5 is a
+bi-encoder: it turns the question and each passage into vectors apart,
+so the passages' vectors are made once, at ingest, and a search takes
+milliseconds. A cross-encoder reads the question and one passage
+together, as one text, and gives the pair a score from 0 to 1. It sees
+both at once, so it is more careful, but nothing can be made ahead of
+time: each passage costs one pass of the model, for every question. So
+E5 finds the candidates and the reranker reads only those. The printed
+number is the reranker's score. The model downloads once, about 2.3 GB,
+and runs on this computer: no key, no cost per call. 30 passages take
+about a second on a 2023 laptop (M2 Pro), more on a computer without a
+GPU; E5 alone takes under 10 milliseconds.
+
+`rerank` is a setting of `docqa compare`, and `docqa eval --rerank` sorts
+the database search's first 30 again. On the 225 tuning cases (22
+December 2026) it found 223 against 217 for E5 alone (recall@3 0.99
+against 0.96, MRR 0.95 against 0.89): 9 cases better on recall@3 and 3
+worse (chance 0.146, too few changed cases to say much: E5 missed only 8),
+and the first labelled passage came higher on 32 cases and lower on 3, a
+split chance makes fewer than once in a million times. The held-out part
+was run once, for this change only: 2 cases up, none down. So DocQA now
+reranks. Reading 10 or 20 passages instead of 30 found 221 and 222;
+`Qwen/Qwen3-Reranker-0.6B`, an LLM-based reranker that scores a pair by
+how likely the answer "yes" is, found 223 too but took twice as long.
+
 ## Read the misses
 
 ```bash
@@ -653,8 +692,9 @@ uv run docqa misses ../evals/questions.json --detail
 ```
 
 A score says how often search misses; `docqa misses` shows which cases
-and why. It searches the cases you tune on with one setting (`e5`, DocQA's
-own, unless `--setting` names another that searches by meaning) and
+and why. It searches the cases you tune on with one setting (`e5`, the search
+DocQA's reranker sorts again, unless `--setting` names another that
+searches by meaning) and
 prints each case none of whose labelled passages came in the first three:
 the place of the first one in the first ten (`-` when it is not there),
 the place and cosine of its best chunk among every chunk the reader may

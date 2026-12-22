@@ -12,7 +12,7 @@ from typing import Any, cast
 import numpy
 import psycopg
 import pytest
-from helpers import read_all
+from helpers import FakeReranker, read_all
 from sentence_transformers import SentenceTransformer
 
 from docqa import embed as embed_module
@@ -772,6 +772,49 @@ def test_eval_ranks_prints_each_place_and_the_scores(
     assert lines[9].startswith("nDCG      ")
     mrr = sum(1 / place for place in places if place) / 2
     assert lines[10] == f"MRR         {mrr:>6.2f}  (first 10 results)"
+
+
+def test_eval_rerank_sorts_the_first_thirty_again(
+    url: str,
+    fake_model: None,
+    fake_reranker: FakeReranker,
+    documents: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ingest_and_save(documents, monkeypatch)
+    capsys.readouterr()
+    cases = write_cases(tmp_path)
+    arguments = ["docqa", "eval", str(cases), "--search-only", "--ranks"]
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [*arguments, "--rerank", "--documents", str(documents)],
+    )
+    main()
+    lines = capsys.readouterr().out.splitlines()
+    # The reranker read 30 passages for each of the two cases.
+    assert len(fake_reranker.read) == 60
+    passages = read_all(documents)
+    expected = ["rank  question"]
+    for question, heading in [
+        ("How long can I send a mug back?", "Unused items"),
+        ("Do you deliver to Brazil?", "Where the shop delivers"),
+    ]:
+        with psycopg.connect(database_url()) as connection:
+            ranked = nearest_parents_in(
+                connection, random_vector(question), 30, groups=["public"]
+            )
+        read = [passages[number - 1] for number, _ in ranked]
+        scores = FakeReranker().predict(
+            [(question, f"{found.heading}\n{found.text}") for found in read]
+        )
+        order = sorted(range(len(read)), key=lambda index: -scores[index])
+        headings = [read[index].heading for index in order[:10]]
+        place = headings.index(heading) + 1 if heading in headings else 0
+        expected.append(f"{place or '-':>4}  {question}")
+    assert lines[:3] == expected
 
 
 def test_eval_runs_each_case_given_the_passage_and_through_search(

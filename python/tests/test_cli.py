@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from helpers import FakeReranker
 from sentence_transformers import SentenceTransformer
 from test_database import FakeModel, fake_model, random_vector  # noqa: F401
 from test_generate import fake_client
@@ -142,6 +143,40 @@ def test_search_by_hybrid_prints_fused_scores(
     assert all(len(line.split()[1]) == 6 for line in lines)
 
 
+@pytest.mark.usefixtures("fake_model")
+def test_search_by_rerank_sorts_e5_first_thirty_again(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    question = "Can I swap a mug for one in a different colour?"
+    run(
+        monkeypatch,
+        "search",
+        question,
+        "--documents",
+        str(documents),
+        "--rerank",
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 3
+    # The reranker read the question with each of E5's first 30 passages.
+    assert len(fake_reranker.read) == 30
+    assert {asked for asked, _ in fake_reranker.read} == {question}
+    # It prints the reranker's scores, best first, with three decimals.
+    scores = [float(line.split()[1]) for line in lines]
+    assert scores == sorted(scores, reverse=True)
+    assert all(len(line.split()[1]) == 5 for line in lines)
+    best = max(
+        FakeReranker().predict([(question, text)])[0]
+        for _, text in fake_reranker.read
+    )
+    assert scores[0] == round(best, 3)
+
+
 def test_search_refuses_two_ways_at_once(
     monkeypatch: pytest.MonkeyPatch,
     documents: Path,
@@ -160,7 +195,7 @@ def test_search_refuses_two_ways_at_once(
     assert stopped.value.code == 2
     assert capsys.readouterr().err.endswith(
         "docqa: error: choose one way to search: --meaning, --database, "
-        "--bm25 or --hybrid\n"
+        "--bm25, --hybrid or --rerank\n"
     )
 
 
@@ -1066,6 +1101,16 @@ def test_misses_refuses_hybrid_too(monkeypatch: pytest.MonkeyPatch) -> None:
     assert str(stopped.value) == (
         "docqa: misses reads the cosines of a search by meaning; "
         "hybrid has none"
+    )
+
+
+def test_misses_refuses_rerank_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    cases = Path(__file__).parents[2] / "evals" / "questions.json"
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "misses", str(cases), "--setting", "rerank")
+    assert str(stopped.value) == (
+        "docqa: misses reads the cosines of a search by meaning; "
+        "rerank has none"
     )
 
 
