@@ -1,9 +1,11 @@
 import math
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from helpers import FakeReranker, read_all
-from test_database import fake_model  # noqa: F401
+from sentence_transformers import SentenceTransformer
+from test_database import FakeModel, fake_model  # noqa: F401
 
 from docqa import embed
 from docqa.compare import (
@@ -61,7 +63,14 @@ def test_context_lines_only_for_children_of_the_usual_size() -> None:
     # Lines are saved per child: another size would replace DocQA's own.
     for setting in SETTINGS.values():
         if setting.context:
-            assert setting.search in ("children", "hybrid", "rerank")
+            assert setting.search in (
+                "children",
+                "hybrid",
+                "rerank",
+                "rewrite",
+                "multi-query",
+                "hypothetical",
+            )
             assert setting.size == CHILD_WORDS
 
 
@@ -289,3 +298,108 @@ def test_setting_defaults_to_docqa_size_without_a_line() -> None:
     setting = Setting("test", "a test", "children", "a-model")
     assert setting.size == CHILD_WORDS
     assert not setting.context
+
+
+def reranked_by(
+    question: str, numbers: list[int], passages: list[Passage]
+) -> list[Passage]:
+    """The first ten of numbers' passages, sorted by the fake reranker's
+    scores for question, the search's order kept on a tie."""
+    read = [passages[number - 1] for number in numbers]
+    scores = FakeReranker().predict(
+        [(question, f"{found.heading}\n{found.text}") for found in read]
+    )
+    order = sorted(range(len(read)), key=lambda index: -scores[index])
+    return [read[index] for index in order[:10]]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_rewrite_setting_searches_the_rewrite_and_reranks_by_the_case(
+    tmp_path: Path, fake_reranker: FakeReranker
+) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    question = "Can it come on Saturday?"
+    label = ("shipping.html", "Delivery times")
+    [found], _ = search_lists(
+        SETTINGS["rewrite"], [case(question, label)], passages, tmp_path
+    )
+    # E5 searched the text the model wrote ...
+    [by_rewrite], _ = meaning_lists(
+        SETTINGS["e5"],
+        [case(f"{question} (rewritten)", label)],
+        passages,
+        tmp_path,
+        30,
+    )
+    # ... and the reranker read the customer's own question with each of
+    # the first 30.
+    assert len(fake_reranker.read) == 30
+    assert {asked for asked, _ in fake_reranker.read} == {question}
+    assert found == reranked_by(question, by_rewrite, passages)
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_multi_query_setting_merges_the_question_and_its_versions(
+    tmp_path: Path, fake_reranker: FakeReranker
+) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    question = "Can it come on Saturday?"
+    label = ("shipping.html", "Delivery times")
+    [found], _ = search_lists(
+        SETTINGS["multi-query"], [case(question, label)], passages, tmp_path
+    )
+    asked = [question, f"{question} One?", f"{question} Two?"]
+    lists = [
+        meaning_lists(
+            SETTINGS["e5"], [case(text, label)], passages, tmp_path, 30
+        )[0][0]
+        for text in asked
+    ]
+    merged = [number for number, _ in fuse(lists)][:30]
+    assert found == reranked_by(question, merged, passages)
+
+
+def test_hypothetical_setting_embeds_the_answer_as_a_passage(
+    tmp_path: Path,
+    fake_reranker: FakeReranker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    as_passages: list[str] = []
+    as_questions: list[str] = []
+
+    class SpyModel(FakeModel):
+        def encode_document(self, texts: list[str]) -> list[list[Any]]:
+            as_passages.extend(texts)
+            return super().encode_document(texts)
+
+        def encode_query(self, texts: list[str]) -> list[list[Any]]:
+            as_questions.extend(texts)
+            return super().encode_query(texts)
+
+    monkeypatch.setattr(
+        embed,
+        "load_model",
+        lambda name="": cast(SentenceTransformer, SpyModel()),
+    )
+    documents = Path(__file__).parents[2] / "documents"
+    question = "Can it come on Saturday?"
+    search_lists(
+        SETTINGS["hypothetical"],
+        [case(question, ("shipping.html", "Delivery times"))],
+        read_all(documents),
+        tmp_path,
+    )
+    assert f"An answer to: {question}" in as_passages
+    assert as_questions == []
+    assert {asked for asked, _ in fake_reranker.read} == {question}
+
+
+def test_the_three_changes_are_settings_on_e5() -> None:
+    for name in ("rewrite", "multi-query", "hypothetical"):
+        assert SETTINGS[name].search == name
+        assert SETTINGS[name].model == embed.MODEL
+        assert SETTINGS[name].context
+    # DocQA's own setting stays the reranker, last in the default list.
+    assert DEFAULT[-1] == "rerank"

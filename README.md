@@ -684,6 +684,51 @@ reranks. Reading 10 or 20 passages instead of 30 found 221 and 222;
 `Qwen/Qwen3-Reranker-0.6B`, an LLM-based reranker that scores a pair by
 how likely the answer "yes" is, found 223 too but took twice as long.
 
+## Change the question before the search
+
+```bash
+uv run docqa search "Can it come on Saturday?" --change rewrite
+uv run docqa search "Can it come on Saturday?" --change multi-query
+uv run docqa search "Can it come on Saturday?" --change hypothetical
+uv run docqa compare ../evals/questions.json ../evals/synthetic.json \
+  --setting rerank --setting rewrite --setting multi-query \
+  --setting hypothetical --changed
+```
+
+`--change` lets a small local model, Qwen3 1.7B (the model of `docqa ask
+--local`), change the question before E5 searches
+(`src/docqa/rewrite.py`), in one of three ways:
+
+- `rewrite`: one clearer, complete question, searched instead of the
+  customer's.
+- `multi-query`: three more versions of the question; E5 searches the
+  question and each version, and the four lists are merged by place with
+  `fuse`, as hybrid search merges two.
+- `hypothetical`: a short made-up answer, embedded as a passage
+  (`passage: `, not `query: `) and searched with, so E5 compares an
+  answer with answers. Its facts may be wrong; only its wording is used.
+
+Each line `searched:` shows a text E5 searched. The reranker then sorts
+the first `RERANK_DEPTH` (30) passages, as `--rerank` does, and always
+reads the customer's own question, never what the model wrote: a
+rewrite can drift ("Can it come on Saturday?" became "Does it turn on
+Saturday?" in one version), and the reranker should judge the passage
+against what was asked. The model writes about 0.7 seconds a question
+for a rewrite and about 2 for three versions or an answer on a 2023
+laptop's graphics part (M2 Pro), on top of the reranker's second. What
+it wrote is saved in `.docqa/rewrites/`, so a second run of the same
+question, and every compare after the first, writes nothing.
+
+`rewrite`, `multi-query` and `hypothetical` are settings of `docqa
+compare`. On the 225 tuning cases (22 December 2026) against `rerank`:
+`rewrite` found 224 against 223, one case better on recall@3 and none
+worse ("Can it come on Saturday?", from 4th place to 3rd);
+`multi-query` changed no case; `hypothetical` won that case and lost
+another. On the main set of 49 alone, `rewrite` finds 49 against 48.
+One case in 225 is far too few to pay a model call on every
+question, so DocQA keeps `rerank` as its default and the three changes
+stay an option to try on your own questions.
+
 ## Read the misses
 
 ```bash
