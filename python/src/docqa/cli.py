@@ -380,7 +380,7 @@ def changed_search(
         ]
         for vector in searched
     ]
-    # One list each search, merged by place; one list stays as it is.
+    # One list per search, merged by place. A single list stays as it is.
     found = [number for number, _ in fuse(lists)][:RERANK_DEPTH]
     return rerank(
         load_reranker(),
