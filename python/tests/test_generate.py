@@ -4,7 +4,13 @@ from typing import Any
 import httpx2
 from anthropic import Anthropic
 
-from docqa.generate import MODEL, build_prompt, cited_sources, generate
+from docqa.generate import (
+    MODEL,
+    ask_model,
+    build_prompt,
+    cited_sources,
+    generate,
+)
 from docqa.ingest import Metadata, Passage
 
 META = Metadata("Returns policy", "2026-12-01", "", "public")
@@ -89,3 +95,12 @@ def test_cited_sources_name_each_file_once_in_passage_order() -> None:
 
 def test_an_answer_without_markers_cites_nothing() -> None:
     assert cited_sources("I don't know.", FOUND) == []
+
+
+def test_ask_model_sends_a_system_prompt_only_when_given() -> None:
+    sent: list[dict[str, Any]] = []
+    client = fake_client(sent)
+    assert ask_model(client, "Hi", 100, "Rules.") == "You have 60 days [1]."
+    ask_model(client, "Hi", 100)
+    assert sent[0]["system"] == "Rules."
+    assert "system" not in sent[1]

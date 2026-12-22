@@ -29,18 +29,27 @@ from docqa.vectors import text_key
 # split questions in decompose.py. No key, no cost per call.
 CHOOSER = SPLITTER
 
-# Saved with the replies. Raise it when SYSTEM or SEARCH_TOOL changes:
-# replies written for the older text are then written again.
-VERSION = 1
+# Saved with the replies. Raise it when SYSTEM, RULES or SEARCH_TOOL
+# changes: replies written for the older text are then written again.
+VERSION = 2
 
 SYSTEM = (
     "You answer customers' questions on the help pages of an online shop"
     " that sells handmade mugs, teapots and lamp shades."
 )
 
-# The definition the model reads, in the shape of Anthropic's Messages
-# API: what the tool does and returns, when to call it and when not, and
-# the input it takes.
+# The grounding rules of generate.py's INSTRUCTION, after the passages of
+# every search result. In SYSTEM, the same rules made Qwen3 1.7B write
+# "I don't know" for 23 of the 49 questions the passages answer; after
+# the passages, for 7. A result has no dates, so the rule on dates is
+# left out.
+RULES = (
+    "Answer the question from these passages. After each fact, write the"
+    " number of its passage, such as [1]. If the passages do not answer"
+    " the question, write exactly: I don't know. Answer in one or two"
+    " short sentences."
+)
+
 SEARCH_TOOL: ToolParam = {
     "name": "search",
     "description": (
@@ -105,15 +114,16 @@ def search_result(
     found: list[tuple[int, float]], passages: list[Passage]
 ) -> str:
     """The tool's result: the first FOUND_TOP passages, numbered, each with
-    its file and heading, as ask shows them; or a sentence saying that
-    nothing was found."""
+    its file and heading, as ask shows them, or a sentence saying that
+    nothing was found; then RULES."""
     parts = []
     for place, (number, _) in enumerate(found[:FOUND_TOP], start=1):
         passage = passages[number - 1]
         parts.append(
             f"[{place}] {passage.source}, {passage.heading}\n{passage.text}"
         )
-    return "\n\n".join(parts) or "No passage matches this query."
+    passages_found = "\n\n".join(parts) or "No passage matches this query."
+    return f"{passages_found}\n\n{RULES}"
 
 
 # Qwen3 writes a tool request as JSON between these two tags.

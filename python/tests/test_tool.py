@@ -11,7 +11,9 @@ from docqa.generate import MODEL
 from docqa.ingest import Metadata, Passage
 from docqa.tool import (
     MOST_SEARCHES,
+    RULES,
     SEARCH_TOOL,
+    SYSTEM,
     Chooser,
     as_function,
     claude_search,
@@ -82,7 +84,19 @@ def test_the_result_numbers_the_first_three_passages() -> None:
 
 
 def test_an_empty_result_says_so() -> None:
-    assert search_result([], PASSAGES) == "No passage matches this query."
+    assert search_result([], PASSAGES) == (
+        f"No passage matches this query.\n\n{RULES}"
+    )
+
+
+def test_the_rules_come_after_the_passages() -> None:
+    # Without them, the tool loop answered from the model's own knowledge
+    # a question no passage answered. In SYSTEM, far from the passages,
+    # Qwen3 1.7B said "I don't know" to half the questions they answered.
+    result = search_result([(1, 0.9)], PASSAGES)
+    assert result.endswith(f"Within 60 days.\n\n{RULES}")
+    assert "write exactly: I don't know." in RULES
+    assert "I don't know" not in SYSTEM
 
 
 def test_queries_are_read_from_each_tool_call() -> None:

@@ -2223,3 +2223,212 @@ def test_compare_scores_the_tool_settings(
     assert {asked for asked, _ in fake_reranker.read} == {
         "Tell me the phone number"
     }
+
+
+@pytest.fixture
+def answered(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """docqa answers asks Qwen3. In the tests, no model is loaded: a
+    message whose rules give a way out gets "I don't know.", any other
+    gets an answer with "60 days". Every (system, message) is kept."""
+    calls: list[tuple[str, str]] = []
+
+    def reply(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        calls.append((system, prompt))
+        if "I don't know" in f"{system}{prompt}":
+            return "I don't know."
+        return "You have 60 days\n[1]."
+
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", reply)
+    return calls
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_answers_counts_right_answers_and_refusals_per_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    answered: list[tuple[str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    items = json.loads(cases.read_text())
+    for item in items:
+        item["must"] = ["60 days"]
+    cases.write_text(json.dumps(items))
+    arguments = [
+        "answers",
+        str(cases),
+        "--prompt",
+        "docqa",
+        "--prompt",
+        "no-way-out",
+        "--local",
+        "--answers",
+        "--documents",
+        str(documents),
+    ]
+    run(monkeypatch, *arguments)
+    assert capsys.readouterr().out.splitlines() == [
+        "cases.json, docqa:",
+        "  How many days do I have to return an unused mug?",
+        "    I don't know.",
+        "  complaints email",
+        "    I don't know.",
+        "cases.json, no-way-out:",
+        "  How many days do I have to return an unused mug?",
+        "    You have 60 days [1].",
+        "  complaints email",
+        "    You have 60 days [1].",
+        "file        prompt      questions  right  I don't know",
+        "cases.json  docqa               2      0             2",
+        "cases.json  no-way-out          2      2             0",
+        "answered by Qwen/Qwen3-1.7B from the first 3 passages --rerank "
+        "finds",
+    ]
+    # Each message holds the three passages the reranker put first.
+    assert all("[3] " in message for _, message in answered)
+    assert "[4] " not in answered[0][1]
+    # A second run reads the saved answers and asks the model nothing.
+    run(monkeypatch, *arguments)
+    assert len(answered) == 4
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_answers_shows_a_dash_for_a_file_without_patterns(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    answered: list[tuple[str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    questions = tmp_path / "no_answer.json"
+    questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
+    run(
+        monkeypatch,
+        "answers",
+        str(questions),
+        "--prompt",
+        "system",
+        "--local",
+        "--documents",
+        str(documents),
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1].split() == ["no_answer.json", "system", "1", "-", "1"]
+    assert answered[0][0].startswith("Answer the question from the passages")
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_answers_with_claude_sends_the_system_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    questions = tmp_path / "no_answer.json"
+    questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    run(
+        monkeypatch,
+        "answers",
+        str(questions),
+        "--prompt",
+        "system",
+        "--documents",
+        str(documents),
+    )
+    assert sent[0]["system"].startswith("Answer the question from the")
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "answered by Claude from the first 3 passages --rerank finds"
+    )
+
+
+def test_answers_needs_a_key_or_local(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    questions = tmp_path / "no_answer.json"
+    questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "answers",
+            str(questions),
+            "--documents",
+            str(documents),
+        )
+    assert str(stopped.value) == (
+        "docqa: ANTHROPIC_API_KEY is not set; put it in a .env file, or "
+        "answer with --local"
+    )
+
+
+def test_answers_refuses_a_file_that_is_not_a_list_of_questions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    broken = tmp_path / "broken.json"
+    broken.write_text('{"question": "Candles?"}')
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "answers", str(broken), "--local")
+    assert str(stopped.value) == f"docqa: {broken} is not a list of questions"
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_answers_loads_qwen_once_for_every_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Two copies of Qwen3 beside E5 and the reranker made a 16 GB Mac
+    # swap: one docqa answers run took over two hours.
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    questions = tmp_path / "no_answer.json"
+    questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
+    loaded: list[str] = []
+
+    def load(name: str = "") -> object:
+        loaded.append(name)
+        return object()
+
+    monkeypatch.setattr("docqa.answers.load_splitter", load)
+    monkeypatch.setattr("docqa.tool.load_splitter", load)
+    monkeypatch.setattr(
+        "docqa.answers.reply", lambda *arguments: "I don't know."
+    )
+    for first, second in (("docqa", "tool"), ("tool", "system")):
+        loaded.clear()
+        run(
+            monkeypatch,
+            "answers",
+            str(questions),
+            "--prompt",
+            first,
+            "--prompt",
+            second,
+            "--local",
+            "--documents",
+            str(documents),
+        )
+        assert len(loaded) == 1
+        for saved in (documents / ".docqa").glob("*/Qwen--*.json"):
+            saved.unlink()
