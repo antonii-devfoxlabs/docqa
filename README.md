@@ -332,20 +332,31 @@ uv run docqa db
 `docker compose up` starts PostgreSQL 19 with the pgvector extension in
 Docker, as `compose.yaml` says: reachable from this computer only, on port
 5433, with its files in a Docker volume named `data` that outlives the
-container. `docqa db` turns pgvector on, makes the `passages` table, its
-index on `source` and the `children` table if they are missing, then
-replaces every row with the passages of the last ingest, one row each,
-numbered as `search` numbers them, and prints how many each source has.
-It then saves the children of those passages (see "Search by meaning"),
-one row each: the number of its parent, its parent's file (`source`) and
-access, and its vector, a `vector(384)` column. A child's vector is taken from
-`.docqa/vectors` when its text has not changed, so a second run embeds
-nothing. The whole save is one transaction: another connection sees the
-old rows until it commits. Set `DATABASE_URL` (in the environment or a
-`.env` file) to use another database; `src/docqa/database.py` holds the
-SQL. Open the database yourself with
+container. `docqa db` turns pgvector on and saves the passages of the last
+ingest, one row each, numbered as `search` numbers them, in a `passages`
+table with an index on `source`, and prints how many each source has. It
+also saves the children of those passages (see "Search by meaning"), one
+row each in a `children` table: the number of its parent, its parent's
+file (`source`) and access, and its vector, a `vector(384)` column. A
+child's vector is taken from `.docqa/vectors` when its text has not
+changed, so a second run embeds nothing. Set `DATABASE_URL` (in the
+environment or a `.env` file) to use another database;
+`src/docqa/database.py` holds the SQL. Open the database yourself with
 `docker compose exec db psql -U docqa -d docqa`, and stop it with
 `docker compose stop`.
+
+`docqa db` never changes the tables a search reads. It builds new ones
+beside them, `passages_next` and `children_next`, from scratch, so they
+always have the columns the code expects, and commits them. Then it
+switches in one transaction: the live tables become `passages_previous`
+and `children_previous`, and the new ones take their names. A search
+sees the old tables or the new ones, never none: searches keep answering
+while `docqa db` runs. The switch waits at most a second for searches
+that hold a table, so new searches never wait long behind it; after five
+tries it gives up, says so, and changes nothing. Run it again later.
+`uv run docqa db --switch-back` swaps the live tables with the previous
+ones, in one transaction too, when the new build turns out worse; run it
+again to go forward.
 
 ```bash
 uv run docqa search "How many days of holiday do I get?" --database
@@ -369,11 +380,6 @@ its `LIMIT`, so the three passages are the closest three the reader may
 read. `nearest_parents_in` has no default for `groups`, so no code can
 search without saying who asks. The keyword and `--meaning` searches take
 both options too, and so does `ask`.
-
-`docqa db` makes the `children` table only when it is missing. A
-database made before the `source` column existed needs it made again:
-`docker compose exec db psql -U docqa -d docqa -c "DROP TABLE children"`,
-then `uv run docqa db`.
 
 ### Why PostgreSQL and not a dedicated vector database
 
