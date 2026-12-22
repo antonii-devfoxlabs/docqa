@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -104,7 +105,8 @@ def test_ask_needs_an_api_key(
     with pytest.raises(SystemExit) as stopped:
         run(monkeypatch, "ask", "mugs", "--documents", str(documents))
     assert stopped.value.code == (
-        "docqa: ANTHROPIC_API_KEY is not set; put it in a .env file"
+        "docqa: ANTHROPIC_API_KEY is not set; put it in a .env file, "
+        "or answer with --local"
     )
 
 
@@ -307,3 +309,49 @@ def test_search_stops_finding_a_deleted_file_after_ingest(
     capsys.readouterr()
     run(monkeypatch, "search", question, "--documents", str(documents))
     assert "lamp-shades.md" not in capsys.readouterr().out
+
+
+def test_ask_local_answers_without_an_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    sent: list[str] = []
+
+    def answer(generator: object, question: str, passages: list[Any]) -> str:
+        sent.append(passages[0].heading)
+        return "You have 60 days [1]."
+
+    monkeypatch.setattr("docqa.cli.generate_local", answer)
+    question = "How many days do I have to return an unused mug?"
+    run(
+        monkeypatch, "ask", question, "--local", "--documents", str(documents)
+    )
+    assert capsys.readouterr().out == (
+        "You have 60 days [1].\n\nSources: returns-policy.md\n"
+    )
+    assert sent == ["Unused items"]
+
+
+def test_eval_refuses_a_case_whose_passage_does_not_exist(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    item = {
+        "question": "How long can I send a mug back?",
+        "passages": [{"source": "returns-policy.md", "heading": "Unused"}],
+        "must": ["60 days"],
+    }
+    cases.write_text(json.dumps([item]), encoding="utf-8")
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "eval", str(cases), "--documents", str(documents))
+    assert stopped.value.code == (
+        "docqa: no passage returns-policy.md, Unused for: "
+        "How long can I send a mug back?"
+    )

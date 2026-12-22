@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import sys
 import threading
@@ -11,6 +12,7 @@ from typing import Any, cast
 import numpy
 import psycopg
 import pytest
+from helpers import read_all
 from sentence_transformers import SentenceTransformer
 
 from docqa import embed as embed_module
@@ -622,3 +624,132 @@ def test_switch_back_with_nothing_to_go_back_to_says_so(
     with pytest.raises(SystemExit) as stopped:
         main()
     assert str(stopped.value) == "docqa: no previous tables to switch back to"
+
+
+def write_cases(folder: Path) -> Path:
+    """Two cases: one the fake model's search finds, one it misses."""
+    items = [
+        {
+            "question": "How long can I send a mug back?",
+            "passages": [
+                {"source": "returns-policy.md", "heading": "Unused items"}
+            ],
+            "must": ["yes"],
+        },
+        {
+            "question": "Do you deliver to Brazil?",
+            "passages": [
+                {
+                    "source": "shipping.html",
+                    "heading": "Where the shop delivers",
+                }
+            ],
+            "must": ["yes"],
+        },
+    ]
+    path = folder / "cases.json"
+    path.write_text(json.dumps(items), encoding="utf-8")
+    return path
+
+
+def ingest_and_save(documents: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for arguments in (
+        ["docqa", "ingest", str(documents)],
+        ["docqa", "db", "--documents", str(documents)],
+    ):
+        monkeypatch.setattr(sys, "argv", arguments)
+        main()
+
+
+def found_by_search(question: str, documents: Path) -> list[str]:
+    """The headings DocQA's search finds for the question with the fake
+    model, as the eval sees them."""
+    with psycopg.connect(database_url()) as connection:
+        vector = random_vector(question)
+        ranked = nearest_parents_in(connection, vector, groups=["public"])
+    passages = read_all(documents)
+    return [passages[number - 1].heading for number, _ in ranked]
+
+
+def test_eval_search_only_prints_each_case_and_the_count(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ingest_and_save(documents, monkeypatch)
+    capsys.readouterr()
+    cases = write_cases(tmp_path)
+    arguments = ["docqa", "eval", str(cases), "--search-only"]
+    monkeypatch.setattr(
+        sys, "argv", [*arguments, "--documents", str(documents)]
+    )
+    main()
+    lines = capsys.readouterr().out.splitlines()
+    expected = []
+    hits = 0
+    for question, heading in [
+        ("How long can I send a mug back?", "Unused items"),
+        ("Do you deliver to Brazil?", "Where the shop delivers"),
+    ]:
+        hit = heading in found_by_search(question, documents)
+        hits += hit
+        expected.append(f"{'found ' if hit else 'missed'}  {question}")
+    assert lines == [*expected, f"search found the passage: {hits} of 2"]
+
+
+def test_eval_runs_each_case_given_the_passage_and_through_search(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ingest_and_save(documents, monkeypatch)
+    capsys.readouterr()
+    cases = write_cases(tmp_path)
+
+    answers_in = {
+        "How long can I send a mug back?": "Unused items",
+        "Do you deliver to Brazil?": "Where the shop delivers",
+    }
+
+    def answer(generator: object, question: str, passages: list[Any]) -> str:
+        # Right only when the passage that answers it is there.
+        headings = [passage.heading for passage in passages]
+        return "Yes [1]." if answers_in[question] in headings else "No idea."
+
+    monkeypatch.setattr("docqa.cli.generate_local", answer)
+    arguments = ["docqa", "eval", str(cases), "--local"]
+    monkeypatch.setattr(
+        sys, "argv", [*arguments, "--documents", str(documents)]
+    )
+    main()
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "search  given  whole  question"
+    found_count = 0
+    for line, (question, heading) in zip(
+        lines[1:3],
+        [
+            ("How long can I send a mug back?", "Unused items"),
+            ("Do you deliver to Brazil?", "Where the shop delivers"),
+        ],
+        strict=True,
+    ):
+        hit = heading in found_by_search(question, documents)
+        found_count += hit
+        whole = "right" if hit else "wrong"
+        assert (
+            line
+            == f"{'found ' if hit else 'missed'}  right  {whole}  " + question
+        )
+    assert lines[3:] == [
+        f"search found the passage: {found_count} of 2",
+        "model right, given the passage: 2 of 2",
+        f"whole pipeline right: {found_count} of 2",
+        f"works {found_count}, model failed 0, "
+        f"search missed {2 - found_count}, right without it 0",
+    ]

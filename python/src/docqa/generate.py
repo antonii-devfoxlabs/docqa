@@ -1,14 +1,24 @@
 from anthropic import Anthropic
 
+from docqa.context import Generator, reply
 from docqa.ingest import Passage
 
 MODEL = "claude-haiku-5-5"
+# An open-weight model that answers on your own computer: no key, no cost
+# per call. Qwen3 1.7B (Apache 2.0, about 4 GB, downloaded from Hugging
+# Face the first time) runs on a laptop's processor. It is far smaller
+# than the models providers host, so it makes more mistakes, and an eval
+# shows them plainly.
+LOCAL_MODEL = "Qwen/Qwen3-1.7B"
+# Two short sentences and a passage number fit with room to spare.
+LOCAL_TOKENS = 150
 INSTRUCTION = (
     "Answer the question from the passages below. After each fact, write"
     " the number of its passage, such as [1]. Each passage gives the day"
     " its document last changed: if two passages disagree, follow the"
     " one with the later date. If the passages do not answer the"
-    " question, write exactly: I don't know."
+    " question, write exactly: I don't know. Answer in one or two short"
+    " sentences."
 )
 
 
@@ -38,6 +48,13 @@ def generate(
         if block.type == "text":  # the model may think first
             answer += block.text
     return answer
+
+
+def generate_local(
+    generator: Generator, question: str, passages: list[Passage]
+) -> str:
+    """The local model's answer to the same prompt generate sends."""
+    return reply(generator, build_prompt(question, passages), LOCAL_TOKENS)
 
 
 def cited_sources(answer: str, passages: list[Passage]) -> list[str]:
