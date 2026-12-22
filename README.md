@@ -1041,15 +1041,18 @@ On 23 December 2026, with Qwen3 1.7B, of the 49 questions in
 | Prompt         | Right of 49, before / after | "I don't know" of 49, before / after | "I don't know" of 20, after |
 | -------------- | --------------------------- | ------------------------------------ | --------------------------- |
 | `docqa`        | 42 / 19                     | 5 / 29                               | 20                          |
-| `quotes`       | 42 / 21                     | 4 / 28                               | 20                          |
+| `quotes`       | 42 / 14                     | 4 / 28                               | 20                          |
 | `quotes-first` | 45 / 9                      | 3 / 41                               | 20                          |
 
-The check drops every unsupported claim, and it also drops half of
-the right answers: Qwen3 1.7B often puts the number before the fact,
-copies the heading into the quote, or writes the claim in its own words.
-That is why `docqa ask` checks only with `--check`. `quotes` keeps the
-most right answers; `quotes-first` makes long quotes and answers with
-no numbers, so most of its claims have no source.
+The check drops every unsupported claim, and with Qwen3 1.7B it also
+drops most right answers: the model often puts the number before the
+fact, copies the heading into the quote, or writes the fact in words of
+its own. With `docqa`, DocQA finds the words itself, and keeps the most
+right answers; but it then passes "Yes, you can visit the workshop" on
+the sentence "The workshop itself is not open to visitors", which
+`quotes` caught. `quotes-first` writes long quotes and answers with no
+numbers, so most of its claims have no source. That is why `docqa ask`
+checks only with `--check`, and asks for quotes when it does.
 
 ## Checks
 
