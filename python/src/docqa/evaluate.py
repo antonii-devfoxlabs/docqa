@@ -74,6 +74,22 @@ def load_cases(path: Path) -> list[Case]:
     return cases
 
 
+def load_unanswerable(path: Path) -> list[Case]:
+    """The questions in a JSON file that the documents do not answer. Each
+    names its question, and its reader when it is not a customer; it has
+    no passages and no patterns."""
+    return [
+        Case(
+            question=item["question"],
+            kind="no answer",
+            reader=item.get("reader", "customer"),
+            passages=[],
+            must=[],
+        )
+        for item in json.loads(path.read_text(encoding="utf-8"))
+    ]
+
+
 def flat(text: str) -> str:
     """The text with every run of spaces and line breaks made one space,
     so a quote matches however the file wrapped its lines."""

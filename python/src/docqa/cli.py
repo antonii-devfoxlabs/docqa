@@ -19,6 +19,15 @@ from docqa.compare import (
     search_lists,
     sign_test,
 )
+from docqa.cutoff import (
+    FLOOR,
+    FLOORS,
+    MOST,
+    SHARE,
+    CutScores,
+    cut,
+    cut_scores,
+)
 from docqa.database import (
     build_next,
     count_by_source,
@@ -36,6 +45,7 @@ from docqa.evaluate import (
     kind_counts,
     labelled,
     load_cases,
+    load_unanswerable,
     near_copies,
     problems,
     rank_scores,
@@ -387,6 +397,88 @@ def changed_search(
         options.question,
         [(number, passages[number - 1]) for number in found],
     )
+
+
+def print_cutoffs(options: argparse.Namespace) -> None:
+    """Rerank every case and every question with no answer once, then
+    print what each floor keeps: how many cases keep a labelled passage,
+    how many passages a question keeps, and how many questions are left
+    with nothing."""
+    from docqa.compare import meaning_lists
+
+    if options.most < 1:
+        sys.exit("docqa: --most must be 1 or more")
+    if not 0 <= options.share <= 1:
+        sys.exit("docqa: --share must be from 0 to 1")
+    cases = [case for path in options.files for case in read_cases(path)]
+    try:
+        unanswerable = load_unanswerable(options.no_answer)
+    except OSError as error:
+        sys.exit(f"docqa: cannot read {options.no_answer}: {error.strerror}")
+    except ValueError, KeyError:
+        sys.exit(
+            f"docqa: {options.no_answer} is not a list of questions "
+            "with no answer"
+        )
+    passages = read_store(options.documents)
+    for problem in problems(cases, passages):
+        sys.exit(f"docqa: {problem}")
+    # Reranked once, deep: every cut-off below is taken from these lists.
+    every = [*cases, *unanswerable]
+    by_meaning, _ = meaning_lists(
+        SETTINGS["e5"], every, passages, options.documents, RERANK_DEPTH
+    )
+    model = load_reranker()
+    ranked = [
+        rerank(
+            model,
+            case.question,
+            [(number, passages[number - 1]) for number in found],
+        )
+        for case, found in zip(every, by_meaning, strict=True)
+    ]
+    answered, unanswered = ranked[: len(cases)], ranked[len(cases) :]
+
+    def scores(name: str, floor: float, most: int, share: float) -> CutScores:
+        return cut_scores(
+            name,
+            [
+                (case, cut(found, most, share, floor))
+                for case, found in zip(cases, answered, strict=True)
+            ],
+            [cut(found, most, share, floor) for found in unanswered],
+            passages,
+        )
+
+    # The first row is ask before any cut-off: always the first three.
+    rows = [scores(f"first {FOUND_TOP}", 0.0, FOUND_TOP, 0.0)]
+    floors = sorted({*FLOORS, options.floor})
+    rows += [
+        scores(f"floor {floor:g}", floor, options.most, options.share)
+        for floor in floors
+    ]
+    width = max(len(row.name) for row in rows) + 2
+    print(
+        f"{'cut-off':<{width}}found  passages  answered, none"
+        "  no answer, none"
+    )
+    for row in rows:
+        print(
+            f"{row.name:<{width}}{row.found:>5}  {row.passages:>8.2f}"
+            f"  {len(row.answered_none):>14}"
+            f"  {row.unanswered_none:>7} of {len(unanswered)}"
+        )
+    questions = "question" if len(unanswered) == 1 else "questions"
+    print(
+        f"{len(cases)} cases, {len(unanswered)} {questions} with no answer;"
+        f" floors keep at most {options.most} passages, each scoring at"
+        f" least {options.share:g} of the best"
+    )
+    chosen = rows[1 + floors.index(options.floor)]
+    if chosen.answered_none:
+        print(f"answered cases left with nothing at {chosen.name}:")
+        for question in chosen.answered_none:
+            print(f"  {question}")
 
 
 def compare_settings(options: argparse.Namespace) -> None:
@@ -757,6 +849,13 @@ def main() -> None:
             "answer; then search as --rerank does",
         )
         command.add_argument(
+            "--cut",
+            action="store_true",
+            help=f"with --rerank or --change: keep at most {MOST} passages, "
+            f"each scoring at least {SHARE:g} of the best and at least "
+            f"{FLOOR:g}, and none when the best scores below that",
+        )
+        command.add_argument(
             "--reader",
             choices=sorted(READERS),
             default="customer",
@@ -853,6 +952,50 @@ def main() -> None:
         "--list",
         action="store_true",
         help="list the settings and what each one does",
+    )
+    cutoffs_command = commands.add_parser(
+        "cutoffs",
+        help="rerank the cases and the questions with no answer, and "
+        "print what each relevance cut-off keeps",
+    )
+    cutoffs_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="the cases' JSON files you tune on, searched as one set",
+    )
+    cutoffs_command.add_argument(
+        "--no-answer",
+        type=Path,
+        default=Path("../evals/no_answer.json"),
+        help="the questions the documents do not answer (default: "
+        "../evals/no_answer.json)",
+    )
+    cutoffs_command.add_argument(
+        "--most",
+        type=int,
+        default=MOST,
+        help=f"the most passages to keep (default: {MOST})",
+    )
+    cutoffs_command.add_argument(
+        "--share",
+        type=float,
+        default=SHARE,
+        help="keep a passage only if it scores at least this share of the "
+        f"best score (default: {SHARE:g})",
+    )
+    cutoffs_command.add_argument(
+        "--floor",
+        type=float,
+        default=FLOOR,
+        help="the floor whose answered cases left with nothing are named "
+        f"(default: {FLOOR:g}, DocQA's own)",
+    )
+    cutoffs_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
     )
     misses_command = commands.add_parser(
         "misses",
@@ -1222,6 +1365,10 @@ def main() -> None:
         print_misses(options)
         return
 
+    if options.command == "cutoffs":
+        print_cutoffs(options)
+        return
+
     if options.command == "compare":
         if not options.files and not options.list:
             parser.error("compare needs a cases' file, or --list")
@@ -1242,6 +1389,8 @@ def main() -> None:
         )
     if options.change and sum(ways) > options.rerank:
         parser.error("--change searches as --rerank does; leave out the rest")
+    if options.cut and not (options.rerank or options.change):
+        parser.error("--cut reads the reranker's scores: add --rerank")
     passages = read_store(options.documents)
     groups = READERS[options.reader]
     sources = options.source
@@ -1265,6 +1414,9 @@ def main() -> None:
         sys.exit("docqa: --top must be 1 or more")
     # Each result: the passage number, and how close it is, as text.
     found: list[tuple[int, str]] = []
+    # The floor is 0.001: with three decimals, 0.0008 would print as
+    # 0.001 and seem to pass it.
+    digits = 4 if options.cut else 3
     if options.database:
         # Imported here, so a search by keywords never waits for PyTorch.
         from docqa.embed import MODEL, embed_question, load_model
@@ -1309,8 +1461,10 @@ def main() -> None:
         for number, score in merged[:top]:
             found.append((number, f"{score:.4f}"))
     elif options.change:
-        for number, score in changed_search(options, passages, allowed)[:top]:
-            found.append((number, f"{score:.3f}"))
+        changed = changed_search(options, passages, allowed)
+        listed = cut(changed) if options.cut else changed[:top]
+        for number, score in listed:
+            found.append((number, f"{score:.{digits}f}"))
     elif options.rerank:
         # E5 finds the first RERANK_DEPTH passages; the reranker reads the
         # question with each of them and sorts them again.
@@ -1320,8 +1474,10 @@ def main() -> None:
             options.question,
             [(number, passages[number - 1]) for number, _ in by_meaning],
         )
-        for number, score in reranked[:top]:
-            found.append((number, f"{score:.3f}"))
+        # With --cut, the scores decide how many: --top does not count.
+        listed = cut(reranked) if options.cut else reranked[:top]
+        for number, score in listed:
+            found.append((number, f"{score:.{digits}f}"))
     elif options.bm25:
         scored = build_bm25(passages)
         for number, score in bm25_search(
@@ -1335,6 +1491,14 @@ def main() -> None:
         ):
             word = "word" if shared == 1 else "words"
             found.append((number, f"{shared} {word}"))
+    if options.cut and not found:
+        # Even the best passage scored below the floor: nothing the
+        # documents hold answers the question, so no model is asked.
+        print(
+            f"No passage scored {FLOOR:g} or more: nothing in the "
+            "documents answers this question."
+        )
+        return
     if options.command == "search":
         for number, closeness in found:
             passage = passages[number - 1]
