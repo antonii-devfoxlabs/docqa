@@ -1352,3 +1352,168 @@ def test_misses_names_a_case_found_since_its_cause_was_written(
         "found now, though a cause is written down: complaints email"
     )
     assert "  (labelled)" in "\n".join(out)
+
+
+def test_search_with_cut_keeps_passages_near_the_best_score(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "How long does a gift card last?",
+        "--documents",
+        str(documents),
+        "--rerank",
+        "--cut",
+    )
+    lines = capsys.readouterr().out.splitlines()
+    scores = [float(line.split()[1]) for line in lines]
+    # At most five; --top's three does not count. The fake reranker's
+    # scores are shares of the question's words, so every kept score is
+    # at least 0.05 of the best.
+    assert 1 <= len(lines) <= 5
+    assert all(score >= 0.05 * scores[0] for score in scores)
+    assert scores == sorted(scores, reverse=True)
+    # Four decimals, so a score just under the floor never prints as it.
+    assert all(len(line.split()[1]) == 6 for line in lines)
+
+
+def test_ask_with_cut_asks_no_model_when_nothing_passes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+
+    def no_model() -> None:
+        raise AssertionError("no model should be asked")
+
+    monkeypatch.setattr("docqa.cli.Anthropic", no_model)
+    # No word of it is in any passage: the fake reranker scores every
+    # passage 0, below the floor.
+    run(
+        monkeypatch,
+        "ask",
+        "Zebras quokkas?",
+        "--documents",
+        str(documents),
+        "--rerank",
+        "--cut",
+    )
+    assert capsys.readouterr().out == (
+        "No passage scored 0.001 or more: nothing in the documents answers "
+        "this question.\n"
+    )
+    assert len(fake_reranker.read) == 30
+
+
+def test_cut_needs_the_reranker(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        run(
+            monkeypatch,
+            "search",
+            "Q?",
+            "--documents",
+            str(documents),
+            "--cut",
+        )
+    assert "--cut reads the reranker's scores: add --rerank" in (
+        capsys.readouterr().err
+    )
+
+
+def test_cutoffs_prints_each_floor_and_names_emptied_cases(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    cases.write_text(
+        json.dumps(
+            [
+                {
+                    "question": "How long does a gift card last?",
+                    "kind": "plain",
+                    "passages": [
+                        {
+                            "source": "gift-cards.md",
+                            "heading": "How long a gift card lasts",
+                        }
+                    ],
+                    "must": [],
+                },
+                {
+                    "question": "Lasts?",
+                    "kind": "short",
+                    "passages": [
+                        {
+                            "source": "gift-cards.md",
+                            "heading": "How long a gift card lasts",
+                        }
+                    ],
+                    "must": [],
+                },
+            ]
+        )
+    )
+    no_answer = tmp_path / "no_answer.json"
+    no_answer.write_text('[{"question": "Zebras quokkas?"}]')
+    run(
+        monkeypatch,
+        "cutoffs",
+        str(cases),
+        "--no-answer",
+        str(no_answer),
+        "--documents",
+        str(documents),
+        "--floor",
+        "0.1",
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == (
+        "cut-off       found  passages  answered, none  no answer, none"
+    )
+    assert [line.split()[0:2] for line in lines[1:7]] == [
+        ["first", "3"],
+        ["floor", "0"],
+        ["floor", "0.0001"],
+        ["floor", "0.001"],
+        ["floor", "0.01"],
+        ["floor", "0.1"],
+    ]
+    # Before any cut-off, ask always reads three, and the question with
+    # no answer gets three passages too.
+    assert lines[1].split()[2:] == ["2", "3.00", "0", "0", "of", "1"]
+    # The fake reranker scores the unknown words 0: every floor above 0
+    # leaves that question with nothing.
+    assert lines[3].endswith("1 of 1")
+    assert lines[7] == (
+        "2 cases, 1 question with no answer; floors keep at most 5 "
+        "passages, each scoring at least 0.05 of the best"
+    )
+
+
+def test_cutoffs_refuses_a_share_above_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "cutoffs", str(tmp_path / "x.json"), "--share", "2")
+    assert stopped.value.code == "docqa: --share must be from 0 to 1"

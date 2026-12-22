@@ -729,6 +729,41 @@ One case in 225 is far too few to pay a model call on every
 question, so DocQA keeps `rerank` as its default and the three changes
 stay an option to try on your own questions.
 
+## How many passages: top-k and a relevance cut-off
+
+```bash
+uv run docqa search "Do you sell coffee beans?" --rerank --cut
+uv run docqa ask "Do you deliver to Brazil?" --rerank --cut
+uv run docqa cutoffs ../evals/questions.json ../evals/synthetic.json
+```
+
+Without `--cut`, `ask` reads the first three passages whatever their
+scores. `--cut` (with `--rerank` or `--change`) lets the reranker's
+scores decide (`src/docqa/cutoff.py`): it keeps at most `MOST` (5)
+passages, each scoring at least `SHARE` (0.05) of the best passage's
+score, and at least `FLOOR` (0.001). The share decides how many: it
+compares each passage with the best one for the same question, so it
+works whether a question's scores are high or low. The floor decides
+whether any: when even the best passage scores below it, nothing is
+kept, `ask` asks no model and says that nothing in the documents
+answers the question. With `--cut`, scores print with four decimals, so
+a score just under the floor never prints as it.
+
+`evals/no_answer.json` holds 20 questions the documents do not answer,
+written for the course. `docqa cutoffs` reranks the tuning cases and
+these questions once (about 5 minutes on an M2 Pro), then prints, for
+each floor, how many cases keep a labelled passage, how many passages a
+question keeps on average, and how many answered cases and questions
+with no answer are left with nothing. On 22 December 2026: the first
+three found 223 of 225; the cut-off finds 224 with 2.54 passages a
+question, and leaves 10 of the 20 questions with no answer with
+nothing. The one answered case it empties is "Entregam no Brasil?",
+whose best passage scores 0.0002. A question the documents almost
+answer ("Can I reserve a teapot that is sold out?") still keeps
+passages scoring up to 0.385: a cut-off cannot tell every unanswerable
+question from an answerable one, so the answer itself must still say
+when the passages do not answer.
+
 ## Read the misses
 
 ```bash
