@@ -928,6 +928,34 @@ def test_compare_prints_a_row_for_one_setting(
     ]
 
 
+def test_compare_keeps_the_columns_apart_for_short_names(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Names shorter than the "setting" heading once ran the heading into
+    # "vectors": the column was as wide as the longest name only.
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    run(
+        monkeypatch,
+        "compare",
+        str(cases),
+        "--documents",
+        str(documents),
+        "--setting",
+        "bm25",
+    )
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == (
+        "setting  vectors  found  recall@3  nDCG@3   MRR  recall@10"
+    )
+    assert out[1].startswith("bm25           -  ")
+
+
 @pytest.mark.usefixtures("fake_model")
 def test_compare_sets_each_setting_against_the_first(
     monkeypatch: pytest.MonkeyPatch,

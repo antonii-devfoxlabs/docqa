@@ -311,7 +311,7 @@ def compare_settings(options: argparse.Namespace) -> None:
             SETTINGS[name], cases, passages, options.documents
         )
         rows.append(score_setting(name, cases, lists, vectors))
-    width = max(len(name) for name in names) + 2
+    width = max(len(name) for name in [*names, "setting"]) + 2
     print(
         f"{'setting':<{width}}vectors  found  recall@3  nDCG@3   MRR"
         "  recall@10"
