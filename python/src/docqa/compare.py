@@ -7,6 +7,7 @@ import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from docqa.evaluate import (
     FOUND_TOP,
@@ -21,6 +22,11 @@ from docqa.ingest import CHILD_WORDS, Passage
 from docqa.parents import children, nearest_parents
 from docqa.readers import READERS, allowed_numbers
 from docqa.search import build_index, search
+
+# Only for the type checker: importing sentence_transformers loads
+# PyTorch, which the keyword setting does not need.
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
 
 
 @dataclass(frozen=True)
@@ -109,34 +115,32 @@ SETTINGS = {
 DEFAULT = ("keywords", "passages", "children", "context", "e5")
 
 
-def search_lists(
-    setting: Setting,
-    cases: list[Case],
-    passages: list[Passage],
-    folder: Path,
-) -> tuple[list[list[Passage]], int]:
-    """The first RANK_DEPTH passages the setting finds for each case, best
-    first, among the passages the case's reader may read, and how many
-    vectors it searched: 0 for a search by words."""
-    allowed = {
-        reader: allowed_numbers(passages, groups)
-        for reader, groups in READERS.items()
-    }
-    found: list[list[Passage]] = []
-    if setting.search == "keywords":
-        index = build_index(passages)
-        for case in cases:
-            ranked = search(
-                index, case.question, RANK_DEPTH, allowed[case.reader]
-            )
-            found.append([passages[number - 1] for number, _ in ranked])
-        return found, 0
+@dataclass
+class MeaningIndex:
+    """What a search by meaning compares a question with: the texts it
+    embedded (whole passages, or children with or without their context
+    line), each text's vector, the number of each text's parent passage,
+    counted from 1, the model that embeds the question, and how many
+    texts had no saved vector."""
+
+    model: SentenceTransformer
+    texts: list[Passage]
+    vectors: list[list[float]]
+    parents: list[int]
+    embedded: int
+
+
+def meaning_index(
+    setting: Setting, passages: list[Passage], folder: Path
+) -> MeaningIndex:
+    """The texts and vectors a setting that searches by meaning compares a
+    question with. Vectors and context lines saved by an earlier run are
+    used again."""
     # Imported here, so the keyword setting never waits for PyTorch.
     from docqa.context import context_lines, contextual
-    from docqa.embed import embed_question, load_model, passage_vectors
+    from docqa.embed import load_model, passage_vectors
 
-    model_name = setting.model
-    model = load_model(model_name)
+    model = load_model(setting.model)
     if setting.search == "passages":
         texts = passages
         parents = list(range(1, len(passages) + 1))
@@ -154,15 +158,53 @@ def search_lists(
             # DocQA's own search keeps the ones it reads.
             kind = f"children-{setting.size}"
     vectors, embedded = passage_vectors(
-        model, model_name, folder, texts, kind
+        model, setting.model, folder, texts, kind
     )
-    if embedded:
-        print(f"{setting.name}: embedded {embedded} chunks", file=sys.stderr)
+    return MeaningIndex(model, texts, vectors, parents, embedded)
+
+
+def allowed_by_reader(passages: list[Passage]) -> dict[str, set[int]]:
+    """For each reader, the numbers of the passages they may read."""
+    return {
+        reader: allowed_numbers(passages, groups)
+        for reader, groups in READERS.items()
+    }
+
+
+def search_lists(
+    setting: Setting,
+    cases: list[Case],
+    passages: list[Passage],
+    folder: Path,
+) -> tuple[list[list[Passage]], int]:
+    """The first RANK_DEPTH passages the setting finds for each case, best
+    first, among the passages the case's reader may read, and how many
+    vectors it searched: 0 for a search by words."""
+    allowed = allowed_by_reader(passages)
+    found: list[list[Passage]] = []
+    if setting.search == "keywords":
+        index = build_index(passages)
+        for case in cases:
+            ranked = search(
+                index, case.question, RANK_DEPTH, allowed[case.reader]
+            )
+            found.append([passages[number - 1] for number, _ in ranked])
+        return found, 0
+    from docqa.embed import embed_question
+
+    meaning = meaning_index(setting, passages, folder)
+    if meaning.embedded:
+        print(
+            f"{setting.name}: embedded {meaning.embedded} chunks",
+            file=sys.stderr,
+        )
     for case in cases:
-        question = embed_question(model, case.question)
+        question = embed_question(meaning.model, case.question)
         kept = [
             (vector, parent)
-            for vector, parent in zip(vectors, parents, strict=True)
+            for vector, parent in zip(
+                meaning.vectors, meaning.parents, strict=True
+            )
             if parent in allowed[case.reader]
         ]
         closest = nearest_parents(
@@ -172,7 +214,7 @@ def search_lists(
             k=RANK_DEPTH,
         )
         found.append([passages[number - 1] for number, _ in closest])
-    return found, len(vectors)
+    return found, len(meaning.vectors)
 
 
 @dataclass

@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import sys
+import textwrap
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -353,6 +354,91 @@ def compare_settings(options: argparse.Namespace) -> None:
                     print(f"{'':<{width}}  {mark} {case.question}")
 
 
+def print_misses(options: argparse.Namespace) -> None:
+    """Search every case with one setting by meaning and print each case
+    it did not find in the first FOUND_TOP: where its labelled passage
+    came, its best chunk's place and cosine, the first chunk's cosine, and
+    the causes written down for it. Then count the causes."""
+    # Imported here, so ingest and keyword search never wait for PyTorch.
+    from docqa.misses import cause_counts, find_misses, load_causes
+
+    if options.setting not in SETTINGS:
+        sys.exit(
+            f"docqa: no setting {options.setting}; the settings are: "
+            + ", ".join(SETTINGS)
+        )
+    setting = SETTINGS[options.setting]
+    if setting.search == "keywords":
+        sys.exit(
+            "docqa: misses reads the cosines of a search by meaning; "
+            "keywords has none"
+        )
+    for path in options.files:
+        if path.stem.startswith("held_out"):
+            sys.exit(
+                f"docqa: {path.name} is the held-out part: read only its "
+                "counts, with docqa compare; reading its misses makes it "
+                "a set you tune on"
+            )
+    causes = {}
+    if options.causes.is_file():
+        try:
+            causes = load_causes(options.causes)
+        except ValueError as error:
+            sys.exit(f"docqa: {options.causes}: {error}")
+        except KeyError as error:
+            sys.exit(f"docqa: a record in {options.causes} has no {error}")
+    cases = [case for path in options.files for case in read_cases(path)]
+    passages = read_store(options.documents)
+    for problem in problems(cases, passages):
+        sys.exit(f"docqa: {problem}")
+    misses = find_misses(setting, cases, passages, options.documents)
+    print("place  chunk  cosine  first  causes             question")
+    for miss in misses:
+        place = str(miss.place) if miss.place else "-"
+        written = causes.get(miss.case.question)
+        named = ", ".join(written.causes) if written else "?"
+        print(
+            f"{place:>5}  {miss.labelled.place:>5}  "
+            f"{miss.labelled.score:>6.3f}  {miss.results[0].score:>5.3f}  "
+            f"{named:<17}  {miss.case.question}"
+        )
+        if options.detail:
+            for hit in [*miss.results, miss.labelled]:
+                mark = "  (labelled)" if hit is miss.labelled else ""
+                print(
+                    f"{'':>7}{hit.place:>3}  {hit.score:.3f}  "
+                    f"{hit.passage.source}, {hit.passage.heading}{mark}"
+                )
+                # A child's context line is its first line: kept apart
+                # from its text, so you can read what the line added.
+                for part in hit.text.split("\n", 1):
+                    for line in textwrap.wrap(" ".join(part.split()), 58):
+                        print(f"{'':>19}{line}")
+    print(
+        f"{len(misses)} of {len(cases)} cases not found in the first "
+        f"{FOUND_TOP} by {setting.name}"
+    )
+    read = [
+        causes[miss.case.question]
+        for miss in misses
+        if miss.case.question in causes
+    ]
+    counts = ", ".join(
+        f"{name} {count}" for name, count in cause_counts(read).items()
+    )
+    print(
+        f"causes: {counts or 'none written down'}; not read yet: "
+        f"{len(misses) - len(read)}"
+    )
+    missed = {miss.case.question for miss in misses}
+    for case in cases:
+        if case.question in causes and case.question not in missed:
+            print(
+                "found now, though a cause is written down: " + case.question
+            )
+
+
 def writer(local: bool) -> Callable[[str], str]:
     """A function that sends a prompt to a model and returns its reply:
     Claude through Anthropic's SDK, or with local, the open-weight model on
@@ -630,6 +716,42 @@ def main() -> None:
         "--list",
         action="store_true",
         help="list the settings and what each one does",
+    )
+    misses_command = commands.add_parser(
+        "misses",
+        help="print the cases one search by meaning missed, with what "
+        "came instead and the causes written down",
+    )
+    misses_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="the cases' JSON files you tune on, searched as one set",
+    )
+    misses_command.add_argument(
+        "--setting",
+        default=DEFAULT[-1],
+        help=f"the setting to search with (default: {DEFAULT[-1]}, "
+        "DocQA's own)",
+    )
+    misses_command.add_argument(
+        "--causes",
+        type=Path,
+        default=Path("../evals/causes.json"),
+        help="the causes written down for the misses (default: "
+        "../evals/causes.json)",
+    )
+    misses_command.add_argument(
+        "--detail",
+        action="store_true",
+        help="under each miss, print the first three chunks and the "
+        "labelled passage's best chunk",
+    )
+    misses_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
     )
     cases_command = commands.add_parser(
         "cases",
@@ -955,6 +1077,10 @@ def main() -> None:
 
     if options.command == "cases":
         count_cases(options)
+        return
+
+    if options.command == "misses":
+        print_misses(options)
         return
 
     if options.command == "compare":

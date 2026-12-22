@@ -1309,6 +1309,10 @@
       {
         "source": "returns-policy.md",
         "heading": "Exchanges"
+      },
+      {
+        "source": "returns-policy.md",
+        "heading": "How to start a return"
       }
     ],
     "must": []
@@ -1864,6 +1868,14 @@
         "source": "workshop-live-qa.md",
         "heading": "Live from the workshop: your questions",
         "quote": "Now a question"
+      },
+      {
+        "source": "product-care.md",
+        "heading": "Hand washing"
+      },
+      {
+        "source": "product-care.md",
+        "heading": "Dishwasher and microwave"
       }
     ],
     "must": []

@@ -921,3 +921,156 @@ def test_compare_sets_each_setting_against_the_first(
     assert out[7:] == [
         "            - How many days do I have to return an unused mug?",
     ]
+
+
+def test_misses_never_reads_the_held_out_part(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held_out = Path(__file__).parents[2] / "evals" / "held_out.json"
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "misses", str(held_out))
+    assert str(stopped.value) == (
+        "docqa: held_out.json is the held-out part: read only its counts, "
+        "with docqa compare; reading its misses makes it a set you tune on"
+    )
+
+
+def test_misses_needs_a_search_by_meaning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cases = Path(__file__).parents[2] / "evals" / "questions.json"
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "misses", str(cases), "--setting", "keywords")
+    assert str(stopped.value) == (
+        "docqa: misses reads the cosines of a search by meaning; "
+        "keywords has none"
+    )
+
+
+def test_misses_refuses_a_cause_it_does_not_know(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    causes = tmp_path / "causes.json"
+    causes.write_text(
+        json.dumps(
+            [{"question": "complaints email", "causes": ["luck"], "note": ""}]
+        )
+    )
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "misses",
+            str(cases),
+            "--causes",
+            str(causes),
+            "--documents",
+            str(documents),
+        )
+    assert str(stopped.value).startswith(f"docqa: {causes}: no cause luck")
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_misses_prints_each_miss_with_its_causes_and_counts_them(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    causes = tmp_path / "causes.json"
+    causes.write_text(
+        json.dumps(
+            [
+                {
+                    "question": "complaints email",
+                    "causes": ["question", "model"],
+                    "note": "Two words, and no verb.",
+                }
+            ]
+        )
+    )
+    run(
+        monkeypatch,
+        "misses",
+        str(cases),
+        "--causes",
+        str(causes),
+        "--documents",
+        str(documents),
+    )
+    out = capsys.readouterr().out.splitlines()
+    # Random vectors find neither case in the first three.
+    assert out[0] == (
+        "place  chunk  cosine  first  causes             question"
+    )
+    assert out[1].endswith(
+        "?                  How many days do I have to return an unused mug?"
+    )
+    assert out[2].endswith("question, model    complaints email")
+    assert out[3:] == [
+        "2 of 2 cases not found in the first 3 by e5",
+        "causes: question 1, model 1; not read yet: 1",
+    ]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_misses_names_a_case_found_since_its_cause_was_written(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    # Labelled with every public passage a heading names alone: whatever
+    # comes first is a label.
+    every = json.loads(cases.read_text())
+    store = json.loads(
+        (documents / ".docqa" / "store.json").read_text(encoding="utf-8")
+    )
+    named = [
+        (source, passage["heading"])
+        for source, entry in store["files"].items()
+        if entry["access"] == "public"
+        for passage in entry["passages"]
+    ]
+    every[1]["passages"] = [
+        {"source": source, "heading": heading}
+        for source, heading in named
+        if named.count((source, heading)) == 1
+    ]
+    cases.write_text(json.dumps(every))
+    causes = tmp_path / "causes.json"
+    causes.write_text(
+        json.dumps(
+            [
+                {
+                    "question": "complaints email",
+                    "causes": ["model"],
+                    "note": "x",
+                }
+            ]
+        )
+    )
+    run(
+        monkeypatch,
+        "misses",
+        str(cases),
+        "--causes",
+        str(causes),
+        "--documents",
+        str(documents),
+        "--detail",
+    )
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == (
+        "found now, though a cause is written down: complaints email"
+    )
+    assert "  (labelled)" in "\n".join(out)
