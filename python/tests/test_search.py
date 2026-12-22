@@ -11,6 +11,7 @@ from docqa.search import (
     bm25_search,
     build_bm25,
     build_index,
+    fuse,
     search,
     terms,
     word_score,
@@ -203,3 +204,38 @@ def test_bm25_finds_exchanges_first_for_the_swap_question() -> None:
     assert passages[first - 1].heading == "Exchanges"
     shared = search(build_index(passages), question)
     assert passages[shared[0][0] - 1].heading != "Exchanges"
+
+
+def test_fuse_gives_each_place_1_over_k_plus_place() -> None:
+    fused = fuse([[7, 3], [3]])
+    assert [number for number, _ in fused] == [3, 7]
+    assert fused[0][1] == pytest.approx(1 / 62 + 1 / 61)
+    assert fused[1][1] == pytest.approx(1 / 61)
+
+
+def test_fuse_ranks_what_both_lists_hold_above_one_lists_first() -> None:
+    # The swap question: Exchanges is BM25's first and E5's 24th; the
+    # workshop talk is E5's first and BM25's second.
+    by_meaning = [120, *range(1, 23), 84]
+    by_words = [84, 120]
+    fused = fuse([by_meaning, by_words])
+    assert fused[0][0] == 120
+    assert fused[0][1] == pytest.approx(1 / 61 + 1 / 62)
+    assert dict(fused)[84] == pytest.approx(1 / 84 + 1 / 61)
+
+
+def test_fuse_merges_by_place_whatever_the_scores_were() -> None:
+    # Only places go in, so the same order gives the same result.
+    assert fuse([[5, 6, 7]]) == fuse([[5, 6, 7], []])
+
+
+def test_fuse_keeps_the_first_lists_order_on_a_tie() -> None:
+    # 9 is first in one list, 4 first in the other: the same points.
+    assert [number for number, _ in fuse([[9], [4]])] == [9, 4]
+    assert [number for number, _ in fuse([[4], [9]])] == [4, 9]
+
+
+def test_a_smaller_k_lets_the_first_place_count_for_more() -> None:
+    # 1 is first in one list only; 2 is second in both.
+    assert fuse([[1, 2], [3, 2]], k=60)[0][0] == 2
+    assert fuse([[1, 2], [3, 2]], k=0)[0][0] == 1

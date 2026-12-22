@@ -618,6 +618,33 @@ how long prices hold), where the question shares a rare word with its
 passage; E5 wins the questions asked in other words or another language,
 where BM25 has no shared word to go on. DocQA still searches with E5.
 
+## Search by both: hybrid search
+
+```bash
+uv run docqa search "Do you deliver to Brazil?" --hybrid
+uv run docqa compare ../evals/questions.json ../evals/synthetic.json \
+  --setting e5 --setting hybrid --changed
+```
+
+`--hybrid` runs both searches, E5 by meaning and BM25 by words, takes the
+first `FUSE_DEPTH` (50) passages of each, and merges the two lists into
+one by reciprocal rank fusion (`fuse` in `src/docqa/search.py`): each list
+gives a passage `1 / (RRF_K + place)`, with `RRF_K` at 60, and the sums
+decide. It merges by place, never by score, because a cosine (about 0.8
+for every passage of a question) and a BM25 score (from 2 to 27 for the
+first passage) are on different scales: added, BM25 decides alone. A
+passage both lists rank fairly high beats one that a single list ranks
+first. The printed number is the fused score.
+
+`hybrid` is a setting of `docqa compare`. On the 225 tuning cases (22
+December 2026) it found 212 against 217 for E5 alone (recall@3 0.93
+against 0.96): 5 cases better, 11 worse, chance 0.210. It finds Brazil
+first (BM25 first, E5 fifth), but puts the swap question's "Exchanges"
+seventh (BM25 first, E5 24th) behind passages both lists rank fairly
+high. Other values of `RRF_K` (1 to 100) and a lower weight for BM25 did
+not beat E5 either, so DocQA still searches with E5; the setting stays to
+be compared again when the documents or the models change.
+
 ## Read the misses
 
 ```bash

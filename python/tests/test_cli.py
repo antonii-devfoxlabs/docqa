@@ -114,6 +114,34 @@ def test_search_by_bm25_prints_scores(
     )
 
 
+@pytest.mark.usefixtures("fake_model")
+def test_search_by_hybrid_prints_fused_scores(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    question = "Can I swap a mug for one in a different colour?"
+    run(
+        monkeypatch,
+        "search",
+        question,
+        "--documents",
+        str(documents),
+        "--hybrid",
+        "--top",
+        "4",
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 4
+    # A fused score is a sum of 1 / (60 + place): at most 2 / 61, 0.0328.
+    scores = [float(line.split()[1]) for line in lines]
+    assert all(0 < score <= 0.0328 for score in scores)
+    assert scores == sorted(scores, reverse=True)
+    assert all(len(line.split()[1]) == 6 for line in lines)
+
+
 def test_search_refuses_two_ways_at_once(
     monkeypatch: pytest.MonkeyPatch,
     documents: Path,
@@ -131,8 +159,8 @@ def test_search_refuses_two_ways_at_once(
         )
     assert stopped.value.code == 2
     assert capsys.readouterr().err.endswith(
-        "docqa: error: choose one way to search: --meaning, --database or "
-        "--bm25\n"
+        "docqa: error: choose one way to search: --meaning, --database, "
+        "--bm25 or --hybrid\n"
     )
 
 
@@ -1028,6 +1056,16 @@ def test_misses_refuses_bm25_too(monkeypatch: pytest.MonkeyPatch) -> None:
     assert str(stopped.value) == (
         "docqa: misses reads the cosines of a search by meaning; "
         "bm25 has none"
+    )
+
+
+def test_misses_refuses_hybrid_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    cases = Path(__file__).parents[2] / "evals" / "questions.json"
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "misses", str(cases), "--setting", "hybrid")
+    assert str(stopped.value) == (
+        "docqa: misses reads the cosines of a search by meaning; "
+        "hybrid has none"
     )
 
 

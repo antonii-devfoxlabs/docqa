@@ -62,7 +62,14 @@ from docqa.ingest import (
 )
 from docqa.parents import children, nearest_parents
 from docqa.readers import READERS, allowed_numbers
-from docqa.search import bm25_search, build_bm25, build_index, search
+from docqa.search import (
+    FUSE_DEPTH,
+    bm25_search,
+    build_bm25,
+    build_index,
+    fuse,
+    search,
+)
 from docqa.similarity import nearest
 from docqa.store import load_store, refresh, store_path, stored_passages
 from docqa.synthetic import QUESTION_TOKENS, draft_cases
@@ -283,6 +290,37 @@ def print_rank_scores(searched: list[tuple[Case, list[Passage]]]) -> None:
     print(f"MRR         {scores.mrr:>6.2f}  (first {RANK_DEPTH} results)")
 
 
+def meaning_search(
+    options: argparse.Namespace,
+    passages: list[Passage],
+    allowed: set[int],
+    k: int,
+) -> list[tuple[int, float]]:
+    """The k passages closest in meaning to the question, best first, among
+    the allowed ones: each result is (passage number, cosine)."""
+    # Imported here, so a search by keywords never waits for PyTorch.
+    from docqa.embed import MODEL, embed_question, load_model
+
+    model_name = options.model or MODEL
+    model = load_model(model_name)
+    # Search runs on the small children; each found child stands for its
+    # parent passage, which the model reads. Each child gets a line on
+    # where it sits in its document, in front of its text, before its
+    # vector is made.
+    vectors, parents = child_vectors(
+        options.documents, passages, model, model_name
+    )
+    question = embed_question(model, options.question)
+    # Only the children of passages this reader may read.
+    kept_vectors = []
+    kept_parents = []
+    for vector, parent in zip(vectors, parents, strict=True):
+        if parent in allowed:
+            kept_vectors.append(vector)
+            kept_parents.append(parent)
+    return nearest_parents(question, kept_vectors, kept_parents, k=k)
+
+
 def compare_settings(options: argparse.Namespace) -> None:
     """Search every case with each setting, print one row of scores per
     setting, then compare each setting with the first one case by case."""
@@ -368,7 +406,7 @@ def print_misses(options: argparse.Namespace) -> None:
             + ", ".join(SETTINGS)
         )
     setting = SETTINGS[options.setting]
-    if setting.search in ("keywords", "bm25"):
+    if setting.search in ("keywords", "bm25", "hybrid"):
         sys.exit(
             "docqa: misses reads the cosines of a search by meaning; "
             f"{setting.name} has none"
@@ -630,6 +668,12 @@ def main() -> None:
             action="store_true",
             help="find passages by BM25: shared words, rare ones counting "
             "for more",
+        )
+        command.add_argument(
+            "--hybrid",
+            action="store_true",
+            help="find passages by meaning and by BM25, and merge the two "
+            "lists by place",
         )
         command.add_argument(
             "--reader",
@@ -1095,10 +1139,11 @@ def main() -> None:
         compare_settings(options)
         return
 
-    ways = [options.meaning, options.database, options.bm25]
+    ways = [options.meaning, options.database, options.bm25, options.hybrid]
     if sum(ways) > 1:
         parser.error(
-            "choose one way to search: --meaning, --database or --bm25"
+            "choose one way to search: --meaning, --database, --bm25 or "
+            "--hybrid"
         )
     passages = read_store(options.documents)
     groups = READERS[options.reader]
@@ -1145,30 +1190,27 @@ def main() -> None:
         for number, score in ranked:
             found.append((number, f"{score:.3f}"))
     elif options.meaning:
-        # Imported here, so a search by keywords never waits for PyTorch.
-        from docqa.embed import MODEL, embed_question, load_model
-
-        model_name = options.model or MODEL
-        model = load_model(model_name)
-        # Search runs on the small children; each found child stands for
-        # its parent passage, which the model reads. Each child gets a
-        # line on where it sits in its document, in front of its text,
-        # before its vector is made.
-        vectors, parents = child_vectors(
-            options.documents, passages, model, model_name
-        )
-        question = embed_question(model, options.question)
-        # Only the children of passages this reader may read.
-        kept_vectors = []
-        kept_parents = []
-        for vector, parent in zip(vectors, parents, strict=True):
-            if parent in allowed:
-                kept_vectors.append(vector)
-                kept_parents.append(parent)
-        for number, score in nearest_parents(
-            question, kept_vectors, kept_parents, k=top
-        ):
+        for number, score in meaning_search(options, passages, allowed, top):
             found.append((number, f"{score:.3f}"))
+    elif options.hybrid:
+        # Each search hands over its first FUSE_DEPTH passages, and the
+        # two lists are merged by place: a cosine and a BM25 score are on
+        # different scales.
+        by_meaning = meaning_search(options, passages, allowed, FUSE_DEPTH)
+        by_words = bm25_search(
+            build_bm25(passages),
+            options.question,
+            k=FUSE_DEPTH,
+            allowed=allowed,
+        )
+        merged = fuse(
+            [
+                [number for number, _ in by_meaning],
+                [number for number, _ in by_words],
+            ]
+        )
+        for number, score in merged[:top]:
+            found.append((number, f"{score:.4f}"))
     elif options.bm25:
         scored = build_bm25(passages)
         for number, score in bm25_search(

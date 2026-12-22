@@ -128,3 +128,33 @@ def bm25_search(
             )
     ranked = sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))
     return ranked[:k]
+
+
+# Reciprocal rank fusion: each list gives a passage 1 / (RRF_K + place).
+# 60 is the value the method's authors found to work across their test
+# collections; a larger value makes the first places count less against
+# the ones below them.
+RRF_K = 60
+
+# How many passages each search hands to the fusion. A passage below this
+# place would add less than 1 / (RRF_K + FUSE_DEPTH) and could not move
+# far.
+FUSE_DEPTH = 50
+
+
+def fuse(
+    rankings: list[list[int]], k: int = RRF_K
+) -> list[tuple[int, float]]:
+    """Merge ranked lists of passage numbers into one, best first, by
+    place, never by score: a passage gets 1 / (k + place) from each list
+    it is in, counted from 1, and the sums decide.
+
+    Each result is (passage number, fused score). On a tie, the passage
+    met first wins: the first list's order comes first.
+    """
+    fused: dict[int, float] = {}
+    for ranking in rankings:
+        for place, number in enumerate(ranking, start=1):
+            fused[number] = fused.get(number, 0.0) + 1 / (k + place)
+    # sorted keeps the order of equal scores: the order they were met in.
+    return sorted(fused.items(), key=lambda pair: -pair[1])
