@@ -118,6 +118,13 @@ SETTINGS = {
             context=True,
         ),
         Setting(
+            "route",
+            "rerank, inside the part Qwen3 1.7B routes the question to",
+            "route",
+            E5,
+            context=True,
+        ),
+        Setting(
             "rewrite",
             "rerank, E5 searching the question rewritten by Qwen3 1.7B",
             "rewrite",
@@ -223,13 +230,17 @@ def meaning_lists(
     passages: list[Passage],
     folder: Path,
     depth: int,
+    allowed_each: list[set[int]] | None = None,
 ) -> tuple[list[list[int]], int]:
     """The numbers of the first depth passages a search by meaning finds
     for each case, best first, among the passages the case's reader may
-    read, and how many vectors it searched."""
+    read (or, given allowed_each, among each case's own allowed ones), and
+    how many vectors it searched."""
     from docqa.embed import embed_question
 
-    allowed = allowed_by_reader(passages)
+    if allowed_each is None:
+        by_reader = allowed_by_reader(passages)
+        allowed_each = [by_reader[case.reader] for case in cases]
     meaning = meaning_index(setting, passages, folder)
     if meaning.embedded:
         print(
@@ -240,10 +251,10 @@ def meaning_lists(
         nearest_allowed(
             meaning,
             embed_question(meaning.model, case.question),
-            allowed[case.reader],
+            allowed,
             depth,
         )
-        for case in cases
+        for case, allowed in zip(cases, allowed_each, strict=True)
     ]
     return found, len(meaning.vectors)
 
@@ -292,6 +303,7 @@ def reranked_lists(
     cases: list[Case],
     passages: list[Passage],
     folder: Path,
+    allowed_each: list[set[int]] | None = None,
 ) -> tuple[list[list[int]], int]:
     """For each case, the first RANK_DEPTH of the RERANK_DEPTH passages a
     search by meaning finds, after the reranker sorted them again, and how
@@ -299,7 +311,7 @@ def reranked_lists(
     from docqa.rerank import RERANK_DEPTH, load_reranker, rerank
 
     by_meaning, vectors = meaning_lists(
-        setting, cases, passages, folder, RERANK_DEPTH
+        setting, cases, passages, folder, RERANK_DEPTH, allowed_each
     )
     model = load_reranker()
     numbers = []
@@ -311,6 +323,44 @@ def reranked_lists(
         )
         numbers.append([number for number, _ in reranked[:RANK_DEPTH]])
     return numbers, vectors
+
+
+def case_routes(
+    cases: list[Case], passages: list[Passage], folder: Path
+) -> list[dict[str, float]]:
+    """The router's label scores for each case, among the labels its
+    reader is offered. Scores saved by an earlier run are used again."""
+    from docqa.route import labels_for, routed_scores
+
+    allowed = allowed_by_reader(passages)
+    asked = [
+        (case.question, labels_for(passages, allowed[case.reader]))
+        for case in cases
+    ]
+    scores, count = routed_scores(folder, asked)
+    if count:
+        print(f"routed {count} questions", file=sys.stderr)
+    return scores
+
+
+def routed_lists(
+    setting: Setting,
+    cases: list[Case],
+    passages: list[Passage],
+    folder: Path,
+) -> tuple[list[list[int]], int]:
+    """As the reranker's lists, but each case searched only inside the
+    part the router sends it to, or everywhere when it names no part."""
+    from docqa.route import choose, narrowed
+
+    allowed = allowed_by_reader(passages)
+    allowed_each = [
+        narrowed(passages, allowed[case.reader], choose(scores))
+        for case, scores in zip(
+            cases, case_routes(cases, passages, folder), strict=True
+        )
+    ]
+    return reranked_lists(setting, cases, passages, folder, allowed_each)
 
 
 def changed_lists(
@@ -397,6 +447,8 @@ def search_lists(
         ]
     elif setting.search == "rerank":
         numbers, vectors = reranked_lists(setting, cases, passages, folder)
+    elif setting.search == "route":
+        numbers, vectors = routed_lists(setting, cases, passages, folder)
     elif setting.search in ("rewrite", "multi-query", "hypothetical"):
         numbers, vectors = changed_lists(setting, cases, passages, folder)
     else:

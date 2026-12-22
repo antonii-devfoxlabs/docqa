@@ -1517,3 +1517,254 @@ def test_cutoffs_refuses_a_share_above_one(
     with pytest.raises(SystemExit) as stopped:
         run(monkeypatch, "cutoffs", str(tmp_path / "x.json"), "--share", "2")
     assert stopped.value.code == "docqa: --share must be from 0 to 1"
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_search_with_route_looks_only_inside_the_part(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "What limits do stockists have?",
+        "--documents",
+        str(documents),
+        "--rerank",
+        "--route",
+        "--top",
+        "10",
+    )
+    printed = capsys.readouterr()
+    assert printed.err.splitlines()[0] == (
+        "routed: stockists 0.95, searching stockists only"
+    )
+    lines = printed.out.splitlines()
+    # The stockist API has 8 passages: the reranker read only those.
+    assert len(lines) == 8
+    assert all("stockist-api.md" in line for line in lines)
+    assert len(fake_reranker.read) == 8
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_search_with_route_searches_every_part_for_none(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "Do you sell coffee beans?",
+        "--documents",
+        str(documents),
+        "--rerank",
+        "--route",
+    )
+    assert capsys.readouterr().err.splitlines()[0] == (
+        "routed: none 0.97, searching every part"
+    )
+    assert len(fake_reranker.read) == 30
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_search_with_route_searches_every_part_when_not_sure(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "Is it maybe about orders?",
+        "--documents",
+        str(documents),
+        "--rerank",
+        "--route",
+    )
+    assert capsys.readouterr().err.splitlines()[0] == (
+        "routed: orders 0.60, below 0.9, searching every part"
+    )
+    assert len(fake_reranker.read) == 30
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_route_offers_a_customer_no_staff_part(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    router_calls: list[tuple[str, list[str]]],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    for reader in ("customer", "staff"):
+        run(
+            monkeypatch,
+            "search",
+            "Q?",
+            "--documents",
+            str(documents),
+            "--rerank",
+            "--route",
+            "--reader",
+            reader,
+        )
+    assert [labels for _, labels in router_calls] == [
+        ["orders", "products", "stockists", "none"],
+        ["orders", "products", "stockists", "staff", "none"],
+    ]
+
+
+def test_route_refuses_source(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        run(
+            monkeypatch,
+            "search",
+            "Q?",
+            "--documents",
+            str(documents),
+            "--route",
+            "--source",
+            "gift-cards.md",
+        )
+    assert "--route chooses the files itself" in capsys.readouterr().err
+
+
+def test_routes_counts_right_every_and_wrong_parts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    gift = {
+        "source": "gift-cards.md",
+        "heading": "How long a gift card lasts",
+    }
+    cases = tmp_path / "cases.json"
+    cases.write_text(
+        json.dumps(
+            [
+                # Named: routed to orders, the right part.
+                {
+                    "question": "orders: gift card?",
+                    "kind": "plain",
+                    "passages": [gift],
+                    "must": [],
+                },
+                # Named, but the wrong part.
+                {
+                    "question": "products: gift card?",
+                    "kind": "plain",
+                    "passages": [gift],
+                    "must": [],
+                },
+                # Not sure: every part.
+                {
+                    "question": "maybe orders?",
+                    "kind": "plain",
+                    "passages": [gift],
+                    "must": [],
+                },
+                # Names nothing: none, every part.
+                {
+                    "question": "Lasts?",
+                    "kind": "short",
+                    "passages": [gift],
+                    "must": [],
+                },
+            ]
+        )
+    )
+    no_answer = tmp_path / "no_answer.json"
+    no_answer.write_text('[{"question": "Zebras?"}]')
+    run(
+        monkeypatch,
+        "routes",
+        str(cases),
+        "--no-answer",
+        str(no_answer),
+        "--documents",
+        str(documents),
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:3] == [
+        "part       cases  right part  every part  wrong part",
+        "orders         4           1           2           1",
+        "all            4           1           2           1",
+    ]
+    assert lines[5:9] == [
+        "sure  right part  every part  wrong part",
+        "0.5            2           1           1",
+        "0.9            1           2           1",
+        "0.99           0           4           0",
+    ]
+    assert (
+        lines[9] == "questions with no answer the router calls none: 1 of 1"
+    )
+    assert lines[10:] == [
+        "sent to a wrong part at sure 0.9:",
+        "  orders -> products 0.95  products: gift card?",
+    ]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_compare_route_searches_inside_each_cases_part(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    gift = {
+        "source": "gift-cards.md",
+        "heading": "How long a gift card lasts",
+    }
+    cases = tmp_path / "cases.json"
+    cases.write_text(
+        json.dumps(
+            [
+                {
+                    "question": "How long does a gift card last? products",
+                    "kind": "plain",
+                    "passages": [gift],
+                    "must": [],
+                },
+            ]
+        )
+    )
+    run(
+        monkeypatch,
+        "compare",
+        str(cases),
+        "--documents",
+        str(documents),
+        "--setting",
+        "rerank",
+        "--setting",
+        "route",
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2].split()[0] == "route"
+    # Sent to products, the gift card passage is never searched, so the
+    # case is not found, and the reranker read the products part only.
+    assert lines[2].split()[2] == "0"
+    routed = fake_reranker.read[30:]
+    assert routed
+    assert not any("gift card" in text.lower() for _, text in routed)

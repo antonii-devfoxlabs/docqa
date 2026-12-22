@@ -764,6 +764,45 @@ passages scoring up to 0.385: a cut-off cannot tell every unanswerable
 question from an answerable one, so the answer itself must still say
 when the passages do not answer.
 
+## Send a question to one part first: routing
+
+```bash
+uv run docqa search "What should I do if the key leaks?" --rerank --route
+uv run docqa routes ../evals/questions.json ../evals/synthetic.json
+uv run docqa compare ../evals/questions.json ../evals/synthetic.json \
+  --setting rerank --setting route
+```
+
+`--route` (with any search DocQA runs itself) lets Qwen3 1.7B send the
+question to one part of the documents before the search
+(`src/docqa/route.py`). The parts are `orders`, `products`, `stockists`
+and `staff`, each a list of files and a condition: when a question
+belongs there. The model is offered only the parts the reader may read,
+so a customer never sees `staff`, and a label `none` for a question
+that fits no part, or more than one. It writes nothing: one pass of the
+model gives the probability of each label's first token, over the
+labels only. The search keeps only the part's passages when the best
+label is a part and its probability is at least `SURE` (0.9). For
+`none`, or below `SURE`, it searches every part, as without `--route`.
+Routing only ever removes passages: the reader's access filter still
+decides what may be read. The choice goes to stderr, as
+`routed: stockists 1.00, searching stockists only`. The scores are saved
+in `<documents>/.docqa/routes/`; raise `VERSION` in `route.py` when the
+parts or the instruction change.
+
+`docqa routes` routes the tuning cases and the questions with no answer
+(about a minute and a half on an M2 Pro), and prints, for each part, how many cases
+go to the right part, to every part and to a wrong one, the same at
+three thresholds, and the cases sent to a wrong part. On 22 December
+2026: 158 of the 225 cases go to the right part, 49 to every part and 18
+to a wrong one, and 16 of the 20 questions with no answer get `none`. A
+wrong part loses the case: `docqa compare` finds 205 of 225 with
+`route`, against 223 with `rerank`, 18 cases worse and none better.
+Most wrong parts are parts that overlap: prices are in both the product
+pages and Kilnworth's price list, and "order" means a customer's order
+and a stockist's. DocQA keeps `rerank` as its setting and `--route` as
+an option.
+
 ## Read the misses
 
 ```bash

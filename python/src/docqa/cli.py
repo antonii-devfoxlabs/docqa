@@ -74,6 +74,7 @@ from docqa.parents import children, nearest_parents
 from docqa.readers import READERS, allowed_numbers
 from docqa.rerank import RERANK_DEPTH, load_reranker, rerank
 from docqa.rewrite import CHANGES, REWRITER
+from docqa.route import NONE, PARTS, ROUTER, SURE, SURES
 from docqa.search import (
     FUSE_DEPTH,
     bm25_search,
@@ -346,6 +347,32 @@ def meaning_search(
     return nearest_parents(question, kept_vectors, kept_parents, k=k)
 
 
+def routed_allowed(
+    options: argparse.Namespace, passages: list[Passage], allowed: set[int]
+) -> set[int]:
+    """--route: the model picks a part among those this reader may read,
+    and the search keeps only its passages. It keeps them all when the
+    model picks none or is not sure. The choice goes to stderr."""
+    from docqa.route import choose, labels_for, narrowed, routed_scores
+
+    labels = labels_for(passages, allowed)
+    [scores], _ = routed_scores(
+        options.documents, [(options.question, labels)]
+    )
+    route = choose(scores)
+    if route.part:
+        where = f"searching {route.part} only"
+    elif route.label == NONE:
+        where = "searching every part"
+    else:
+        where = f"below {SURE:g}, searching every part"
+    print(
+        f"routed: {route.label} {route.probability:.2f}, {where}",
+        file=sys.stderr,
+    )
+    return narrowed(passages, allowed, route)
+
+
 def changed_search(
     options: argparse.Namespace, passages: list[Passage], allowed: set[int]
 ) -> list[tuple[int, float]]:
@@ -479,6 +506,122 @@ def print_cutoffs(options: argparse.Namespace) -> None:
         print(f"answered cases left with nothing at {chosen.name}:")
         for question in chosen.answered_none:
             print(f"  {question}")
+
+
+def print_routes(options: argparse.Namespace) -> None:
+    """Route every case and every question with no answer, then print how
+    many each part sends to the right part, to every part and to a wrong
+    one, what each probability threshold changes, and the cases sent to a
+    wrong part."""
+    from docqa.compare import case_routes
+    from docqa.route import choose, part_of
+
+    if not 0 <= options.sure <= 1:
+        sys.exit("docqa: --sure must be from 0 to 1")
+    cases = [case for path in options.files for case in read_cases(path)]
+    try:
+        unanswerable = load_unanswerable(options.no_answer)
+    except OSError as error:
+        sys.exit(f"docqa: cannot read {options.no_answer}: {error.strerror}")
+    except ValueError, KeyError:
+        sys.exit(
+            f"docqa: {options.no_answer} is not a list of questions "
+            "with no answer"
+        )
+    passages = read_store(options.documents)
+    for problem in problems(cases, passages):
+        sys.exit(f"docqa: {problem}")
+    unrouted = sorted(
+        {
+            passage.source
+            for passage in passages
+            if not part_of(passage.source)
+        }
+    )
+    if unrouted:
+        print("in no part, never found by a routed question:")
+        for source in unrouted:
+            print(f"  {source}")
+    scores = case_routes([*cases, *unanswerable], passages, options.documents)
+    answered, unanswered = scores[: len(cases)], scores[len(cases) :]
+    # A case belongs to the parts its labelled passages are in; a case
+    # with passages in two parts is right in either.
+    belongs = [
+        sorted({part_of(label.source) for label in case.passages})
+        for case in cases
+    ]
+    rows = [*PARTS, "several"]
+    width = max(len(name) for name in rows) + 2
+    print(f"{'part':<{width}}cases  right part  every part  wrong part")
+    totals = [0, 0, 0, 0]
+    for row in rows:
+        counts = [0, 0, 0, 0]
+        for parts, case_scores in zip(belongs, answered, strict=True):
+            name = parts[0] if len(parts) == 1 else "several"
+            if name != row:
+                continue
+            route = choose(case_scores, options.sure)
+            counts[0] += 1
+            if not route.part:
+                counts[2] += 1
+            elif route.part in parts:
+                counts[1] += 1
+            else:
+                counts[3] += 1
+        if counts[0]:
+            print(
+                f"{row:<{width}}{counts[0]:>5}  {counts[1]:>10}"
+                f"  {counts[2]:>10}  {counts[3]:>10}"
+            )
+            totals = [
+                old + new for old, new in zip(totals, counts, strict=True)
+            ]
+    print(
+        f"{'all':<{width}}{totals[0]:>5}  {totals[1]:>10}"
+        f"  {totals[2]:>10}  {totals[3]:>10}"
+    )
+    print(
+        f"{len(cases)} cases at sure {options.sure:g}; every part: the"
+        f" router chose {NONE} or was less sure"
+    )
+    print()
+    print("sure  right part  every part  wrong part")
+    for sure in sorted({*SURES, options.sure}):
+        routes = [choose(case_scores, sure) for case_scores in answered]
+        right = sum(
+            route.part in parts
+            for route, parts in zip(routes, belongs, strict=True)
+            if route.part
+        )
+        every = sum(not route.part for route in routes)
+        print(
+            f"{sure:<4g}  {right:>10}  {every:>10}"
+            f"  {len(routes) - right - every:>10}"
+        )
+    sent_to_none = sum(
+        choose(case_scores, options.sure).label == NONE
+        for case_scores in unanswered
+    )
+    print(
+        f"questions with no answer the router calls {NONE}: "
+        f"{sent_to_none} of {len(unanswered)}"
+    )
+    wrong = [
+        (case, parts, choose(case_scores, options.sure))
+        for case, parts, case_scores in zip(
+            cases, belongs, answered, strict=True
+        )
+    ]
+    wrong = [
+        item for item in wrong if item[2].part and item[2].part not in item[1]
+    ]
+    if wrong:
+        print(f"sent to a wrong part at sure {options.sure:g}:")
+        for case, parts, route in wrong:
+            print(
+                f"  {'+'.join(parts)} -> {route.part} {route.probability:.2f}"
+                f"  {case.question}"
+            )
 
 
 def compare_settings(options: argparse.Namespace) -> None:
@@ -856,6 +999,13 @@ def main() -> None:
             f"{FLOOR:g}, and none when the best scores below that",
         )
         command.add_argument(
+            "--route",
+            action="store_true",
+            help=f"let {ROUTER} send the question to one part of the "
+            f"documents first, and search only there; it searches every "
+            f"part when it names none or is less than {SURE:g} sure",
+        )
+        command.add_argument(
             "--reader",
             choices=sorted(READERS),
             default="customer",
@@ -992,6 +1142,37 @@ def main() -> None:
         f"(default: {FLOOR:g}, DocQA's own)",
     )
     cutoffs_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    routes_command = commands.add_parser(
+        "routes",
+        help="route the cases and the questions with no answer, and print "
+        "how many go to the right part",
+    )
+    routes_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="the cases' JSON files you tune on, routed as one set",
+    )
+    routes_command.add_argument(
+        "--no-answer",
+        type=Path,
+        default=Path("../evals/no_answer.json"),
+        help="the questions the documents do not answer (default: "
+        "../evals/no_answer.json)",
+    )
+    routes_command.add_argument(
+        "--sure",
+        type=float,
+        default=SURE,
+        help="narrow the search only when the router is at least this "
+        f"sure (default: {SURE:g}, DocQA's own)",
+    )
+    routes_command.add_argument(
         "--documents",
         type=Path,
         default=Path("../documents"),
@@ -1365,6 +1546,10 @@ def main() -> None:
         print_misses(options)
         return
 
+    if options.command == "routes":
+        print_routes(options)
+        return
+
     if options.command == "cutoffs":
         print_cutoffs(options)
         return
@@ -1391,6 +1576,11 @@ def main() -> None:
         parser.error("--change searches as --rerank does; leave out the rest")
     if options.cut and not (options.rerank or options.change):
         parser.error("--cut reads the reranker's scores: add --rerank")
+    if options.route and (options.source or options.database):
+        parser.error(
+            "--route chooses the files itself, among the passages DocQA "
+            "searches here: leave out --source and --database"
+        )
     passages = read_store(options.documents)
     groups = READERS[options.reader]
     sources = options.source
@@ -1407,6 +1597,8 @@ def main() -> None:
     allowed = allowed_numbers(passages, groups, sources)
     if not allowed:
         sys.exit(f"docqa: a {options.reader} may read none of these passages")
+    if options.route:
+        allowed = routed_allowed(options, passages, allowed)
     # Ask reads three passages; a search can show more, to find every
     # passage that answers a question when you label it.
     top = options.top if options.command == "search" else 3
