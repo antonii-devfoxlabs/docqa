@@ -379,9 +379,9 @@ def main() -> None:
         )
         try:
             with psycopg.connect(database_url()) as connection:
-                # Built beside the live tables and committed: searches
-                # cannot see them yet, and a failed switch leaves them
-                # ready for the next run.
+                # Built beside the live tables and committed first, so a
+                # switch that gives up rolls back only its renames, never
+                # the build.
                 build_next(connection, passages, vectors, parents)
                 connection.commit()
                 switch_tables(connection)
