@@ -145,9 +145,10 @@ FUSE_DEPTH = 50
 def fuse(
     rankings: list[list[int]], k: int = RRF_K
 ) -> list[tuple[int, float]]:
-    """Merge ranked lists of passage numbers into one, best first, by
-    place, never by score: a passage gets 1 / (k + place) from each list
-    it is in, counted from 1, and the sums decide.
+    """Merge ranked lists of passage numbers into one, best first.
+
+    Merge by place, never by score. Each list gives a passage
+    1 / (k + place), with places counted from 1. The sums decide.
 
     Each result is (passage number, fused score). On a tie, the passage
     met first wins: the first list's order comes first.
