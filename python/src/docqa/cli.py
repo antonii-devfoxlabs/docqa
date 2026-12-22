@@ -62,6 +62,7 @@ from docqa.ingest import (
 )
 from docqa.parents import children, nearest_parents
 from docqa.readers import READERS, allowed_numbers
+from docqa.rerank import RERANK_DEPTH, load_reranker, rerank
 from docqa.search import (
     FUSE_DEPTH,
     bm25_search,
@@ -200,6 +201,7 @@ def evaluate_cases(options: argparse.Namespace) -> None:
             "patterns for the answer; run them with --search-only"
         )
     model = load_model(MODEL)
+    reranker = load_reranker() if options.rerank else None
     answer = None if options.search_only else answerer(options.local)
     load_dotenv(find_dotenv(usecwd=True))
     counts = {"found": 0, "given": 0, "whole": 0}
@@ -219,8 +221,20 @@ def evaluate_cases(options: argparse.Namespace) -> None:
             for case in cases:
                 question = embed_question(model, case.question)
                 ranked = nearest_parents_in(
-                    connection, question, depth, groups=READERS[case.reader]
+                    connection,
+                    question,
+                    RERANK_DEPTH if reranker else depth,
+                    groups=READERS[case.reader],
                 )
+                if reranker:
+                    ranked = rerank(
+                        reranker,
+                        case.question,
+                        [
+                            (number, passages[number - 1])
+                            for number, _ in ranked
+                        ],
+                    )[:depth]
                 listed = [passages[number - 1] for number, _ in ranked]
                 searched.append((case, listed))
                 results = listed[:FOUND_TOP]
@@ -406,7 +420,7 @@ def print_misses(options: argparse.Namespace) -> None:
             + ", ".join(SETTINGS)
         )
     setting = SETTINGS[options.setting]
-    if setting.search in ("keywords", "bm25", "hybrid"):
+    if setting.search in ("keywords", "bm25", "hybrid", "rerank"):
         sys.exit(
             "docqa: misses reads the cosines of a search by meaning; "
             f"{setting.name} has none"
@@ -676,6 +690,12 @@ def main() -> None:
             "lists by place",
         )
         command.add_argument(
+            "--rerank",
+            action="store_true",
+            help=f"find passages by meaning, then sort the first "
+            f"{RERANK_DEPTH} again with the reranker",
+        )
+        command.add_argument(
             "--reader",
             choices=sorted(READERS),
             default="customer",
@@ -730,6 +750,12 @@ def main() -> None:
         f"{RANK_DEPTH}, then recall, precision, nDCG and MRR",
     )
     eval_command.add_argument(
+        "--rerank",
+        action="store_true",
+        help=f"sort the first {RERANK_DEPTH} passages search finds again "
+        "with the reranker",
+    )
+    eval_command.add_argument(
         "--answers",
         action="store_true",
         help="print both answers under each case",
@@ -778,11 +804,13 @@ def main() -> None:
         nargs="+",
         help="the cases' JSON files you tune on, searched as one set",
     )
+    # misses reads the cosines of a search by meaning: E5, the search the
+    # reranker sorts again.
     misses_command.add_argument(
         "--setting",
-        default=DEFAULT[-1],
-        help=f"the setting to search with (default: {DEFAULT[-1]}, "
-        "DocQA's own)",
+        default="e5",
+        help="the setting to search with (default: e5, the search DocQA's "
+        "reranker sorts again)",
     )
     misses_command.add_argument(
         "--causes",
@@ -1139,11 +1167,17 @@ def main() -> None:
         compare_settings(options)
         return
 
-    ways = [options.meaning, options.database, options.bm25, options.hybrid]
+    ways = [
+        options.meaning,
+        options.database,
+        options.bm25,
+        options.hybrid,
+        options.rerank,
+    ]
     if sum(ways) > 1:
         parser.error(
-            "choose one way to search: --meaning, --database, --bm25 or "
-            "--hybrid"
+            "choose one way to search: --meaning, --database, --bm25, "
+            "--hybrid or --rerank"
         )
     passages = read_store(options.documents)
     groups = READERS[options.reader]
@@ -1211,6 +1245,17 @@ def main() -> None:
         )
         for number, score in merged[:top]:
             found.append((number, f"{score:.4f}"))
+    elif options.rerank:
+        # E5 finds the first RERANK_DEPTH passages; the reranker reads the
+        # question with each of them and sorts them again.
+        by_meaning = meaning_search(options, passages, allowed, RERANK_DEPTH)
+        reranked = rerank(
+            load_reranker(),
+            options.question,
+            [(number, passages[number - 1]) for number, _ in by_meaning],
+        )
+        for number, score in reranked[:top]:
+            found.append((number, f"{score:.3f}"))
     elif options.bm25:
         scored = build_bm25(passages)
         for number, score in bm25_search(

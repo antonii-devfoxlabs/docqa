@@ -2,7 +2,7 @@ import math
 from pathlib import Path
 
 import pytest
-from helpers import read_all
+from helpers import FakeReranker, read_all
 from test_database import fake_model  # noqa: F401
 
 from docqa import embed
@@ -40,7 +40,8 @@ def case(question: str, *labels: tuple[str, str]) -> Case:
 
 def test_every_default_setting_exists() -> None:
     assert all(name in SETTINGS for name in DEFAULT)
-    assert DEFAULT[-1] == "e5"
+    # The steps DocQA took, then E5, then what it searches with now.
+    assert DEFAULT[-2:] == ("e5", "rerank")
 
 
 def test_the_settings_name_the_models_docqa_uses() -> None:
@@ -60,7 +61,7 @@ def test_context_lines_only_for_children_of_the_usual_size() -> None:
     # Lines are saved per child: another size would replace DocQA's own.
     for setting in SETTINGS.values():
         if setting.context:
-            assert setting.search in ("children", "hybrid")
+            assert setting.search in ("children", "hybrid", "rerank")
             assert setting.size == CHILD_WORDS
 
 
@@ -246,6 +247,37 @@ def test_hybrid_setting_merges_e5_and_bm25(tmp_path: Path) -> None:
     [by_words] = bm25_lists(cases, passages, FUSE_DEPTH)
     expected = fuse([by_meaning, by_words])[:10]
     assert merged == [passages[number - 1] for number, _ in expected]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_rerank_setting_sorts_e5_first_thirty_again(
+    tmp_path: Path, fake_reranker: FakeReranker
+) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    question = "Can I swap a mug for one in a different colour?"
+    cases = [case(question, ("returns-policy.md", "Exchanges"))]
+    [reranked], vectors = search_lists(
+        SETTINGS["rerank"], cases, passages, tmp_path
+    )
+    assert vectors > 0
+    # The reranker read E5's first 30 passages, and the first ten of its
+    # order are kept.
+    [by_meaning], _ = meaning_lists(
+        SETTINGS["e5"], cases, passages, tmp_path, 30
+    )
+    read = [passages[number - 1] for number in by_meaning]
+    assert len(fake_reranker.read) == 30
+    scores = FakeReranker().predict(
+        [(question, f"{found.heading}\n{found.text}") for found in read]
+    )
+    order = sorted(range(30), key=lambda index: -scores[index])
+    assert reranked == [read[index] for index in order[:10]]
+
+
+def test_rerank_setting_names_e5() -> None:
+    assert SETTINGS["rerank"].model == embed.MODEL
+    assert SETTINGS["rerank"].context
 
 
 def test_hybrid_setting_names_e5() -> None:

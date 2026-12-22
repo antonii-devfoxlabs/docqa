@@ -40,8 +40,9 @@ if TYPE_CHECKING:
 class Setting:
     """One way to search: by shared words, by BM25, by meaning over whole
     passages, by meaning over children of at least size words, with or
-    without a context line in front of each child, or by meaning and BM25
-    merged into one list; and the embedding model that makes the vectors
+    without a context line in front of each child, by meaning and BM25
+    merged into one list, or by meaning with the first passages sorted
+    again by a reranker; and the embedding model that makes the vectors
     (none for a search by words)."""
 
     name: str
@@ -96,7 +97,7 @@ SETTINGS = {
         ),
         Setting(
             "e5",
-            "E5, children with a context line (DocQA now)",
+            "E5, children with a context line",
             "children",
             E5,
             context=True,
@@ -106,6 +107,13 @@ SETTINGS = {
             "hybrid",
             "E5 and BM25, merged by reciprocal rank fusion",
             "hybrid",
+            E5,
+            context=True,
+        ),
+        Setting(
+            "rerank",
+            "E5's first 30, reranked by bge-reranker-v2-m3 (DocQA now)",
+            "rerank",
             E5,
             context=True,
         ),
@@ -127,8 +135,9 @@ SETTINGS = {
 }
 
 # What docqa compare runs when no --setting is given: the steps DocQA took
-# from Module 1 to Module 4, oldest first, then the setting it uses now.
-DEFAULT = ("keywords", "passages", "children", "context", "e5")
+# from Module 1 to Module 4, oldest first, then E5, and the setting it uses
+# now, E5 with a reranker.
+DEFAULT = ("keywords", "passages", "children", "context", "e5", "rerank")
 
 
 @dataclass
@@ -244,6 +253,32 @@ def bm25_lists(
     ]
 
 
+def reranked_lists(
+    setting: Setting,
+    cases: list[Case],
+    passages: list[Passage],
+    folder: Path,
+) -> tuple[list[list[int]], int]:
+    """For each case, the first RANK_DEPTH of the RERANK_DEPTH passages a
+    search by meaning finds, after the reranker sorted them again, and how
+    many vectors the search by meaning searched."""
+    from docqa.rerank import RERANK_DEPTH, load_reranker, rerank
+
+    by_meaning, vectors = meaning_lists(
+        setting, cases, passages, folder, RERANK_DEPTH
+    )
+    model = load_reranker()
+    numbers = []
+    for case, found in zip(cases, by_meaning, strict=True):
+        reranked = rerank(
+            model,
+            case.question,
+            [(number, passages[number - 1]) for number in found],
+        )
+        numbers.append([number for number, _ in reranked[:RANK_DEPTH]])
+    return numbers, vectors
+
+
 def search_lists(
     setting: Setting,
     cases: list[Case],
@@ -280,6 +315,8 @@ def search_lists(
             [number for number, _ in fuse([meaning, words])[:RANK_DEPTH]]
             for meaning, words in zip(by_meaning, by_words, strict=True)
         ]
+    elif setting.search == "rerank":
+        numbers, vectors = reranked_lists(setting, cases, passages, folder)
     else:
         numbers, vectors = meaning_lists(
             setting, cases, passages, folder, RANK_DEPTH

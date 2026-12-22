@@ -1,10 +1,14 @@
 import json
 import shutil
 from pathlib import Path
+from typing import cast
 
 import pytest
+from helpers import FakeReranker
+from sentence_transformers import CrossEncoder
 
-from docqa import context, ingest
+from docqa import cli, context, ingest
+from docqa import rerank as rerank_module
 
 REPOSITORY = Path(__file__).parents[2]
 # A store left by your own docqa ingest would make every file unchanged.
@@ -64,3 +68,17 @@ def fake_context_lines(monkeypatch: pytest.MonkeyPatch) -> None:
         context, "load_generator", lambda name="", dtype="": None
     )
     monkeypatch.setattr(context, "write_line", write_line)
+
+
+@pytest.fixture
+def fake_reranker(monkeypatch: pytest.MonkeyPatch) -> FakeReranker:
+    reranker = FakeReranker()
+    # cli imports the name itself; compare imports it from rerank when it
+    # runs.
+    for module in (rerank_module, cli):
+        monkeypatch.setattr(
+            module,
+            "load_reranker",
+            lambda name="": cast(CrossEncoder, reranker),
+        )
+    return reranker
