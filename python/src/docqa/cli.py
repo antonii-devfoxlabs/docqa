@@ -132,7 +132,13 @@ def check_vectors_model(connection: psycopg.Connection, model: str) -> None:
     """Stop when the database holds vectors of another embedding model:
     a question embedded by one model finds nothing true among another's
     vectors, though both have 384 numbers."""
-    stored = vectors_model(connection)
+    try:
+        stored = vectors_model(connection)
+    except psycopg.errors.UndefinedColumn:
+        sys.exit(
+            "docqa: the database holds vectors from before DocQA saved "
+            "which model made them; run: docqa db"
+        )
     if stored is not None and stored != model:
         sys.exit(
             f"docqa: the database holds vectors of {stored}, not {model}; "
@@ -195,13 +201,13 @@ def evaluate_cases(options: argparse.Namespace) -> None:
     # --ranks reads deeper than ask does, to see how far down a missed
     # passage sits; found still means the first FOUND_TOP.
     depth = RANK_DEPTH if options.ranks else FOUND_TOP
-    if answer is not None:
-        print("search  given  whole  question")
-    elif options.ranks:
-        print("rank  question")
     try:
         with psycopg.connect(database_url()) as connection:
             check_vectors_model(connection, MODEL)
+            if answer is not None:
+                print("search  given  whole  question")
+            elif options.ranks:
+                print("rank  question")
             for case in cases:
                 question = embed_question(model, case.question)
                 ranked = nearest_parents_in(

@@ -870,3 +870,25 @@ def test_search_and_eval_stop_on_another_models_vectors(
         with pytest.raises(SystemExit) as stopped:
             main()
         assert str(stopped.value) == message
+
+
+def test_search_stops_on_vectors_saved_before_the_model_column(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A children table docqa db built before it saved the model: the
+    # vectors may be Granite's, so they are not searched.
+    ingest_and_save(documents, monkeypatch)
+    with psycopg.connect(database_url()) as connection:
+        connection.execute("ALTER TABLE children DROP COLUMN model")
+    arguments = ["search", "Do you deliver to Brazil?", "--database"]
+    folder = ["--documents", str(documents)]
+    monkeypatch.setattr(sys, "argv", ["docqa", *arguments, *folder])
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert str(stopped.value) == (
+        "docqa: the database holds vectors from before DocQA saved which "
+        "model made them; run: docqa db"
+    )
