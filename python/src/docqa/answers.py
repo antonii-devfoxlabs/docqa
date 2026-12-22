@@ -9,7 +9,13 @@ from pathlib import Path
 from docqa.context import Generator, reply
 from docqa.decompose import SPLITTER, load_splitter
 from docqa.evaluate import Case, right
-from docqa.generate import INSTRUCTION, LOCAL_TOKENS, numbered_passages
+from docqa.generate import (
+    INSTRUCTION,
+    LOCAL_TOKENS,
+    QUOTED_INSTRUCTION,
+    QUOTES_FIRST,
+    numbered_passages,
+)
 from docqa.ingest import Passage
 from docqa.vectors import text_key
 
@@ -50,6 +56,8 @@ PROMPTS = {
     "strict": "rules that allow no conclusion",
     "system": "DocQA's instruction as the system prompt",
     "tool": "the tool loop of --tool first, rules after the passages",
+    "quotes": "DocQA's instruction, each fact cited with its exact words",
+    "quotes-first": "the exact words first, then an answer from them",
 }
 
 # Saved with the answers. Raise it when a prompt here changes: answers
@@ -69,6 +77,8 @@ def build_messages(
         "docqa": INSTRUCTION,
         "no-way-out": INSTRUCTION.replace(WAY_OUT, ""),
         "strict": STRICT,
+        "quotes": QUOTED_INSTRUCTION,
+        "quotes-first": QUOTES_FIRST,
     }
     if name == "system":
         return SYSTEM, asked
@@ -138,15 +148,16 @@ class Answerer:
         self.generator: Generator | None = None
         self.written = 0
 
-    def answer(self, system: str, message: str) -> str:
-        """The saved answer, or a new one, written now."""
+    def answer(
+        self, system: str, message: str, tokens: int = LOCAL_TOKENS
+    ) -> str:
+        """The saved answer, or a new one of at most tokens, written
+        now."""
         key = text_key(f"{system}\n\n{message}")
         if key not in self.saved:
             if self.generator is None:
                 self.generator = load_splitter(self.generator_name)
-            self.saved[key] = reply(
-                self.generator, message, LOCAL_TOKENS, system
-            )
+            self.saved[key] = reply(self.generator, message, tokens, system)
             self.written += 1
         return self.saved[key]
 

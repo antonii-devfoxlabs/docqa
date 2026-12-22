@@ -11,6 +11,7 @@ from test_generate import fake_client
 
 from docqa import embed as embed_module
 from docqa.cli import main
+from docqa.generate import QUOTED_INSTRUCTION
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
 SAMPLES = Path(__file__).parents[2] / "samples"
@@ -355,6 +356,84 @@ def test_ask_prints_the_answer_and_the_files_it_cites(
     assert "Unused items\nYou can return an unused item" in prompt
 
 
+def test_ask_check_prints_each_claims_verdict_and_what_is_left(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    sent: list[str] = []
+
+    def answer(
+        generator: object,
+        question: str,
+        passages: list[Any],
+        instruction: str = "",
+    ) -> str:
+        sent.append(instruction)
+        return (
+            'You have 60 days. [1] "within 60 days of delivery" The shop'
+            ' pays the postage. [1] "for any reason"'
+        )
+
+    monkeypatch.setattr("docqa.cli.generate_local", answer)
+    question = "How many days do I have to return an unused mug?"
+    arguments = ["ask", question, "--local", "--check"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    assert capsys.readouterr().out.splitlines() == [
+        "quote supports: You have 60 days.",
+        '  [1] returns-policy.md: "within 60 days of delivery"',
+        "quote does not support: The shop pays the postage.",
+        '  [1] returns-policy.md: "for any reason"',
+        "",
+        "You have 60 days. [1]",
+        "",
+        "Sources: returns-policy.md",
+    ]
+    assert sent == [QUOTED_INSTRUCTION]
+
+
+def test_ask_check_refuses_the_tool_loop(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = ["ask", "mugs", "--check", "--tool", "first"]
+    with pytest.raises(SystemExit):
+        run(monkeypatch, *arguments, "--documents", str(documents))
+    assert "--check checks the answer of ask" in capsys.readouterr().err
+
+
+def test_ask_check_says_i_dont_know_when_no_claim_is_supported(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    monkeypatch.chdir(tmp_path)
+
+    def answer(
+        generator: object,
+        question: str,
+        passages: list[Any],
+        instruction: str = "",
+    ) -> str:
+        return 'Students get 10% off. [1] "a discount for students"'
+
+    monkeypatch.setattr("docqa.cli.generate_local", answer)
+    arguments = ["ask", "Do students get a discount?", "--local", "--check"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "quote not in passage: Students get 10% off."
+    assert lines[-3:] == ["I don't know.", "", "Sources: none"]
+
+
 def test_convert_prints_the_markdown_of_a_pdf(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -546,7 +625,12 @@ def test_ask_local_answers_without_an_api_key(
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     sent: list[str] = []
 
-    def answer(generator: object, question: str, passages: list[Any]) -> str:
+    def answer(
+        generator: object,
+        question: str,
+        passages: list[Any],
+        instruction: str = "",
+    ) -> str:
         sent.append(passages[0].heading)
         return "You have 60 days [1]."
 
@@ -2326,6 +2410,46 @@ def test_answers_shows_a_dash_for_a_file_without_patterns(
     lines = capsys.readouterr().out.splitlines()
     assert lines[1].split() == ["no_answer.json", "system", "1", "-", "1"]
     assert answered[0][0].startswith("Answer the question from the passages")
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_citations_counts_each_verdict_and_both_sides_after_the_check(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def reply(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        if "Do you make candles?" in prompt:
+            return 'Yes, we make candles. [1] "We make candles"'
+        return 'You have 60 days. [1] "within 60 days of delivery"'
+
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", reply)
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    items = json.loads(cases.read_text())
+    for item in items:
+        item["must"] = ["60 days"]
+    cases.write_text(json.dumps(items))
+    questions = tmp_path / "no_answer.json"
+    questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
+    arguments = ["citations", str(cases), str(questions), "--local"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    rows = [line.split("  ") for line in capsys.readouterr().out.splitlines()]
+    cells = [[cell.strip() for cell in row if cell.strip()] for row in rows]
+    # file, prompt, claims, then no source … quote supports
+    # The complaints question's first passage does not hold the quote.
+    assert cells[1] == ["cases.json", "quotes", "2", *"0001001"]
+    assert cells[2] == ["no_answer.json", "quotes", "1", *"0001000"]
+    # file, prompt, questions, right, right checked, refusals before, after
+    assert cells[5] == ["cases.json", "quotes", "2", "2", "1", "0", "1"]
+    assert cells[6] == ["no_answer.json", "quotes", "1", "-", "-", "0", "1"]
 
 
 @pytest.mark.usefixtures("fake_model")

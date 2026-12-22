@@ -834,7 +834,12 @@ def test_eval_runs_each_case_given_the_passage_and_through_search(
         "Do you deliver to Brazil?": "Where the shop delivers",
     }
 
-    def answer(generator: object, question: str, passages: list[Any]) -> str:
+    def answer(
+        generator: object,
+        question: str,
+        passages: list[Any],
+        instruction: str = "",
+    ) -> str:
         # Right only when the passage that answers it is there.
         headings = [passage.heading for passage in passages]
         return "Yes [1]." if answers_in[question] in headings else "No idea."

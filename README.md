@@ -990,6 +990,67 @@ questions the passages answer. `RULES` in `src/docqa/tool.py` now
 follows the passages of every search result, which gives the counts in
 the table.
 
+## Citations: the exact words, checked in code
+
+```bash
+uv run docqa ask "Can I visit the workshop?" --rerank --local --check
+uv run docqa citations ../evals/questions.json ../evals/no_answer.json \
+  --prompt docqa --prompt quotes --prompt quotes-first --local
+```
+
+A number such as `[1]` says which passage a fact came from, but nothing
+checks it: the model can cite a passage that says something else.
+`docqa ask --check` sends `QUOTED_INSTRUCTION` (`src/docqa/generate.py`)
+instead of `INSTRUCTION`: after each fact, the passage's number and, in
+quotation marks, the passage's exact words. `check_answer`
+(`src/docqa/citations.py`) then splits the answer into claims and checks
+each one in code:
+
+| Verdict                  | What the code found                              |
+| ------------------------ | ------------------------------------------------ |
+| `no source`              | the claim cites no passage                       |
+| `no such passage`        | it cites a number DocQA did not send             |
+| `no words found`         | no quote, and no sentence of the passage fits    |
+| `quote not in passage`   | the quoted words are not in that passage         |
+| `quote does not support` | the words are there, but say something else      |
+| `words found by DocQA`   | no quote, but a sentence of the passage fits     |
+| `quote supports`         | the words are there and fit the claim            |
+
+The last two keep the claim; the others drop it, and an answer with no
+claim left becomes "I don't know." Words "fit" a claim when every
+number of the claim is among them and they share at least half of the
+claim's words (`supports`). That catches invented numbers and quotes
+about something else, not a claim that turns a quoted sentence around:
+a model that judges the meaning comes later in the course.
+
+`docqa citations` checks every answer to each file, from the same
+saved answers as `docqa answers`, and prints two tables: how many claims
+got each verdict, then the right answers and the "I don't know" answers
+before and after the check. `--claims` prints every claim with its
+verdict and the words found. Its prompts:
+
+| Prompt         | What it sends                                       |
+| -------------- | --------------------------------------------------- |
+| `docqa`        | `INSTRUCTION`: passage numbers only                 |
+| `quotes`       | `QUOTED_INSTRUCTION`: each number with its words    |
+| `quotes-first` | `QUOTES_FIRST`: the exact words first, then the answer |
+
+On 23 December 2026, with Qwen3 1.7B, of the 49 questions in
+`questions.json` and the 20 in `no_answer.json`:
+
+| Prompt         | Right of 49, before / after | "I don't know" of 49, before / after | "I don't know" of 20, after |
+| -------------- | --------------------------- | ------------------------------------ | --------------------------- |
+| `docqa`        | 42 / 19                     | 5 / 29                               | 20                          |
+| `quotes`       | 42 / 21                     | 4 / 28                               | 20                          |
+| `quotes-first` | 45 / 9                      | 3 / 41                               | 20                          |
+
+The check drops every unsupported claim, and it also drops half of
+the right answers: Qwen3 1.7B often puts the number before the fact,
+copies the heading into the quote, or writes the claim in its own words.
+That is why `docqa ask` checks only with `--check`. `quotes` keeps the
+most right answers; `quotes-first` makes long quotes and answers with
+no numbers, so most of its claims have no source.
+
 ## Checks
 
 ```bash
