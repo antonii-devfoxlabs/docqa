@@ -7,6 +7,7 @@ from helpers import read_all
 
 from docqa.evaluate import (
     KINDS,
+    SEVERAL,
     Case,
     Label,
     RankScores,
@@ -373,6 +374,20 @@ def test_every_case_in_both_files_has_no_problems() -> None:
     passages = real_passages()
     for name in ["questions.json", "held_out.json"]:
         assert problems(load_cases(EVALS / name), passages) == [], name
+
+
+def test_the_several_documents_cases_have_no_problems() -> None:
+    cases = load_cases(EVALS / "several.json")
+    assert problems(cases, real_passages()) == []
+    assert {case.kind for case in cases} == {SEVERAL}
+    # Every case needs more than one passage, every one of them.
+    assert all(len(case.passages) > 1 for case in cases)
+
+
+def test_several_documents_is_a_kind_of_its_own() -> None:
+    assert SEVERAL not in KINDS
+    several = case("C?", [CASE.passages[0]], kind=SEVERAL)
+    assert not any("no kind" in found for found in problems([several], STORE))
 
 
 def test_every_kind_has_cases_in_both_files() -> None:

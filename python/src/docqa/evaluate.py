@@ -25,6 +25,12 @@ KINDS = (
     "transcript",
 )
 
+# The kind of every case in evals/several.json: a question whose answer is
+# in more than one passage, every one of them needed. It is a set of its
+# own, so it is not one of the KINDS the main set and the held-out part
+# share.
+SEVERAL = "several documents"
+
 
 @dataclass
 class Label:
@@ -235,7 +241,7 @@ def problems(cases: list[Case], passages: list[Passage]) -> list[str]:
         if question in asked:
             found.append(f"asked twice: {question}")
         asked.append(question)
-        if case.kind not in KINDS:
+        if case.kind not in (*KINDS, SEVERAL):
             found.append(f"no kind {case.kind}: {question}")
         if case.reader not in READERS:
             found.append(f"no reader {case.reader}: {question}")

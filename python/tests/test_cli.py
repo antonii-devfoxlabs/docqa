@@ -1768,3 +1768,153 @@ def test_compare_route_searches_inside_each_cases_part(
     routed = fake_reranker.read[30:]
     assert routed
     assert not any("gift card" in text.lower() for _, text in routed)
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_search_with_decompose_searches_each_smaller_question(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "Is the chat open on Saturdays, and when can I visit the showroom?",
+        "--documents",
+        str(documents),
+        "--decompose",
+    )
+    printed = capsys.readouterr()
+    searched = [
+        line for line in printed.err.splitlines() if "searched:" in line
+    ]
+    assert searched == [
+        "searched: Is the chat open on Saturdays?",
+        "searched: When can I visit the showroom?",
+    ]
+    assert len(printed.out.splitlines()) == 3
+    # The reranker read each smaller question with its own 30 passages,
+    # never the customer's whole question.
+    assert {asked for asked, _ in fake_reranker.read} == {
+        "Is the chat open on Saturdays?",
+        "When can I visit the showroom?",
+    }
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_search_with_steps_reads_then_searches_again(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    splitter_calls: list[tuple[str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "Gift card teapot?",
+        "--documents",
+        str(documents),
+        "--steps",
+    )
+    printed = capsys.readouterr().err.splitlines()
+    assert [line for line in printed if "searched:" in line] == [
+        "searched: Gift card teapot?",
+        "searched: Gift card teapot? (the rest)",
+    ]
+    assert splitter_calls == [("next", "Gift card teapot?")]
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (
+            ["--decompose", "--bm25"],
+            "--decompose and --steps search as --rerank does; leave out "
+            "the rest",
+        ),
+        (["--decompose", "--steps"], "choose one: --decompose or --steps"),
+        (
+            ["--steps", "--rerank", "--cut"],
+            "--cut compares scores of one search; --decompose and --steps "
+            "make several",
+        ),
+    ],
+)
+def test_decompose_and_steps_refuse_what_does_not_fit(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: list[str],
+    message: str,
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "search",
+            "mugs",
+            "--documents",
+            str(documents),
+            *extra,
+        )
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err.endswith(f"docqa: error: {message}\n")
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_compare_counts_cases_with_every_needed_passage(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "several.json"
+    cases.write_text(
+        json.dumps(
+            [
+                {
+                    "question": "When is the chat open and what is the "
+                    "phone number?",
+                    "kind": "several documents",
+                    "passages": [
+                        {"source": "contact-and-hours.md", "heading": "Chat"},
+                        {
+                            "source": "contact-and-hours.md",
+                            "heading": "Phone",
+                        },
+                    ],
+                    "must": [],
+                },
+            ]
+        )
+    )
+    run(
+        monkeypatch,
+        "compare",
+        str(cases),
+        "--documents",
+        str(documents),
+        "--setting",
+        "rerank",
+        "--setting",
+        "decompose",
+        "--setting",
+        "multi-step",
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split()[0] for line in lines[1:4]] == [
+        "rerank",
+        "decompose",
+        "multi-step",
+    ]
+    assert lines[5].startswith("every needed passage in the first 3: rerank ")
+    assert ", decompose " in lines[5]
+    assert ", multi-step " in lines[5]

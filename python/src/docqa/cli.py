@@ -36,11 +36,13 @@ from docqa.database import (
     switch_tables,
     vectors_model,
 )
+from docqa.decompose import SPLITTER
 from docqa.evaluate import (
     CUTOFFS,
     FOUND_TOP,
     KINDS,
     RANK_DEPTH,
+    SEVERAL,
     Case,
     kind_counts,
     labelled,
@@ -426,6 +428,54 @@ def changed_search(
     )
 
 
+def several_search(
+    options: argparse.Namespace, passages: list[Passage], allowed: set[int]
+) -> list[tuple[int, float]]:
+    """--decompose or --steps: several searches, each E5's first
+    RERANK_DEPTH passages sorted by the reranker against its own text, and
+    their lists taking turns. Each text searched goes to stderr. Each
+    result is (passage number, score from the search that found it)."""
+    # Imported here, so a search by keywords never waits for PyTorch.
+    from docqa.decompose import Writer, decomposed, multi_step
+    from docqa.embed import MODEL, embed_question, load_model
+
+    model_name = options.model or MODEL
+    model = load_model(model_name)
+    vectors, parents = child_vectors(
+        options.documents, passages, model, model_name
+    )
+    kept = [
+        (vector, parent)
+        for vector, parent in zip(vectors, parents, strict=True)
+        if parent in allowed
+    ]
+    reranker = load_reranker()
+
+    def search(text: str) -> list[tuple[int, float]]:
+        print(f"searched: {' '.join(text.split())}", file=sys.stderr)
+        found = nearest_parents(
+            embed_question(model, text),
+            [child for child, _ in kept],
+            [parent for _, parent in kept],
+            k=RERANK_DEPTH,
+        )
+        return rerank(
+            reranker,
+            text,
+            [(number, passages[number - 1]) for number, _ in found],
+        )
+
+    writer = Writer(options.documents)
+    try:
+        if options.decompose:
+            _, taken = decomposed(writer, options.question, search)
+        else:
+            _, taken = multi_step(writer, options.question, search, passages)
+    finally:
+        writer.save()
+    return taken
+
+
 def print_cutoffs(options: argparse.Namespace) -> None:
     """Rerank every case and every question with no answer once, then
     print what each floor keeps: how many cases keep a labelled passage,
@@ -668,6 +718,14 @@ def compare_settings(options: argparse.Namespace) -> None:
         f"{len(cases)} cases; found, recall@3 and nDCG@3 count the first "
         f"{FOUND_TOP} results, MRR and recall@10 the first {RANK_DEPTH}"
     )
+    if any(case.kind == SEVERAL for case in cases):
+        # found counts a case when one labelled passage is in the first
+        # three; a case that needs every one of them counts only here.
+        complete = ", ".join(
+            f"{row.name} {sum(share == 1 for share in row.case_recall)}"
+            for row in rows
+        )
+        print(f"every needed passage in the first {FOUND_TOP}: {complete}")
     first = rows[0]
     if len(rows) == 1:
         return
@@ -990,6 +1048,18 @@ def main() -> None:
             help=f"let {REWRITER} change the question before the search: "
             "rewrite it, ask it three more ways, or write a hypothetical "
             "answer; then search as --rerank does",
+        )
+        command.add_argument(
+            "--decompose",
+            action="store_true",
+            help=f"let {SPLITTER} split the question into the smaller "
+            "questions it holds, and search each as --rerank does",
+        )
+        command.add_argument(
+            "--steps",
+            action="store_true",
+            help=f"search as --rerank does, then let {SPLITTER} read what "
+            "was found and write one more search",
         )
         command.add_argument(
             "--cut",
@@ -1574,6 +1644,19 @@ def main() -> None:
         )
     if options.change and sum(ways) > options.rerank:
         parser.error("--change searches as --rerank does; leave out the rest")
+    several = options.decompose or options.steps
+    if several and (sum(ways) > options.rerank or options.change):
+        parser.error(
+            "--decompose and --steps search as --rerank does; leave out "
+            "the rest"
+        )
+    if options.decompose and options.steps:
+        parser.error("choose one: --decompose or --steps")
+    if several and options.cut:
+        parser.error(
+            "--cut compares scores of one search; --decompose and --steps "
+            "make several"
+        )
     if options.cut and not (options.rerank or options.change):
         parser.error("--cut reads the reranker's scores: add --rerank")
     if options.route and (options.source or options.database):
@@ -1652,6 +1735,9 @@ def main() -> None:
         )
         for number, score in merged[:top]:
             found.append((number, f"{score:.4f}"))
+    elif several:
+        for number, score in several_search(options, passages, allowed)[:top]:
+            found.append((number, f"{score:.3f}"))
     elif options.change:
         changed = changed_search(options, passages, allowed)
         listed = cut(changed) if options.cut else changed[:top]

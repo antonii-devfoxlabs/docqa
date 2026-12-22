@@ -803,6 +803,46 @@ pages and Kilnworth's price list, and "order" means a customer's order
 and a stockist's. DocQA keeps `rerank` as its setting and `--route` as
 an option.
 
+## Questions that need several passages: decomposition and multi-step retrieval
+
+```bash
+uv run docqa search "Can I use a discount code to buy a gift card, and how long does the card last?" --decompose
+uv run docqa search "Can I return a teapot I bought with a gift card?" --steps
+uv run docqa compare ../evals/several.json \
+  --setting rerank --setting decompose --setting multi-step
+```
+
+Some questions need two passages, often from two files.
+`--decompose` lets Qwen3 1.7B split the question into the smaller
+questions it holds, at most three, before any search
+(`src/docqa/decompose.py`). `--steps` searches the question first,
+lets the model read the three passages found, and searches once more
+for what it writes: one short question for the part those passages
+answer least. Either way, every search runs as `--rerank` does, E5
+then the reranker against its own text, and keeps its own list. The
+lists then take turns to fill the results: the first of each list,
+then the second of each, skipping a passage already taken. Scores
+from different searches are not compared. Each text searched goes to
+stderr, as `searched: How long does the card last?`. The model's
+answers are saved in `<documents>/.docqa/decompose/`; raise `VERSION`
+in `decompose.py` when an instruction changes.
+
+`evals/several.json` holds 24 cases written for the course, each of kind
+`several documents` and each with two labelled passages that are both
+needed: 17 across two files, 7 in two sections of one. `docqa compare`
+prints, under its table, how many cases have every needed passage in the
+first 3. On 22 December 2026: every needed passage in the first 3 for 17
+cases with `rerank`, 18 with `decompose` and 17 with `multi-step`. Qwen3
+1.7B splits 15 of the 19 questions that ask two things in words, and
+none of the 5 that hide the second thing ("Can I return a teapot I
+bought with a gift card?"). Asked to write `DONE` when the passages
+answer the whole question, it wrote `DONE` for all 24, the 7 with a
+needed passage missing included, so `--steps` always searches exactly
+twice (`STEPS`). On the 49 labelled questions, which each need one
+passage, the model splits none (it rewords one), so `decompose` finds
+what `rerank` finds, and `multi-step` makes one case worse. DocQA keeps
+`rerank` as its setting, and `--decompose` and `--steps` as options.
+
 ## Read the misses
 
 ```bash
