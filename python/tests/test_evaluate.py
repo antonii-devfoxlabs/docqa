@@ -12,10 +12,12 @@ from docqa.evaluate import (
     labelled,
     load_cases,
     matches,
+    near_copies,
     problems,
     right,
     search_found,
     verdict,
+    word_overlap,
 )
 from docqa.ingest import Metadata, Passage, without_duplicates
 
@@ -201,6 +203,69 @@ def test_each_verdict_names_the_half_that_failed() -> None:
     assert verdict(True, False) == "model failed"
     assert verdict(False, False) == "search missed"
     assert verdict(False, True) == "right without it"
+
+
+def test_word_overlap_is_shared_words_over_all_words() -> None:
+    # Without stop words: {long, take, make, one, teapot} and
+    # {long, take, make, teapot} share four of five.
+    first = "How long does it take to make one teapot?"
+    second = "How long does it take to make a teapot?"
+    assert word_overlap(first, second) == 0.8
+    assert word_overlap("Is it?", "Can I?") == 0.0
+
+
+def tuning_and_held(
+    questions: list[str],
+) -> tuple[list[Case], list[Case]]:
+    label_ = [label("returns-policy.md", "Unused items")]
+    return [case(questions[0], label_)], [
+        case(question, label_) for question in questions[1:]
+    ]
+
+
+def test_near_copies_catches_a_pair_by_words_alone() -> None:
+    tuning, held = tuning_and_held(
+        [
+            "How long does it take to make one teapot?",
+            "How long does it take to make a teapot?",
+        ]
+    )
+    vectors = {
+        tuning[0].question: [1.0, 0.0],
+        held[0].question: [0.0, 1.0],
+    }
+    [copy] = near_copies(tuning, held, vectors)
+    assert (copy.words, copy.meaning) == (0.8, 0.0)
+
+
+def test_near_copies_catches_a_pair_by_meaning_alone() -> None:
+    tuning, held = tuning_and_held(
+        ["Can the lamp shades be used outside?", "Is a shade fine outdoors?"]
+    )
+    vectors = {
+        tuning[0].question: [1.0, 0.0],
+        held[0].question: [0.96, 0.28],
+    }
+    [copy] = near_copies(tuning, held, vectors)
+    assert copy.words == 0.0
+    assert round(copy.meaning, 2) == 0.96
+
+
+def test_near_copies_lets_different_questions_pass() -> None:
+    tuning, held = tuning_and_held(
+        ["How long can I send a mug back?", "Who pays the postage?"]
+    )
+    vectors = {
+        tuning[0].question: [1.0, 0.0],
+        held[0].question: [0.8, 0.6],
+    }
+    assert near_copies(tuning, held, vectors) == []
+
+
+def test_near_copies_leaves_the_same_question_to_the_twice_check() -> None:
+    question = "Who pays the postage?"
+    tuning, held = tuning_and_held([question, question])
+    assert near_copies(tuning, held, {question: [1.0, 0.0]}) == []
 
 
 # The real set: both files, against the real documents.

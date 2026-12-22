@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import sys
 from collections.abc import Callable
@@ -22,6 +23,7 @@ from docqa.evaluate import (
     kind_counts,
     labelled,
     load_cases,
+    near_copies,
     problems,
     right,
     search_found,
@@ -29,6 +31,7 @@ from docqa.evaluate import (
 )
 from docqa.generate import (
     LOCAL_MODEL,
+    ask_model,
     cited_sources,
     generate,
     generate_local,
@@ -47,6 +50,7 @@ from docqa.readers import READERS, allowed_numbers
 from docqa.search import build_index, search
 from docqa.similarity import nearest
 from docqa.store import load_store, refresh, store_path, stored_passages
+from docqa.synthetic import QUESTION_TOKENS, draft_cases
 
 # Only for the type checker: importing sentence_transformers loads
 # PyTorch, which ingest and keyword search do not need.
@@ -146,6 +150,13 @@ def evaluate_cases(options: argparse.Namespace) -> None:
     # stops here, before any model loads.
     for problem in problems(cases, passages):
         sys.exit(f"docqa: {problem}")
+    # A case with no patterns would score every answer right.
+    unchecked = [case for case in cases if not case.must]
+    if unchecked and not options.search_only:
+        sys.exit(
+            f"docqa: {len(unchecked)} of {len(cases)} cases have no "
+            "patterns for the answer; run them with --search-only"
+        )
     model = load_model(MODEL)
     answer = None if options.search_only else answerer(options.local)
     load_dotenv(find_dotenv(usecwd=True))
@@ -206,14 +217,75 @@ def evaluate_cases(options: argparse.Namespace) -> None:
     print(", ".join(f"{name} {verdicts.get(name, 0)}" for name in order))
 
 
+def writer(local: bool) -> Callable[[str], str]:
+    """A function that sends a prompt to a model and returns its reply:
+    Claude through Anthropic's SDK, or with local, the open-weight model on
+    this computer."""
+    if local:
+        # Imported here, so nothing else waits for PyTorch.
+        from docqa.context import load_generator, reply
+
+        generator = load_generator(LOCAL_MODEL, dtype="bfloat16")
+        return lambda prompt: reply(generator, prompt, QUESTION_TOKENS)
+    load_dotenv(find_dotenv(usecwd=True))
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        sys.exit(
+            "docqa: ANTHROPIC_API_KEY is not set; put it in a .env file, "
+            "or write with --local"
+        )
+    client = Anthropic()
+    return lambda prompt: ask_model(client, prompt, QUESTION_TOKENS)
+
+
+def write_questions(options: argparse.Namespace) -> None:
+    """Let a model write questions from every passage, or from the files
+    named, and save them as draft cases for a person to read."""
+    if options.output.exists():
+        # The file may hold a draft someone has already read and cut.
+        sys.exit(f"docqa: {options.output} exists; give another --output")
+    if options.per_passage < 1:
+        sys.exit("docqa: --per-passage must be 1 or more")
+    passages = read_store(options.documents)
+    chosen = [
+        passage
+        for passage in passages
+        if not options.source or passage.source in options.source
+    ]
+    if not chosen:
+        sys.exit("docqa: no passages from " + ", ".join(options.source))
+    write = writer(options.local)
+    drafts = []
+    for passage in chosen:
+        cases = draft_cases(write, passage, passages, options.per_passage)
+        print(f"{len(cases)}  {passage.source}, {passage.heading}")
+        drafts += cases
+    options.output.write_text(
+        json.dumps(drafts, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    word = "passage" if len(chosen) == 1 else "passages"
+    print(
+        f"wrote {len(drafts)} questions from {len(chosen)} {word} "
+        f"to {options.output}"
+    )
+
+
 def count_cases(options: argparse.Namespace) -> None:
     """Count each file's cases by kind, and all of them by reader; name
     the documents no case asks about. Stop on any mistake in the cases,
-    on a question in two files, and on a kind one file has no case of."""
+    on a question in two files, on a kind the main set or a held-out file
+    has no case of, and on a case you tune on that nearly copies a held-out
+    case. The first file is the main set, every other one is held out, and
+    --synthetic adds model-written cases you tune on too."""
+    # Imported here, so ingest and keyword search never wait for PyTorch.
+    from docqa.embed import MODEL, embed_question, load_model
+
     passages = read_store(options.documents)
     sets = {}
     for path in options.files:
         sets[path.stem] = read_cases(path)
+    if options.synthetic:
+        sets[options.synthetic.stem] = read_cases(options.synthetic)
     mistakes = []
     first_file: dict[str, str] = {}
     for name, cases in sets.items():
@@ -225,14 +297,24 @@ def count_cases(options: argparse.Namespace) -> None:
             if before != name:
                 mistakes.append(f"in {before} and {name}: {case.question}")
     counts = {name: kind_counts(cases) for name, cases in sets.items()}
-    print(f"{'kind':<12}" + "".join(f"{name:>11}" for name in sets))
+    # A column is wide enough for its file's name, so a long name never
+    # runs into the one before it.
+    widths = {name: max(11, len(name) + 2) for name in sets}
+    print(
+        f"{'kind':<12}" + "".join(f"{name:>{widths[name]}}" for name in sets)
+    )
+    every_kind = [path.stem for path in options.files]
     for kind in KINDS:
-        row = "".join(f"{counts[name][kind]:>11}" for name in sets)
+        row = "".join(
+            f"{counts[name][kind]:>{widths[name]}}" for name in sets
+        )
         print(f"{kind:<12}{row}")
-        for name in sets:
+        for name in every_kind:
             if counts[name][kind] == 0:
                 mistakes.append(f"{name}: no case of the kind {kind}")
-    totals = "".join(f"{len(cases):>11}" for cases in sets.values())
+    totals = "".join(
+        f"{len(cases):>{widths[name]}}" for name, cases in sets.items()
+    )
     print(f"{'total':<12}{totals}")
     every_case = [case for cases in sets.values() for case in cases]
     readers: dict[str, int] = {}
@@ -245,6 +327,26 @@ def count_cases(options: argparse.Namespace) -> None:
     asked = {label.source for case in every_case for label in case.passages}
     unasked = sorted({passage.source for passage in passages} - asked)
     print("documents no case asks about:", ", ".join(unasked) or "none")
+    tuning_names = every_kind[:1]
+    if options.synthetic:
+        tuning_names.append(options.synthetic.stem)
+    held_names = every_kind[1:]
+    if held_names:
+        model = load_model(MODEL)
+        vectors = {
+            case.question: embed_question(model, case.question)
+            for case in every_case
+        }
+        held_out = [case for name in held_names for case in sets[name]]
+        for name in tuning_names:
+            for copy in near_copies(sets[name], held_out, vectors):
+                # Only the case you tune on is named: printing the
+                # held-out question would be reading it.
+                mistakes.append(
+                    f"{name}: near-copy of a held-out case (words "
+                    f"{copy.words:.2f}, meaning {copy.meaning:.2f}): "
+                    f"{copy.tuning.question}"
+                )
     for mistake in mistakes:
         print(f"docqa: {mistake}", file=sys.stderr)
     if mistakes:
@@ -359,13 +461,54 @@ def main() -> None:
         help="count the cases of each file by kind, and check every label",
     )
     cases_command.add_argument(
-        "files", type=Path, nargs="+", help="the cases' JSON files"
+        "files",
+        type=Path,
+        nargs="+",
+        help="the cases' JSON files: the main set first, then the held-out "
+        "parts",
+    )
+    cases_command.add_argument(
+        "--synthetic",
+        type=Path,
+        help="model-written cases you tune on too",
     )
     cases_command.add_argument(
         "--documents",
         type=Path,
         default=Path("../documents"),
         help="the documents' folder (default: ../documents)",
+    )
+    write_command = commands.add_parser(
+        "write-questions",
+        help="let a model write draft cases from the passages",
+    )
+    write_command.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="the JSON file for the drafts; it must not exist yet",
+    )
+    write_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    write_command.add_argument(
+        "--per-passage",
+        type=int,
+        default=3,
+        help="how many questions to ask for per passage (default: 3)",
+    )
+    write_command.add_argument(
+        "--source",
+        action="append",
+        help="only passages from this file; give it again for more",
+    )
+    write_command.add_argument(
+        "--local",
+        action="store_true",
+        help=f"write with {LOCAL_MODEL} on this computer",
     )
     map_command = commands.add_parser(
         "map", help="draw the passages as points on a flat map, in a file"
@@ -627,6 +770,10 @@ def main() -> None:
 
     if options.command == "eval":
         evaluate_cases(options)
+        return
+
+    if options.command == "write-questions":
+        write_questions(options)
         return
 
     if options.command == "cases":

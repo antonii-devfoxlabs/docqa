@@ -1,11 +1,14 @@
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from sentence_transformers import SentenceTransformer
+from test_database import FakeModel, random_vector
 from test_generate import fake_client
 
+from docqa import embed as embed_module
 from docqa.cli import main
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
@@ -372,11 +375,38 @@ def a_case(question: str, kind: str, heading: str) -> dict[str, Any]:
     }
 
 
+class ChosenVectors(FakeModel):
+    """The fake embedding model, with the vectors of some questions chosen
+    by the test."""
+
+    def __init__(self, chosen: dict[str, list[float]]) -> None:
+        self.chosen = chosen
+
+    def encode_query(self, texts: list[str]) -> list[list[Any]]:
+        return [
+            self.chosen.get(text) or random_vector(text) for text in texts
+        ]
+
+
+@pytest.fixture
+def vectors(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[float]]:
+    """Questions' vectors a test may choose; every other question gets a
+    random one, so no test downloads the embedding model."""
+    chosen: dict[str, list[float]] = {}
+    monkeypatch.setattr(
+        embed_module,
+        "load_model",
+        lambda name="": cast(SentenceTransformer, ChosenVectors(chosen)),
+    )
+    return chosen
+
+
 def test_cases_counts_each_file_by_kind_and_names_the_gaps(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     documents: Path,
     capsys: pytest.CaptureFixture[str],
+    vectors: dict[str, list[float]],
 ) -> None:
     run(monkeypatch, "ingest", str(documents))
     capsys.readouterr()
@@ -418,6 +448,7 @@ def test_cases_refuses_a_question_in_both_files(
     tmp_path: Path,
     documents: Path,
     capsys: pytest.CaptureFixture[str],
+    vectors: dict[str, list[float]],
 ) -> None:
     run(monkeypatch, "ingest", str(documents))
     item = a_case("How long for a sale item?", "plain", "Sale items")
@@ -454,14 +485,242 @@ def test_the_course_set_passes_cases(
     monkeypatch: pytest.MonkeyPatch,
     documents: Path,
     capsys: pytest.CaptureFixture[str],
+    vectors: dict[str, list[float]],
 ) -> None:
     run(monkeypatch, "ingest", str(documents))
     capsys.readouterr()
     evals = Path(__file__).parents[2] / "evals"
     files = [str(evals / "questions.json"), str(evals / "held_out.json")]
-    run(monkeypatch, "cases", *files, "--documents", str(documents))
+    synthetic = ["--synthetic", str(evals / "synthetic.json")]
+    run(
+        monkeypatch,
+        "cases",
+        *files,
+        *synthetic,
+        "--documents",
+        str(documents),
+    )
     out = capsys.readouterr().out
+    assert out.splitlines()[0] == (
+        "kind          questions   held_out  synthetic"
+    )
     assert "documents no case asks about: none" in out
+
+
+def test_cases_names_a_near_copy_of_a_held_out_case_by_meaning(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+    vectors: dict[str, list[float]],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    copy = "Can I send back something I bought in a sale?"
+    held_question = "Are sale items returnable?"
+    vectors[copy] = [1.0] + [0.0] * 383
+    vectors[held_question] = [0.96, 0.28] + [0.0] * 382
+    main_set = write_set(
+        tmp_path / "main.json",
+        [a_case("How long can I send a mug back?", "plain", "Unused items")],
+    )
+    held_out = write_set(
+        tmp_path / "held.json",
+        [a_case(held_question, "plain", "Sale items")],
+    )
+    synthetic = write_set(
+        tmp_path / "synthetic.json",
+        [a_case(copy, "reworded", "Sale items")],
+    )
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "cases",
+            str(main_set),
+            str(held_out),
+            "--synthetic",
+            str(synthetic),
+            "--documents",
+            str(documents),
+        )
+    assert stopped.value.code == 1
+    err = capsys.readouterr().err
+    assert (
+        "docqa: synthetic: near-copy of a held-out case (words 0.14, "
+        f"meaning 0.96): {copy}"
+    ) in err
+    # The held-out question is never printed, and the synthetic file need
+    # not hold every kind.
+    assert held_question not in err
+    assert "synthetic: no case of the kind" not in err
+
+
+def test_cases_names_a_near_copy_in_the_main_set_by_words(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+    vectors: dict[str, list[float]],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    main_set = write_set(
+        tmp_path / "main.json",
+        [a_case("Who pays the return postage?", "plain", "Return postage")],
+    )
+    held_out = write_set(
+        tmp_path / "held.json",
+        [a_case("Who pays return postage, please?", "plain", "Wrong items")],
+    )
+    with pytest.raises(SystemExit):
+        run(
+            monkeypatch,
+            "cases",
+            str(main_set),
+            str(held_out),
+            "--documents",
+            str(documents),
+        )
+    assert "docqa: main: near-copy of a held-out case (words 0.75" in (
+        capsys.readouterr().err
+    )
+
+
+def test_write_questions_saves_drafts_from_the_passages_named(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    prompts: list[str] = []
+
+    def write(prompt: str) -> str:
+        prompts.append(prompt)
+        return "1. How long does a gift card last?\n2. When does it expire?"
+
+    monkeypatch.setattr("docqa.cli.writer", lambda local: write)
+    output = tmp_path / "draft.json"
+    run(
+        monkeypatch,
+        "write-questions",
+        "--source",
+        "gift-cards.md",
+        "--output",
+        str(output),
+        "--documents",
+        str(documents),
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "2  gift-cards.md, Gift cards"
+    assert lines[-1] == f"wrote 12 questions from 6 passages to {output}"
+    drafts = json.loads(output.read_text(encoding="utf-8"))
+    assert len(prompts) == 6
+    assert drafts[2] == {
+        "question": "How long does a gift card last?",
+        "kind": "plain",
+        "passages": [
+            {
+                "source": "gift-cards.md",
+                "heading": "How long a gift card lasts",
+            }
+        ],
+        "must": [],
+    }
+
+
+def test_write_questions_never_overwrites_a_draft(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    output = tmp_path / "draft.json"
+    output.write_text("[]", encoding="utf-8")
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "write-questions",
+            "--output",
+            str(output),
+            "--documents",
+            str(documents),
+        )
+    assert stopped.value.code == (
+        f"docqa: {output} exists; give another --output"
+    )
+
+
+def test_write_questions_needs_one_question_per_passage_or_more(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "write-questions",
+            "--per-passage",
+            "0",
+            "--output",
+            str(tmp_path / "draft.json"),
+            "--documents",
+            str(documents),
+        )
+    assert stopped.value.code == "docqa: --per-passage must be 1 or more"
+
+
+def test_write_questions_with_claude_sends_the_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    sent: list[dict[str, Any]] = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    output = tmp_path / "draft.json"
+    run(
+        monkeypatch,
+        "write-questions",
+        "--source",
+        "contact-and-hours.md",
+        "--per-passage",
+        "1",
+        "--output",
+        str(output),
+        "--documents",
+        str(documents),
+    )
+    assert len(sent) == 12
+    assert sent[0]["max_tokens"] == 120
+    prompt = sent[0]["messages"][0]["content"]
+    assert prompt.startswith("Write 1 question that a customer")
+    # The fake answers every prompt with the same text.
+    drafts = json.loads(output.read_text(encoding="utf-8"))
+    assert drafts[0]["question"] == "You have 60 days [1]."
+
+
+def test_eval_with_answers_refuses_cases_without_patterns(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = write_set(
+        tmp_path / "synthetic.json",
+        [a_case("How long for a sale item?", "plain", "Sale items")],
+    )
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "eval",
+            str(cases),
+            "--local",
+            "--documents",
+            str(documents),
+        )
+    assert stopped.value.code == (
+        "docqa: 1 of 1 cases have no patterns for the answer; run them "
+        "with --search-only"
+    )
 
 
 def test_search_top_shows_as_many_passages_as_asked(
@@ -501,3 +760,34 @@ def test_search_top_below_one_is_refused(
             str(documents),
         )
     assert stopped.value.code == "docqa: --top must be 1 or more"
+
+
+def test_cases_keeps_a_long_file_name_apart_from_the_column_before(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    main_set = write_set(
+        tmp_path / "main.json",
+        [a_case("How long can I send a mug back?", "plain", "Unused items")],
+    )
+    drafts = write_set(
+        tmp_path / "synthetic_reviewed.json",
+        [a_case("Can I return a sale item?", "plain", "Sale items")],
+    )
+    with pytest.raises(SystemExit):
+        run(
+            monkeypatch,
+            "cases",
+            str(main_set),
+            "--synthetic",
+            str(drafts),
+            "--documents",
+            str(documents),
+        )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "kind               main  synthetic_reviewed"
+    assert lines[1] == "plain                 1                   1"

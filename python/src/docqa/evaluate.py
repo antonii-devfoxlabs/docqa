@@ -8,6 +8,7 @@ from pathlib import Path
 
 from docqa.ingest import Passage
 from docqa.readers import READERS
+from docqa.search import words
 
 # The kinds of question the set holds, each a way a question can be hard
 # for search. Every kind has cases in the main set and in the held-out
@@ -141,6 +142,62 @@ def problems(cases: list[Case], passages: list[Passage]) -> list[str]:
                 found.append(
                     f"a {case.reader} may not read {where}: {question}"
                 )
+    return found
+
+
+# Two questions this alike are near-copies: a case you tune on that is a
+# near-copy of a held-out case gives the held-out part away. Set on DocQA's
+# own set, with its embedding model: no two different hand-written
+# questions in the main set and the held-out part reach either limit (the
+# closest pair scores 0.87 by meaning and 0.40 by words).
+WORDS_LIMIT = 0.6
+MEANING_LIMIT = 0.9
+
+
+def word_overlap(first: str, second: str) -> float:
+    """The words both questions use, out of the words either uses, from 0
+    to 1, leaving out stop words."""
+    both = words(first) & words(second)
+    either = words(first) | words(second)
+    return len(both) / len(either) if either else 0.0
+
+
+@dataclass
+class NearCopy:
+    """A case you tune on, the held-out case it nearly copies, and how
+    alike the two questions are by words and by meaning."""
+
+    tuning: Case
+    held_out: Case
+    words: float
+    meaning: float
+
+
+def near_copies(
+    tuning: list[Case],
+    held_out: list[Case],
+    vectors: dict[str, list[float]],
+) -> list[NearCopy]:
+    """Every pair of a tuning case and a held-out case whose questions
+    reach either limit. vectors holds each question's vector at length 1,
+    so the dot product is the cosine. A question in both lists is left to
+    the check for questions asked twice."""
+    found = []
+    for case in tuning:
+        for other in held_out:
+            if case.question == other.question:
+                continue
+            by_words = word_overlap(case.question, other.question)
+            by_meaning = sum(
+                one * two
+                for one, two in zip(
+                    vectors[case.question],
+                    vectors[other.question],
+                    strict=True,
+                )
+            )
+            if by_words >= WORDS_LIMIT or by_meaning >= MEANING_LIMIT:
+                found.append(NearCopy(case, other, by_words, by_meaning))
     return found
 
 
