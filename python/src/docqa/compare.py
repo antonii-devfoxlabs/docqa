@@ -21,7 +21,14 @@ from docqa.evaluate import (
 from docqa.ingest import CHILD_WORDS, Passage
 from docqa.parents import children, nearest_parents
 from docqa.readers import READERS, allowed_numbers
-from docqa.search import bm25_search, build_bm25, build_index, search
+from docqa.search import (
+    FUSE_DEPTH,
+    bm25_search,
+    build_bm25,
+    build_index,
+    fuse,
+    search,
+)
 
 # Only for the type checker: importing sentence_transformers loads
 # PyTorch, which the keyword and BM25 settings do not need.
@@ -32,9 +39,10 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class Setting:
     """One way to search: by shared words, by BM25, by meaning over whole
-    passages, or by meaning over children of at least size words, with or
-    without a context line in front of each child, and the embedding model
-    that makes the vectors (none for a search by words)."""
+    passages, by meaning over children of at least size words, with or
+    without a context line in front of each child, or by meaning and BM25
+    merged into one list; and the embedding model that makes the vectors
+    (none for a search by words)."""
 
     name: str
     what: str
@@ -94,6 +102,13 @@ SETTINGS = {
             context=True,
         ),
         Setting("e5-children", "E5, children of 20 words", "children", E5),
+        Setting(
+            "hybrid",
+            "E5 and BM25, merged by reciprocal rank fusion",
+            "hybrid",
+            E5,
+            context=True,
+        ),
         Setting(
             "minilm",
             "MiniLM (English only), children with a context line",
@@ -172,41 +187,26 @@ def allowed_by_reader(passages: list[Passage]) -> dict[str, set[int]]:
     }
 
 
-def search_lists(
+def meaning_lists(
     setting: Setting,
     cases: list[Case],
     passages: list[Passage],
     folder: Path,
-) -> tuple[list[list[Passage]], int]:
-    """The first RANK_DEPTH passages the setting finds for each case, best
-    first, among the passages the case's reader may read, and how many
-    vectors it searched: 0 for a search by words or by BM25."""
-    allowed = allowed_by_reader(passages)
-    found: list[list[Passage]] = []
-    if setting.search == "keywords":
-        index = build_index(passages)
-        for case in cases:
-            ranked = search(
-                index, case.question, RANK_DEPTH, allowed[case.reader]
-            )
-            found.append([passages[number - 1] for number, _ in ranked])
-        return found, 0
-    if setting.search == "bm25":
-        scored = build_bm25(passages)
-        for case in cases:
-            best = bm25_search(
-                scored, case.question, RANK_DEPTH, allowed[case.reader]
-            )
-            found.append([passages[number - 1] for number, _ in best])
-        return found, 0
+    depth: int,
+) -> tuple[list[list[int]], int]:
+    """The numbers of the first depth passages a search by meaning finds
+    for each case, best first, among the passages the case's reader may
+    read, and how many vectors it searched."""
     from docqa.embed import embed_question
 
+    allowed = allowed_by_reader(passages)
     meaning = meaning_index(setting, passages, folder)
     if meaning.embedded:
         print(
             f"{setting.name}: embedded {meaning.embedded} chunks",
             file=sys.stderr,
         )
+    found: list[list[int]] = []
     for case in cases:
         question = embed_question(meaning.model, case.question)
         kept = [
@@ -220,10 +220,72 @@ def search_lists(
             question,
             [vector for vector, _ in kept],
             [parent for _, parent in kept],
-            k=RANK_DEPTH,
+            k=depth,
         )
-        found.append([passages[number - 1] for number, _ in closest])
+        found.append([number for number, _ in closest])
     return found, len(meaning.vectors)
+
+
+def bm25_lists(
+    cases: list[Case], passages: list[Passage], depth: int
+) -> list[list[int]]:
+    """The numbers of the first depth passages BM25 finds for each case,
+    best first, among the passages the case's reader may read."""
+    allowed = allowed_by_reader(passages)
+    scored = build_bm25(passages)
+    return [
+        [
+            number
+            for number, _ in bm25_search(
+                scored, case.question, depth, allowed[case.reader]
+            )
+        ]
+        for case in cases
+    ]
+
+
+def search_lists(
+    setting: Setting,
+    cases: list[Case],
+    passages: list[Passage],
+    folder: Path,
+) -> tuple[list[list[Passage]], int]:
+    """The first RANK_DEPTH passages the setting finds for each case, best
+    first, among the passages the case's reader may read, and how many
+    vectors it searched: 0 for a search by words or by BM25."""
+    if setting.search == "keywords":
+        allowed = allowed_by_reader(passages)
+        index = build_index(passages)
+        numbers = [
+            [
+                number
+                for number, _ in search(
+                    index, case.question, RANK_DEPTH, allowed[case.reader]
+                )
+            ]
+            for case in cases
+        ]
+        vectors = 0
+    elif setting.search == "bm25":
+        numbers = bm25_lists(cases, passages, RANK_DEPTH)
+        vectors = 0
+    elif setting.search == "hybrid":
+        # Each search hands over its first FUSE_DEPTH passages; the merged
+        # list keeps the first RANK_DEPTH.
+        by_meaning, vectors = meaning_lists(
+            setting, cases, passages, folder, FUSE_DEPTH
+        )
+        by_words = bm25_lists(cases, passages, FUSE_DEPTH)
+        numbers = [
+            [number for number, _ in fuse([meaning, words])[:RANK_DEPTH]]
+            for meaning, words in zip(by_meaning, by_words, strict=True)
+        ]
+    else:
+        numbers, vectors = meaning_lists(
+            setting, cases, passages, folder, RANK_DEPTH
+        )
+    found = [[passages[number - 1] for number in case] for case in numbers]
+    return found, vectors
 
 
 @dataclass

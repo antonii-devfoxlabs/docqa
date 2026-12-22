@@ -11,12 +11,15 @@ from docqa.compare import (
     SETTINGS,
     Setting,
     better_worse,
+    bm25_lists,
+    meaning_lists,
     score_setting,
     search_lists,
     sign_test,
 )
 from docqa.evaluate import Case, Label
 from docqa.ingest import CHILD_WORDS, Metadata, Passage
+from docqa.search import FUSE_DEPTH, fuse
 
 META = Metadata(title="", date="", author="", access="public")
 
@@ -57,7 +60,7 @@ def test_context_lines_only_for_children_of_the_usual_size() -> None:
     # Lines are saved per child: another size would replace DocQA's own.
     for setting in SETTINGS.values():
         if setting.context:
-            assert setting.search == "children"
+            assert setting.search in ("children", "hybrid")
             assert setting.size == CHILD_WORDS
 
 
@@ -212,6 +215,42 @@ def test_context_setting_shares_the_vectors_search_reads(
         / "vectors"
         / "intfloat--multilingual-e5-small.children.json"
     ).is_file()
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_hybrid_setting_merges_e5_and_bm25(tmp_path: Path) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    cases = [
+        case(
+            "Can I swap a mug for one in a different colour?",
+            ("returns-policy.md", "Exchanges"),
+        )
+    ]
+    [merged], vectors = search_lists(
+        SETTINGS["hybrid"], cases, passages, tmp_path
+    )
+    # It searches E5's vectors, the ones DocQA's own search reads.
+    assert vectors > 0
+    assert (
+        tmp_path
+        / ".docqa"
+        / "vectors"
+        / "intfloat--multilingual-e5-small.children.json"
+    ).is_file()
+    # The two searches hand over FUSE_DEPTH passages each, merged by
+    # place; the first ten of the merged list are kept.
+    [by_meaning], _ = meaning_lists(
+        SETTINGS["e5"], cases, passages, tmp_path, FUSE_DEPTH
+    )
+    [by_words] = bm25_lists(cases, passages, FUSE_DEPTH)
+    expected = fuse([by_meaning, by_words])[:10]
+    assert merged == [passages[number - 1] for number, _ in expected]
+
+
+def test_hybrid_setting_names_e5() -> None:
+    assert SETTINGS["hybrid"].model == embed.MODEL
+    assert SETTINGS["hybrid"].context
 
 
 def test_setting_defaults_to_docqa_size_without_a_line() -> None:
