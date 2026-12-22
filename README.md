@@ -507,6 +507,34 @@ with every held-out one. A pair whose words overlap by 0.6 or more
 tuning question; it never prints the held-out one. Delete or rewrite the
 tuning question, never the held-out one.
 
+## Where search ranks the right passages
+
+```bash
+uv run docqa eval ../evals/questions.json --search-only --ranks
+```
+
+Found or missed hides how high the passage was. With `--ranks`, `eval`
+reads the first ten results of each search, not three, and prints the
+place of the case's first labelled passage (`-` when it is not in the
+ten), the counts as before (found still means among the first three,
+the passages `ask` reads), then four measures averaged over the cases,
+in `src/docqa/evaluate.py`:
+
+- **recall@k**: the share of the case's labelled passages in the first
+  k results;
+- **precision@k**: the share of the first k results that are labelled
+  passages, always out of k;
+- **MRR**, the mean reciprocal rank: 1 divided by the place of the first
+  labelled passage (1, 0.5, 0.33 …), 0 when it is not in the ten;
+- **nDCG@k**, normalized discounted cumulative gain: each labelled
+  passage in the first k gains 1 divided by log2(place + 1), and the sum
+  is divided by what the best order would get, so 1 means every labelled
+  passage at the top.
+
+Recall, precision and nDCG are printed at 1, 3, 5 and 10. On the main
+set, by meaning: recall 0.70, 0.83, 0.87 and 0.97, MRR 0.83. `--ranks`
+needs `--search-only`.
+
 ## Checks
 
 ```bash

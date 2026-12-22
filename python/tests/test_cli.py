@@ -361,6 +361,17 @@ def test_eval_refuses_a_case_whose_passage_does_not_exist(
     )
 
 
+def test_eval_ranks_needs_search_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    cases = tmp_path / "cases.json"
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "eval", str(cases), "--ranks")
+    assert stopped.value.code == (
+        "docqa: --ranks measures search alone; add --search-only"
+    )
+
+
 def write_set(path: Path, items: list[dict[str, Any]]) -> Path:
     path.write_text(json.dumps(items), encoding="utf-8")
     return path

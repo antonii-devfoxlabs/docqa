@@ -708,6 +708,52 @@ def test_eval_search_only_prints_each_case_and_the_count(
     ]
 
 
+def test_eval_ranks_prints_each_place_and_the_scores(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ingest_and_save(documents, monkeypatch)
+    capsys.readouterr()
+    cases = write_cases(tmp_path)
+    arguments = ["docqa", "eval", str(cases), "--search-only", "--ranks"]
+    monkeypatch.setattr(
+        sys, "argv", [*arguments, "--documents", str(documents)]
+    )
+    main()
+    lines = capsys.readouterr().out.splitlines()
+    places = []
+    expected = ["rank  question"]
+    for question, heading in [
+        ("How long can I send a mug back?", "Unused items"),
+        ("Do you deliver to Brazil?", "Where the shop delivers"),
+    ]:
+        # --ranks reads ten deep, so search the same ten here.
+        with psycopg.connect(database_url()) as connection:
+            ranked = nearest_parents_in(
+                connection, random_vector(question), 10, groups=["public"]
+            )
+        passages = read_all(documents)
+        headings = [passages[number - 1].heading for number, _ in ranked]
+        place = headings.index(heading) + 1 if heading in headings else 0
+        places.append(place)
+        expected.append(f"{place or '-':>4}  {question}")
+    assert lines[:3] == expected
+    found = sum(1 for place in places if 1 <= place <= 3)
+    assert lines[3] == f"search found the passage: {found} of 2"
+    assert lines[6] == "                @1    @3    @5   @10"
+    recall_at_10 = sum(1 for place in places if place) / 2
+    assert lines[7].startswith("recall    ")
+    assert lines[7].endswith(f"{recall_at_10:>6.2f}")
+    assert lines[8].startswith("precision ")
+    assert lines[9].startswith("nDCG      ")
+    mrr = sum(1 / place for place in places if place) / 2
+    assert lines[10] == f"MRR         {mrr:>6.2f}  (first 10 results)"
+
+
 def test_eval_runs_each_case_given_the_passage_and_through_search(
     url: str,
     fake_model: None,

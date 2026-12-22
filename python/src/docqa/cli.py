@@ -18,13 +18,18 @@ from docqa.database import (
     switch_tables,
 )
 from docqa.evaluate import (
+    CUTOFFS,
+    FOUND_TOP,
     KINDS,
+    RANK_DEPTH,
     Case,
     kind_counts,
     labelled,
     load_cases,
     near_copies,
     problems,
+    rank_scores,
+    ranks,
     right,
     search_found,
     verdict,
@@ -144,6 +149,8 @@ def evaluate_cases(options: argparse.Namespace) -> None:
     # Imported here, so ingest and keyword search never wait for PyTorch.
     from docqa.embed import MODEL, embed_question, load_model
 
+    if options.ranks and not options.search_only:
+        sys.exit("docqa: --ranks measures search alone; add --search-only")
     cases = read_cases(options.cases)
     passages = read_store(options.documents)
     # A wrong label would score search wrongly, so a set with a mistake
@@ -163,22 +170,35 @@ def evaluate_cases(options: argparse.Namespace) -> None:
     counts = {"found": 0, "given": 0, "whole": 0}
     found_by_kind = kind_counts([])
     verdicts: dict[str, int] = {}
+    searched: list[tuple[Case, list[Passage]]] = []
+    # --ranks reads deeper than ask does, to see how far down a missed
+    # passage sits; found still means the first FOUND_TOP.
+    depth = RANK_DEPTH if options.ranks else FOUND_TOP
     if answer is not None:
         print("search  given  whole  question")
+    elif options.ranks:
+        print("rank  question")
     try:
         with psycopg.connect(database_url()) as connection:
             for case in cases:
                 question = embed_question(model, case.question)
                 ranked = nearest_parents_in(
-                    connection, question, groups=READERS[case.reader]
+                    connection, question, depth, groups=READERS[case.reader]
                 )
-                results = [passages[number - 1] for number, _ in ranked]
+                listed = [passages[number - 1] for number, _ in ranked]
+                searched.append((case, listed))
+                results = listed[:FOUND_TOP]
                 was_found = search_found(case, results)
                 counts["found"] += was_found
                 found_by_kind[case.kind] += was_found
-                searched = "found " if was_found else "missed"
+                mark = "found " if was_found else "missed"
+                if options.ranks:
+                    places = ranks(case, listed)
+                    place = str(places[0]) if places else "-"
+                    print(f"{place:>4}  {case.question}")
+                    continue
                 if answer is None:
-                    print(f"{searched}  {case.question}")
+                    print(f"{mark}  {case.question}")
                     continue
                 given = answer(case.question, labelled(passages, case))
                 whole = answer(case.question, results)
@@ -192,7 +212,7 @@ def evaluate_cases(options: argparse.Namespace) -> None:
                     "right" if mark else "wrong"
                     for mark in (given_right, whole_right)
                 ]
-                print(f"{searched}  {marks[0]}  {marks[1]}  {case.question}")
+                print(f"{mark}  {marks[0]}  {marks[1]}  {case.question}")
                 if options.answers:
                     # One line each: the answers' own line breaks would
                     # break up the table.
@@ -209,12 +229,29 @@ def evaluate_cases(options: argparse.Namespace) -> None:
     for kind, cases_of_kind in kind_counts(cases).items():
         if cases_of_kind:
             print(f"  {kind:<12} {found_by_kind[kind]:>2} of {cases_of_kind}")
+    if options.ranks:
+        print_rank_scores(searched)
     if answer is None:
         return
     print(f"model right, given the passage: {counts['given']} of {total}")
     print(f"whole pipeline right: {counts['whole']} of {total}")
     order = ["works", "model failed", "search missed", "right without it"]
     print(", ".join(f"{name} {verdicts.get(name, 0)}" for name in order))
+
+
+def print_rank_scores(searched: list[tuple[Case, list[Passage]]]) -> None:
+    """A table of recall, precision and nDCG at each cut-off, then the mean
+    reciprocal rank, each averaged over the cases."""
+    scores = rank_scores(searched)
+    print("            " + "".join(f"{'@' + str(k):>6}" for k in CUTOFFS))
+    for name, values in [
+        ("recall", scores.recall),
+        ("precision", scores.precision),
+        ("nDCG", scores.ndcg),
+    ]:
+        row = "".join(f"{values[k]:>6.2f}" for k in CUTOFFS)
+        print(f"{name:<12}{row}")
+    print(f"MRR         {scores.mrr:>6.2f}  (first {RANK_DEPTH} results)")
 
 
 def writer(local: bool) -> Callable[[str], str]:
@@ -450,6 +487,12 @@ def main() -> None:
         "--local",
         action="store_true",
         help=f"answer with {LOCAL_MODEL} on this computer",
+    )
+    eval_command.add_argument(
+        "--ranks",
+        action="store_true",
+        help=f"print where each case's passage ranks in the first "
+        f"{RANK_DEPTH}, then recall, precision, nDCG and MRR",
     )
     eval_command.add_argument(
         "--answers",

@@ -2,6 +2,7 @@
 answers a question, and does the model answer right from that passage?"""
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -104,6 +105,105 @@ def search_found(case: Case, results: list[Passage]) -> bool:
         matches(passage, label)
         for passage in results
         for label in case.passages
+    )
+
+
+# ask hands the model the first three passages search finds, so a case is
+# found when one of its labelled passages is among them.
+FOUND_TOP = 3
+# How deep --ranks reads the list, and the places it reports scores at.
+RANK_DEPTH = 10
+CUTOFFS = (1, 3, 5, 10)
+
+
+def ranks(case: Case, results: list[Passage]) -> list[int]:
+    """The place of every labelled passage in the results, counted from 1,
+    best first. A labelled passage search did not return has no place."""
+    return [
+        place
+        for place, passage in enumerate(results, start=1)
+        if any(matches(passage, label) for label in case.passages)
+    ]
+
+
+def recall_at(case: Case, results: list[Passage], k: int) -> float:
+    """The share of the case's labelled passages in the first k results,
+    from 0 to 1."""
+    found = [place for place in ranks(case, results) if place <= k]
+    return len(found) / len(case.passages)
+
+
+def precision_at(case: Case, results: list[Passage], k: int) -> float:
+    """The share of the first k results that are labelled passages, from 0
+    to 1. A list shorter than k still counts k places, so a search that
+    returns less is not rewarded for it."""
+    found = [place for place in ranks(case, results) if place <= k]
+    return len(found) / k
+
+
+def reciprocal_rank(case: Case, results: list[Passage]) -> float:
+    """1 divided by the place of the first labelled passage: 1 at the top,
+    0.5 second, 0.33 third, and 0 when search did not return one."""
+    found = ranks(case, results)
+    return 1 / found[0] if found else 0.0
+
+
+def ndcg_at(case: Case, results: list[Passage], k: int) -> float:
+    """How close the first k results come to the best order, from 0 to 1.
+    Each labelled passage gains 1, divided by log2(place + 1), so a label
+    first gains 1 and a label third gains 0.5; the sum is divided by the
+    sum the best order would get, every label at the top."""
+    gained = sum(
+        1 / math.log2(place + 1)
+        for place in ranks(case, results)
+        if place <= k
+    )
+    best = sum(
+        1 / math.log2(place + 1)
+        for place in range(1, min(len(case.passages), k) + 1)
+    )
+    return gained / best
+
+
+@dataclass
+class RankScores:
+    """Each measure averaged over the cases: recall, precision and nDCG at
+    each cut-off, and the mean reciprocal rank."""
+
+    recall: dict[int, float]
+    precision: dict[int, float]
+    ndcg: dict[int, float]
+    mrr: float
+
+
+def rank_scores(
+    searched: list[tuple[Case, list[Passage]]],
+    cutoffs: tuple[int, ...] = CUTOFFS,
+) -> RankScores:
+    """The mean of every measure over the cases, each case with the
+    results search returned for it. Every case counts once, however many
+    passages answer it."""
+    total = len(searched)
+
+    def mean(scores: list[float]) -> float:
+        return sum(scores) / total if total else 0.0
+
+    return RankScores(
+        recall={
+            k: mean([recall_at(case, found, k) for case, found in searched])
+            for k in cutoffs
+        },
+        precision={
+            k: mean(
+                [precision_at(case, found, k) for case, found in searched]
+            )
+            for k in cutoffs
+        },
+        ndcg={
+            k: mean([ndcg_at(case, found, k) for case, found in searched])
+            for k in cutoffs
+        },
+        mrr=mean([reciprocal_rank(case, found) for case, found in searched]),
     )
 
 

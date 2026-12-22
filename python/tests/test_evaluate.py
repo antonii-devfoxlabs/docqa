@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 from pathlib import Path
 
 from helpers import read_all
@@ -8,12 +9,19 @@ from docqa.evaluate import (
     KINDS,
     Case,
     Label,
+    RankScores,
     kind_counts,
     labelled,
     load_cases,
     matches,
+    ndcg_at,
     near_copies,
+    precision_at,
     problems,
+    rank_scores,
+    ranks,
+    recall_at,
+    reciprocal_rank,
     right,
     search_found,
     verdict,
@@ -124,6 +132,91 @@ def test_search_found_it_when_any_result_is_a_named_passage() -> None:
 
 def test_search_missed_it_when_no_result_is_a_named_passage() -> None:
     assert not search_found(CASE, [SALE, BROKEN])
+
+
+EXTRA = [
+    Passage("returns-policy.md", f"Other {number}", "No.", META)
+    for number in range(8)
+]
+# Two passages answer it: the sale items rule and the broken items rule.
+TWO = case(
+    "A sale mug arrived broken. Can I send it back?",
+    [
+        label("returns-policy.md", "Sale items"),
+        label("returns-policy.md", "Broken items"),
+    ],
+)
+# Search put the two labelled passages third and fourth.
+THIRD_AND_FOURTH = [UNUSED, EXTRA[0], SALE, BROKEN, *EXTRA[1:7]]
+
+
+def test_ranks_are_the_places_of_the_labelled_passages_from_1() -> None:
+    assert ranks(TWO, THIRD_AND_FOURTH) == [3, 4]
+    assert ranks(CASE, [SALE, BROKEN]) == []
+
+
+def test_recall_counts_the_labels_found_in_the_first_k() -> None:
+    assert recall_at(TWO, THIRD_AND_FOURTH, 1) == 0.0
+    assert recall_at(TWO, THIRD_AND_FOURTH, 3) == 0.5
+    assert recall_at(TWO, THIRD_AND_FOURTH, 10) == 1.0
+
+
+def test_precision_counts_the_right_results_among_the_first_k() -> None:
+    assert precision_at(TWO, THIRD_AND_FOURTH, 3) == 1 / 3
+    assert precision_at(TWO, THIRD_AND_FOURTH, 4) == 0.5
+    assert precision_at(TWO, THIRD_AND_FOURTH, 10) == 0.2
+
+
+def test_precision_divides_by_k_when_search_returns_fewer() -> None:
+    assert precision_at(CASE, [UNUSED], 3) == 1 / 3
+
+
+def test_reciprocal_rank_is_one_over_the_first_place_or_zero() -> None:
+    assert reciprocal_rank(CASE, [UNUSED, SALE]) == 1.0
+    assert reciprocal_rank(TWO, THIRD_AND_FOURTH) == 1 / 3
+    assert reciprocal_rank(CASE, [SALE, BROKEN]) == 0.0
+
+
+def test_ndcg_is_one_for_every_label_at_the_top() -> None:
+    assert ndcg_at(TWO, [SALE, BROKEN, UNUSED], 3) == 1.0
+    assert ndcg_at(TWO, [BROKEN, SALE, UNUSED], 3) == 1.0
+
+
+def test_ndcg_discounts_a_label_by_the_log_of_its_place() -> None:
+    # (1/log2(4) + 1/log2(5)) / (1/log2(2) + 1/log2(3))
+    assert round(ndcg_at(TWO, THIRD_AND_FOURTH, 10), 4) == 0.5706
+    # Only the third place is in the first 3: 0.5 / 1.6309.
+    assert round(ndcg_at(TWO, THIRD_AND_FOURTH, 3), 4) == 0.3066
+
+
+def test_ndcg_with_one_label_wants_it_first() -> None:
+    assert ndcg_at(CASE, [UNUSED, SALE, BROKEN], 3) == 1.0
+    assert ndcg_at(CASE, [SALE, BROKEN, UNUSED], 3) == 0.5
+    assert ndcg_at(CASE, [SALE, BROKEN], 3) == 0.0
+
+
+def test_rank_scores_average_every_case_once() -> None:
+    scores = rank_scores(
+        [(CASE, [SALE, UNUSED, BROKEN]), (TWO, THIRD_AND_FOURTH)],
+        cutoffs=(1, 3),
+    )
+    assert scores == RankScores(
+        recall={1: 0.0, 3: 0.75},
+        precision={1: 0.0, 3: 1 / 3},
+        ndcg={
+            1: 0.0,
+            # The first case: its label second. The second: one label
+            # third, out of two.
+            3: (1 / math.log2(3) + 0.5 / (1 + 1 / math.log2(3))) / 2,
+        },
+        mrr=(1 / 2 + 1 / 3) / 2,
+    )
+
+
+def test_rank_scores_of_no_cases_are_zero() -> None:
+    assert rank_scores([], cutoffs=(1,)) == RankScores(
+        recall={1: 0.0}, precision={1: 0.0}, ndcg={1: 0.0}, mrr=0.0
+    )
 
 
 def test_a_passage_from_another_file_with_the_same_heading_is_a_miss() -> (
