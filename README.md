@@ -204,8 +204,9 @@ keyword matching on purpose: Module 1 of the course ends by showing the
 questions it misses.
 
 `docqa search` shows three passages, the number `ask` reads. `--top 8`
-shows eight, with `--meaning`, `--database` or keywords: use it when you
-label a question, to find every passage that answers it.
+shows eight, with `--meaning`, `--database`, `--bm25` or keywords: use it
+when you label a question, to find every passage that answers it. Give one
+way to search at most.
 
 ## Embed a text
 
@@ -585,6 +586,37 @@ and `docqa search --database` stop with `the database holds vectors of
 …; run: docqa db` when it is not DocQA's model: a question embedded by
 one model finds nothing true among another's vectors, though both have
 384 numbers.
+
+## Search by BM25
+
+```bash
+uv run docqa search "Can I swap a mug for one in a different colour?" --bm25
+uv run docqa compare ../evals/questions.json ../evals/synthetic.json \
+  --setting e5 --setting bm25 --changed
+```
+
+`--bm25` scores every passage by BM25 (Best Matching 25), the ranking most
+search engines use for words, and prints the score beside each one. Like
+keywords, it counts the words a passage shares with the question (stop
+words left out, no model, no vectors), but three things change
+(`src/docqa/search.py`): a word few passages hold counts for more than one
+most hold (its idf, inverse document frequency); a word said again adds
+less each time, never more than `K1 + 1` times its idf; and a passage
+longer than the average needs more repeats to score the same (`B`). `K1`
+is 1.2 and `B` 0.75, the values Lucene, Elasticsearch and SQLite's FTS5
+start from (their documentation, 22 December 2026). A score has no fixed
+scale: it grows with the number and the rarity of the question's words,
+so it ranks the passages of one question and says nothing across
+questions.
+
+`bm25` is a setting of `docqa compare`. On the 225 tuning cases (22
+December 2026) it found 194 against 179 for keywords (recall@3 0.85
+against 0.78; 20 cases better, 4 worse, chance 0.002), and against E5 it
+is 6 better and 32 worse. The six include five of E5's eight misses (the
+swap, Brazil, returning an item you no longer want, tracking a return,
+how long prices hold), where the question shares a rare word with its
+passage; E5 wins the questions asked in other words or another language,
+where BM25 has no shared word to go on. DocQA still searches with E5.
 
 ## Read the misses
 

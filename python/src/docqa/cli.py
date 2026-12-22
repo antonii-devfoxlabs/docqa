@@ -62,7 +62,7 @@ from docqa.ingest import (
 )
 from docqa.parents import children, nearest_parents
 from docqa.readers import READERS, allowed_numbers
-from docqa.search import build_index, search
+from docqa.search import bm25_search, build_bm25, build_index, search
 from docqa.similarity import nearest
 from docqa.store import load_store, refresh, store_path, stored_passages
 from docqa.synthetic import QUESTION_TOKENS, draft_cases
@@ -368,10 +368,10 @@ def print_misses(options: argparse.Namespace) -> None:
             + ", ".join(SETTINGS)
         )
     setting = SETTINGS[options.setting]
-    if setting.search == "keywords":
+    if setting.search in ("keywords", "bm25"):
         sys.exit(
             "docqa: misses reads the cosines of a search by meaning; "
-            "keywords has none"
+            f"{setting.name} has none"
         )
     for path in options.files:
         if path.stem.startswith("held_out"):
@@ -624,6 +624,12 @@ def main() -> None:
             "--database",
             action="store_true",
             help="find passages by meaning in PostgreSQL; run docqa db first",
+        )
+        command.add_argument(
+            "--bm25",
+            action="store_true",
+            help="find passages by BM25: shared words, rare ones counting "
+            "for more",
         )
         command.add_argument(
             "--reader",
@@ -1089,6 +1095,11 @@ def main() -> None:
         compare_settings(options)
         return
 
+    ways = [options.meaning, options.database, options.bm25]
+    if sum(ways) > 1:
+        parser.error(
+            "choose one way to search: --meaning, --database or --bm25"
+        )
     passages = read_store(options.documents)
     groups = READERS[options.reader]
     sources = options.source
@@ -1158,6 +1169,12 @@ def main() -> None:
             question, kept_vectors, kept_parents, k=top
         ):
             found.append((number, f"{score:.3f}"))
+    elif options.bm25:
+        scored = build_bm25(passages)
+        for number, score in bm25_search(
+            scored, options.question, k=top, allowed=allowed
+        ):
+            found.append((number, f"{score:.2f}"))
     else:
         index = build_index(passages)
         for number, shared in search(

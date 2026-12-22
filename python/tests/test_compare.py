@@ -49,7 +49,8 @@ def test_the_settings_name_the_models_docqa_uses() -> None:
 
 def test_every_search_by_meaning_names_its_model() -> None:
     for setting in SETTINGS.values():
-        assert bool(setting.model) == (setting.search != "keywords")
+        by_words = setting.search in ("keywords", "bm25")
+        assert bool(setting.model) != by_words
 
 
 def test_context_lines_only_for_children_of_the_usual_size() -> None:
@@ -118,6 +119,36 @@ def test_keyword_setting_finds_the_returns_passage(tmp_path: Path) -> None:
     assert vectors == 0
     assert len(lists[0]) == 10
     assert "Unused items" in [found.heading for found in lists[0][:3]]
+
+
+def test_bm25_setting_finds_exchanges_first(tmp_path: Path) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    cases = [
+        case(
+            "Can I swap a mug for one in a different colour?",
+            ("returns-policy.md", "Exchanges"),
+        )
+    ]
+    lists, vectors = search_lists(SETTINGS["bm25"], cases, passages, tmp_path)
+    assert vectors == 0
+    assert lists[0][0].heading == "Exchanges"
+
+
+def test_the_bm25_setting_gives_a_customer_no_staff_passage(
+    tmp_path: Path,
+) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    cases = [
+        case(
+            "How many days of holiday do I get?",
+            ("staff-handbook.md", "Holidays"),
+        )
+    ]
+    [found], _ = search_lists(SETTINGS["bm25"], cases, passages, tmp_path)
+    assert found
+    assert all(passage.meta.access == "public" for passage in found)
 
 
 def test_a_customer_never_gets_a_staff_passage(tmp_path: Path) -> None:

@@ -1,9 +1,21 @@
+import math
 from pathlib import Path
 
+import pytest
 from helpers import read_all
 
 from docqa.ingest import Metadata, Passage
-from docqa.search import build_index, search, words
+from docqa.search import (
+    K1,
+    B,
+    bm25_search,
+    build_bm25,
+    build_index,
+    search,
+    terms,
+    word_score,
+    words,
+)
 
 META = Metadata("Returns policy", "2026-12-01", "", "public")
 
@@ -91,3 +103,103 @@ def test_only_allowed_passages_are_counted_before_the_best_are_kept() -> None:
     assert [number for number, _ in search(index, "refunds", k=2)] == [1, 2]
     found = search(index, "refunds", k=2, allowed={1, 3})
     assert [number for number, _ in found] == [1, 3]
+
+
+def test_terms_keep_repeats_in_order() -> None:
+    assert terms("A mug, a MUG and the lid") == ["mug", "mug", "lid"]
+
+
+def test_the_bm25_index_counts_each_word_in_each_passage() -> None:
+    index = build_bm25(PASSAGES)
+    assert index.postings["days"] == {1: 1, 3: 1}
+    # The heading counts too: "Return postage" and "postage" in the text.
+    assert index.postings["postage"] == {2: 2}
+    assert index.lengths == [6, 4, 6]
+    assert index.average == pytest.approx(16 / 3)
+
+
+def test_a_rare_word_weighs_more_than_a_common_one() -> None:
+    index = build_bm25(PASSAGES)
+    # "postage" is in one passage of three, "days" in two.
+    assert index.idf("postage") == pytest.approx(math.log(1 + 2.5 / 1.5))
+    assert index.idf("days") == pytest.approx(math.log(1 + 1.5 / 2.5))
+    assert index.idf("postage") > index.idf("days")
+
+
+def test_idf_never_drops_below_zero() -> None:
+    # A word every passage holds tells nothing apart, and must not make a
+    # passage score lower than one without it.
+    passages = [
+        Passage("a.md", "Mugs", "mugs", META),
+        Passage("b.md", "Mugs", "mugs", META),
+    ]
+    assert 0 < build_bm25(passages).idf("mugs") < 0.2
+
+
+def test_each_repeat_adds_less_than_the_one_before() -> None:
+    gains = [
+        word_score(count, 10, 10.0, 1.0)
+        - word_score(count - 1, 10, 10.0, 1.0)
+        for count in range(1, 6)
+    ]
+    assert gains == sorted(gains, reverse=True)
+    # However often a word is said, it adds less than idf * (K1 + 1).
+    assert word_score(1000, 10, 10.0, 1.0) < K1 + 1
+
+
+def test_a_passage_of_average_length_scores_idf_for_one_word() -> None:
+    assert word_score(1, 10, 10.0, 2.0) == pytest.approx(2.0)
+
+
+def test_a_longer_passage_scores_less_for_the_same_count() -> None:
+    short = word_score(1, 5, 10.0, 1.0)
+    long = word_score(1, 20, 10.0, 1.0)
+    assert short > 1 > long
+    assert B == 0.75
+
+
+def test_bm25_ranks_the_rare_word_first() -> None:
+    passages = [
+        Passage("a.md", "Mugs", "mugs mugs and more mugs", META),
+        Passage("b.md", "Swaps", "we swap mugs", META),
+        Passage("c.md", "Lids", "mugs with lids", META),
+    ]
+    found = bm25_search(build_bm25(passages), "Can I swap a mug or mugs?")
+    assert [number for number, _ in found] == [2, 1, 3]
+
+
+def test_bm25_leaves_out_passages_with_no_shared_word() -> None:
+    found = bm25_search(build_bm25(PASSAGES), "Who pays return postage?")
+    assert [number for number, _ in found] == [2, 1]
+    assert bm25_search(build_bm25(PASSAGES), "teapot lids?") == []
+
+
+def test_bm25_counts_a_word_asked_twice_once() -> None:
+    index = build_bm25(PASSAGES)
+    once = bm25_search(index, "postage")
+    twice = bm25_search(index, "postage postage")
+    assert once == twice
+
+
+def test_bm25_scores_only_allowed_passages() -> None:
+    passages = [
+        Passage("a.md", "Refunds", "refunds take five days", META),
+        Passage("b.md", "Refunds", "refunds for staff", META),
+        Passage("c.md", "Mugs", "mugs and refunds", META),
+    ]
+    index = build_bm25(passages)
+    everyone = bm25_search(index, "refunds", k=2)
+    assert [number for number, _ in everyone] == [2, 1]
+    found = bm25_search(index, "refunds", k=2, allowed={1, 3})
+    assert [number for number, _ in found] == [1, 3]
+
+
+def test_bm25_finds_exchanges_first_for_the_swap_question() -> None:
+    # The model miss of Module 6: E5 puts this passage's chunk 34th, and
+    # counting shared words puts it third, behind the workshop talk.
+    passages = read_all(DOCUMENTS)
+    question = "Can I swap a mug for one in a different colour?"
+    first = bm25_search(build_bm25(passages), question)[0][0]
+    assert passages[first - 1].heading == "Exchanges"
+    shared = search(build_index(passages), question)
+    assert passages[shared[0][0] - 1].heading != "Exchanges"

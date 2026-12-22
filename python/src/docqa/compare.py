@@ -21,20 +21,20 @@ from docqa.evaluate import (
 from docqa.ingest import CHILD_WORDS, Passage
 from docqa.parents import children, nearest_parents
 from docqa.readers import READERS, allowed_numbers
-from docqa.search import build_index, search
+from docqa.search import bm25_search, build_bm25, build_index, search
 
 # Only for the type checker: importing sentence_transformers loads
-# PyTorch, which the keyword setting does not need.
+# PyTorch, which the keyword and BM25 settings do not need.
 if TYPE_CHECKING:
     from sentence_transformers import SentenceTransformer
 
 
 @dataclass(frozen=True)
 class Setting:
-    """One way to search: by shared words, by meaning over whole passages,
-    or by meaning over children of at least size words, with or without a
-    context line in front of each child, and the embedding model that
-    makes the vectors (none for a search by words)."""
+    """One way to search: by shared words, by BM25, by meaning over whole
+    passages, or by meaning over children of at least size words, with or
+    without a context line in front of each child, and the embedding model
+    that makes the vectors (none for a search by words)."""
 
     name: str
     what: str
@@ -45,8 +45,8 @@ class Setting:
 
 
 # The models the settings use. embed.py names the first two GRANITE and
-# MODEL; it is not imported here, so the keyword setting never loads
-# PyTorch.
+# MODEL; it is not imported here, so the keyword and BM25 settings never
+# load PyTorch.
 GRANITE = "ibm-granite/granite-embedding-107m-multilingual"
 E5 = "intfloat/multilingual-e5-small"
 MINILM = "sentence-transformers/all-MiniLM-L6-v2"
@@ -60,6 +60,7 @@ SETTINGS = {
     setting.name: setting
     for setting in [
         Setting("keywords", "words shared with the question", "keywords"),
+        Setting("bm25", "BM25 over whole passages", "bm25"),
         Setting("passages", "Granite, whole passages", "passages", GRANITE),
         Setting(
             "children", "Granite, children of 20 words", "children", GRANITE
@@ -136,7 +137,7 @@ def meaning_index(
     """The texts and vectors a setting that searches by meaning compares a
     question with. Vectors and context lines saved by an earlier run are
     used again."""
-    # Imported here, so the keyword setting never waits for PyTorch.
+    # Imported here, so a search by words never waits for PyTorch.
     from docqa.context import context_lines, contextual
     from docqa.embed import load_model, passage_vectors
 
@@ -179,7 +180,7 @@ def search_lists(
 ) -> tuple[list[list[Passage]], int]:
     """The first RANK_DEPTH passages the setting finds for each case, best
     first, among the passages the case's reader may read, and how many
-    vectors it searched: 0 for a search by words."""
+    vectors it searched: 0 for a search by words or by BM25."""
     allowed = allowed_by_reader(passages)
     found: list[list[Passage]] = []
     if setting.search == "keywords":
@@ -189,6 +190,14 @@ def search_lists(
                 index, case.question, RANK_DEPTH, allowed[case.reader]
             )
             found.append([passages[number - 1] for number, _ in ranked])
+        return found, 0
+    if setting.search == "bm25":
+        scored = build_bm25(passages)
+        for case in cases:
+            best = bm25_search(
+                scored, case.question, RANK_DEPTH, allowed[case.reader]
+            )
+            found.append([passages[number - 1] for number, _ in best])
         return found, 0
     from docqa.embed import embed_question
 
