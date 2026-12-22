@@ -41,9 +41,9 @@ class Setting:
     """One way to search: by shared words, by BM25, by meaning over whole
     passages, by meaning over children of at least size words, with or
     without a context line in front of each child, by meaning and BM25
-    merged into one list, or by meaning with the first passages sorted
-    again by a reranker; and the embedding model that makes the vectors
-    (none for a search by words)."""
+    merged into one list, by meaning with the first passages sorted again
+    by a reranker, or the same after a model changed the question; and the
+    embedding model that makes the vectors (none for a search by words)."""
 
     name: str
     what: str
@@ -114,6 +114,27 @@ SETTINGS = {
             "rerank",
             "E5's first 30, reranked by bge-reranker-v2-m3 (DocQA now)",
             "rerank",
+            E5,
+            context=True,
+        ),
+        Setting(
+            "rewrite",
+            "rerank, E5 searching the question rewritten by Qwen3 1.7B",
+            "rewrite",
+            E5,
+            context=True,
+        ),
+        Setting(
+            "multi-query",
+            "rerank, E5 searching the question and three versions of it",
+            "multi-query",
+            E5,
+            context=True,
+        ),
+        Setting(
+            "hypothetical",
+            "rerank, E5 searching a hypothetical answer by Qwen3 1.7B",
+            "hypothetical",
             E5,
             context=True,
         ),
@@ -215,24 +236,37 @@ def meaning_lists(
             f"{setting.name}: embedded {meaning.embedded} chunks",
             file=sys.stderr,
         )
-    found: list[list[int]] = []
-    for case in cases:
-        question = embed_question(meaning.model, case.question)
-        kept = [
-            (vector, parent)
-            for vector, parent in zip(
-                meaning.vectors, meaning.parents, strict=True
-            )
-            if parent in allowed[case.reader]
-        ]
-        closest = nearest_parents(
-            question,
-            [vector for vector, _ in kept],
-            [parent for _, parent in kept],
-            k=depth,
+    found = [
+        nearest_allowed(
+            meaning,
+            embed_question(meaning.model, case.question),
+            allowed[case.reader],
+            depth,
         )
-        found.append([number for number, _ in closest])
+        for case in cases
+    ]
     return found, len(meaning.vectors)
+
+
+def nearest_allowed(
+    meaning: MeaningIndex, vector: list[float], allowed: set[int], depth: int
+) -> list[int]:
+    """The numbers of the depth passages closest to vector, best first,
+    among the allowed ones."""
+    kept = [
+        (child, parent)
+        for child, parent in zip(
+            meaning.vectors, meaning.parents, strict=True
+        )
+        if parent in allowed
+    ]
+    closest = nearest_parents(
+        vector,
+        [child for child, _ in kept],
+        [parent for _, parent in kept],
+        k=depth,
+    )
+    return [number for number, _ in closest]
 
 
 def bm25_lists(
@@ -279,6 +313,52 @@ def reranked_lists(
     return numbers, vectors
 
 
+def changed_lists(
+    setting: Setting,
+    cases: list[Case],
+    passages: list[Passage],
+    folder: Path,
+) -> tuple[list[list[int]], int]:
+    """For each case, the first RANK_DEPTH passages after a model changed
+    the question (the setting's search names how), E5 searched what it
+    wrote, and the reranker sorted the first RERANK_DEPTH found by the
+    case's own question; and how many vectors E5 searched."""
+    from docqa.embed import embed, embed_question
+    from docqa.rerank import RERANK_DEPTH, load_reranker, rerank
+    from docqa.rewrite import search_texts, written_texts
+
+    kind = setting.search
+    written, count = written_texts(
+        folder, kind, [case.question for case in cases]
+    )
+    if count:
+        print(f"{setting.name}: wrote {count} texts", file=sys.stderr)
+    allowed = allowed_by_reader(passages)
+    meaning = meaning_index(setting, passages, folder)
+    model = load_reranker()
+    numbers = []
+    for case, text in zip(cases, written, strict=True):
+        texts, as_passage = search_texts(kind, case.question, text)
+        if as_passage:
+            vectors = embed(meaning.model, texts)
+        else:
+            vectors = [embed_question(meaning.model, one) for one in texts]
+        lists = [
+            nearest_allowed(
+                meaning, vector, allowed[case.reader], RERANK_DEPTH
+            )
+            for vector in vectors
+        ]
+        found = [number for number, _ in fuse(lists)][:RERANK_DEPTH]
+        reranked = rerank(
+            model,
+            case.question,
+            [(number, passages[number - 1]) for number in found],
+        )
+        numbers.append([number for number, _ in reranked[:RANK_DEPTH]])
+    return numbers, len(meaning.vectors)
+
+
 def search_lists(
     setting: Setting,
     cases: list[Case],
@@ -317,6 +397,8 @@ def search_lists(
         ]
     elif setting.search == "rerank":
         numbers, vectors = reranked_lists(setting, cases, passages, folder)
+    elif setting.search in ("rewrite", "multi-query", "hypothetical"):
+        numbers, vectors = changed_lists(setting, cases, passages, folder)
     else:
         numbers, vectors = meaning_lists(
             setting, cases, passages, folder, RANK_DEPTH

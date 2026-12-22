@@ -177,6 +177,117 @@ def test_search_by_rerank_sorts_e5_first_thirty_again(
     assert scores[0] == round(best, 3)
 
 
+@pytest.mark.usefixtures("fake_model")
+def test_search_with_a_rewrite_prints_what_it_searched(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    question = "Can it come on Saturday?"
+    run(
+        monkeypatch,
+        "search",
+        question,
+        "--documents",
+        str(documents),
+        "--change",
+        "rewrite",
+    )
+    printed = capsys.readouterr()
+    # First what was searched; then what the first search by meaning
+    # wrote and embedded.
+    assert printed.err.splitlines()[0] == f"searched: {question} (rewritten)"
+    lines = printed.out.splitlines()
+    assert len(lines) == 3
+    # The reranker read the customer's own words, not the rewrite.
+    assert len(fake_reranker.read) == 30
+    assert {asked for asked, _ in fake_reranker.read} == {question}
+    scores = [float(line.split()[1]) for line in lines]
+    assert scores == sorted(scores, reverse=True)
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_search_with_multi_query_searches_the_question_and_versions(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "Q?",
+        "--documents",
+        str(documents),
+        "--change",
+        "multi-query",
+    )
+    assert capsys.readouterr().err.splitlines()[:3] == [
+        "searched: Q?",
+        "searched: Q? One?",
+        "searched: Q? Two?",
+    ]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_search_saves_what_the_model_wrote(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    writer_calls: list[tuple[str, str]],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    for _ in range(2):
+        run(
+            monkeypatch,
+            "search",
+            "Q?",
+            "--documents",
+            str(documents),
+            "--change",
+            "hypothetical",
+        )
+    assert writer_calls == [("hypothetical", "Q?")]
+
+
+def test_change_refuses_another_way_to_search(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "search",
+            "mugs",
+            "--documents",
+            str(documents),
+            "--change",
+            "rewrite",
+            "--bm25",
+        )
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err.endswith(
+        "docqa: error: --change searches as --rerank does; leave out the "
+        "rest\n"
+    )
+
+
+def test_change_refuses_a_kind_it_does_not_know(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "search", "mugs", "--change", "expand")
+    assert "invalid choice: 'expand'" in capsys.readouterr().err
+
+
 def test_search_refuses_two_ways_at_once(
     monkeypatch: pytest.MonkeyPatch,
     documents: Path,

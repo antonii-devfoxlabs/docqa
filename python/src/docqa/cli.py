@@ -63,6 +63,7 @@ from docqa.ingest import (
 from docqa.parents import children, nearest_parents
 from docqa.readers import READERS, allowed_numbers
 from docqa.rerank import RERANK_DEPTH, load_reranker, rerank
+from docqa.rewrite import CHANGES, REWRITER
 from docqa.search import (
     FUSE_DEPTH,
     bm25_search,
@@ -335,6 +336,59 @@ def meaning_search(
     return nearest_parents(question, kept_vectors, kept_parents, k=k)
 
 
+def changed_search(
+    options: argparse.Namespace, passages: list[Passage], allowed: set[int]
+) -> list[tuple[int, float]]:
+    """--change: the model changes the question, E5 searches what it
+    wrote, and the reranker sorts the first RERANK_DEPTH passages by the
+    customer's own question. Each result is (passage number, score)."""
+    # Imported here, so a search by keywords never waits for PyTorch.
+    from docqa.embed import MODEL, embed, embed_question, load_model
+    from docqa.rewrite import search_texts, written_texts
+
+    [written], _ = written_texts(
+        options.documents, options.change, [options.question]
+    )
+    texts, as_passage = search_texts(
+        options.change, options.question, written
+    )
+    for text in texts:
+        print(f"searched: {' '.join(text.split())}", file=sys.stderr)
+    model_name = options.model or MODEL
+    model = load_model(model_name)
+    vectors, parents = child_vectors(
+        options.documents, passages, model, model_name
+    )
+    kept = [
+        (vector, parent)
+        for vector, parent in zip(vectors, parents, strict=True)
+        if parent in allowed
+    ]
+    if as_passage:
+        searched = embed(model, texts)
+    else:
+        searched = [embed_question(model, text) for text in texts]
+    lists = [
+        [
+            number
+            for number, _ in nearest_parents(
+                vector,
+                [child for child, _ in kept],
+                [parent for _, parent in kept],
+                k=RERANK_DEPTH,
+            )
+        ]
+        for vector in searched
+    ]
+    # One list each search, merged by place; one list stays as it is.
+    found = [number for number, _ in fuse(lists)][:RERANK_DEPTH]
+    return rerank(
+        load_reranker(),
+        options.question,
+        [(number, passages[number - 1]) for number in found],
+    )
+
+
 def compare_settings(options: argparse.Namespace) -> None:
     """Search every case with each setting, print one row of scores per
     setting, then compare each setting with the first one case by case."""
@@ -420,7 +474,7 @@ def print_misses(options: argparse.Namespace) -> None:
             + ", ".join(SETTINGS)
         )
     setting = SETTINGS[options.setting]
-    if setting.search in ("keywords", "bm25", "hybrid", "rerank"):
+    if setting.search not in ("passages", "children"):
         sys.exit(
             "docqa: misses reads the cosines of a search by meaning; "
             f"{setting.name} has none"
@@ -694,6 +748,13 @@ def main() -> None:
             action="store_true",
             help=f"find passages by meaning, then sort the first "
             f"{RERANK_DEPTH} again with the reranker",
+        )
+        command.add_argument(
+            "--change",
+            choices=CHANGES,
+            help=f"let {REWRITER} change the question before the search: "
+            "rewrite it, ask it three more ways, or write a hypothetical "
+            "answer; then search as --rerank does",
         )
         command.add_argument(
             "--reader",
@@ -1179,6 +1240,8 @@ def main() -> None:
             "choose one way to search: --meaning, --database, --bm25, "
             "--hybrid or --rerank"
         )
+    if options.change and sum(ways) > options.rerank:
+        parser.error("--change searches as --rerank does; leave out the rest")
     passages = read_store(options.documents)
     groups = READERS[options.reader]
     sources = options.source
@@ -1245,6 +1308,9 @@ def main() -> None:
         )
         for number, score in merged[:top]:
             found.append((number, f"{score:.4f}"))
+    elif options.change:
+        for number, score in changed_search(options, passages, allowed)[:top]:
+            found.append((number, f"{score:.3f}"))
     elif options.rerank:
         # E5 finds the first RERANK_DEPTH passages; the reranker reads the
         # question with each of them and sorts them again.

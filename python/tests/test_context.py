@@ -12,11 +12,13 @@ from docqa import embed as embed_module
 from docqa.cli import main
 from docqa.context import (
     INSTRUCTION,
+    Generator,
     build_prompt,
     context_lines,
     contexts_path,
     contextual,
     documents,
+    reply,
 )
 from docqa.ingest import Metadata, Passage
 
@@ -122,3 +124,38 @@ def test_search_embeds_each_child_with_its_line(
     )
     run(monkeypatch, "search", "mug", "--meaning", "--documents", folder)
     assert capsys.readouterr().err == ""
+
+
+def test_reply_moves_the_prompt_to_the_model_device() -> None:
+    # The rewriter runs on a Mac's graphics part; the prompt's tokens must
+    # go where the model is, or generate stops with an error.
+    import torch
+
+    moved: list[str] = []
+
+    class Tokens(dict[str, torch.Tensor]):
+        def to(self, device: str) -> Tokens:
+            moved.append(device)
+            return self
+
+    class Tokenizer:
+        def apply_chat_template(self, *args: object, **kwargs: object) -> str:
+            return "prompt"
+
+        def __call__(self, text: str, return_tensors: str) -> Tokens:
+            return Tokens(input_ids=torch.tensor([[1, 2]]))
+
+        def batch_decode(
+            self, rows: torch.Tensor, skip_special_tokens: bool
+        ) -> list[str]:
+            return [" ".join(str(int(token)) for token in rows[0]) + "  "]
+
+    class Model:
+        device = "mps"
+
+        def generate(self, **kwargs: object) -> torch.Tensor:
+            return torch.tensor([[1, 2, 7, 8]])
+
+    generator = cast(Generator, (Tokenizer(), Model()))
+    assert reply(generator, "Hi", 10) == "7 8"
+    assert moved == ["mps"]

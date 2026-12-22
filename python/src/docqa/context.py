@@ -83,7 +83,11 @@ def reply(generator: Generator, prompt: str, max_tokens: int) -> str:
         tokenize=False,
         enable_thinking=False,
     )
-    tokens = tokenizer(text, return_tensors="pt")
+    # On the device the model runs on: the processor, or the chip's
+    # graphics part where load_rewriter put it.
+    tokens = tokenizer(text, return_tensors="pt").to(
+        model.device  # type: ignore[attr-defined]
+    )
     output = model.generate(
         **tokens,
         max_new_tokens=max_tokens,

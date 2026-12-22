@@ -7,7 +7,7 @@ import pytest
 from helpers import FakeReranker
 from sentence_transformers import CrossEncoder
 
-from docqa import cli, context, ingest
+from docqa import cli, context, ingest, rewrite
 from docqa import rerank as rerank_module
 
 REPOSITORY = Path(__file__).parents[2]
@@ -68,6 +68,28 @@ def fake_context_lines(monkeypatch: pytest.MonkeyPatch) -> None:
         context, "load_generator", lambda name="", dtype="": None
     )
     monkeypatch.setattr(context, "write_line", write_line)
+
+
+@pytest.fixture(autouse=True)
+def writer_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """A change of the question is written by a generator model. In the
+    tests, no model is loaded: the rewrite adds "(rewritten)", the
+    multi-query answer is two numbered versions with an empty line, and
+    the hypothetical answer names the question. Every (kind, question)
+    written is kept."""
+    calls: list[tuple[str, str]] = []
+
+    def write(generator: object, kind: str, question: str) -> str:
+        calls.append((kind, question))
+        if kind == "rewrite":
+            return f"{question} (rewritten)"
+        if kind == "multi-query":
+            return f"1. {question} One?\n\n2. {question} Two?"
+        return f"An answer to: {question}"
+
+    monkeypatch.setattr(rewrite, "load_rewriter", lambda name="": None)
+    monkeypatch.setattr(rewrite, "write", write)
+    return calls
 
 
 @pytest.fixture
