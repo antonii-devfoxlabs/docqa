@@ -393,6 +393,46 @@ the vectors no longer fit one server, or when measured search load is
 more than PostgreSQL and its replicas can serve. DocQA has 175 children;
 both are far away.
 
+## Measure search and answers apart
+
+```bash
+uv run docqa eval ../evals/questions.json --search-only
+uv run docqa eval ../evals/questions.json --local
+```
+
+A wrong answer has two possible causes: search did not find the passage
+that answers the question, or the model read it and still answered
+wrong. `docqa eval` tells them apart. `evals/questions.json` holds ten
+customer questions; each names the passages that answer it, by file and
+heading, and the patterns a right answer matches (regular expressions,
+ignoring case; every one must match). `src/docqa/evaluate.py` reads them
+and does the checks.
+
+For each question, `eval` runs three measurements: **search** (is a
+passage the case names among the three that `--database` finds?), the
+model **given** only the passages the case names (is its answer right?),
+and the **whole** pipeline (is the answer right when the model reads what
+search found?). It prints one line per question, then the counts and
+where each case stands: `works` (found, and right), `model failed`
+(found, but wrong), `search missed` (not found, and wrong) or `right
+without it` (not found, yet right: the model answered from somewhere
+else, or the case names the wrong passage). `--answers` prints both
+answers under each line. `--search-only` runs search alone: no model, no
+cost, in a second or two, so run it after every change to chunks, the
+embedding model or search. A case that names a passage the documents do
+not have stops the run, so a typo never reads as a miss.
+
+The answers come from Claude Haiku 5.5, which needs an API key, or with
+`--local` from Qwen3 1.7B (`Qwen/Qwen3-1.7B`, Apache 2.0, about 4 GB,
+downloaded from Hugging Face the first time and run on this computer; it
+takes about as much memory). `docqa ask --local` answers
+with it too. The local model always picks its likeliest next token, so it
+gives the same answers on every run on one computer; Claude does not, so
+run its eval twice. Ten questions take about two and a half minutes with
+the local model on a laptop's processor. The instruction asks for one or
+two short sentences, which a help page wants and which the patterns can
+read.
+
 ## Checks
 
 ```bash

@@ -56,24 +56,27 @@ def build_prompt(document: str, chunk: str) -> str:
     )
 
 
-def load_generator(name: str = GENERATOR) -> Generator:
-    """The model that writes the lines, and its tokenizer, from the
-    download cache after the first time."""
+def load_generator(
+    name: str = GENERATOR, dtype: str = "float32"
+) -> Generator:
+    """A model that writes text, and its tokenizer, from the download cache
+    after the first time. dtype is how many bytes each weight takes in
+    memory: float32 four, bfloat16 two."""
     # Imported here, so the tests, which write no lines, never load it.
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(name)
-    model = AutoModelForCausalLM.from_pretrained(name, dtype="float32")
+    model = AutoModelForCausalLM.from_pretrained(name, dtype=dtype)
     return tokenizer, model
 
 
-def write_line(generator: Generator, prompt: str) -> str:
-    """The model's answer to the prompt: its first line, without spaces
-    around it. Greedy decoding: the model always takes its likeliest next
-    token, so on one computer the same prompt gives the same line."""
+def reply(generator: Generator, prompt: str, max_tokens: int) -> str:
+    """The model's answer to the prompt, without spaces around it, at most
+    max_tokens long. Greedy decoding: the model always takes its likeliest
+    next token, so on one computer the same prompt gives the same answer."""
     tokenizer, model = generator
-    # Qwen3 thinks before it answers unless told not to; one short
-    # sentence needs no thinking.
+    # Qwen3 thinks before it answers unless told not to; DocQA asks for
+    # short answers that need no thinking.
     text = tokenizer.apply_chat_template(
         [{"role": "user", "content": prompt}],
         add_generation_prompt=True,
@@ -83,7 +86,7 @@ def write_line(generator: Generator, prompt: str) -> str:
     tokens = tokenizer(text, return_tensors="pt")
     output = model.generate(
         **tokens,
-        max_new_tokens=LINE_TOKENS,
+        max_new_tokens=max_tokens,
         do_sample=False,
         temperature=None,
         top_p=None,
@@ -94,7 +97,12 @@ def write_line(generator: Generator, prompt: str) -> str:
     [answer] = tokenizer.batch_decode(
         output[:, start:], skip_special_tokens=True
     )
-    return answer.strip().split("\n")[0]
+    return answer.strip()
+
+
+def write_line(generator: Generator, prompt: str) -> str:
+    """The model's line for one chunk: the first line of its answer."""
+    return reply(generator, prompt, LINE_TOKENS).split("\n")[0]
 
 
 def contexts_path(folder: Path, generator_name: str) -> Path:

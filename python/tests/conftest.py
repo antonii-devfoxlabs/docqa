@@ -60,5 +60,7 @@ def fake_context_lines(monkeypatch: pytest.MonkeyPatch) -> None:
         title = prompt.split("\n")[1]
         return f"From {title}."
 
-    monkeypatch.setattr(context, "load_generator", lambda name="": None)
+    monkeypatch.setattr(
+        context, "load_generator", lambda name="", dtype="": None
+    )
     monkeypatch.setattr(context, "write_line", write_line)

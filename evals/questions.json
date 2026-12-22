@@ -1,0 +1,59 @@
+[
+  {
+    "question": "How long can I send a mug back?",
+    "passages": [{"source": "returns-policy.md", "heading": "Unused items"}],
+    "must": ["60 days"]
+  },
+  {
+    "question": "How long does a gift card last?",
+    "passages": [
+      {"source": "gift-cards.md", "heading": "How long a gift card lasts"}
+    ],
+    "must": ["three years|3 years"]
+  },
+  {
+    "question": "How many requests a minute can one API key send?",
+    "passages": [{"source": "stockist-api.md", "heading": "Limits"}],
+    "must": ["\\b60\\b"]
+  },
+  {
+    "question": "What bulb can I use in a linen shade?",
+    "passages": [{"source": "lamp-shades.md", "heading": "Bulbs"}],
+    "must": ["LED"]
+  },
+  {
+    "question": "Can I put a Harbour teapot in the dishwasher?",
+    "passages": [{"source": "harbour-range.md", "heading": "Care"}],
+    "must": ["\\byes\\b"]
+  },
+  {
+    "question": "Do you deliver to Brazil?",
+    "passages": [
+      {"source": "shipping.html", "heading": "Where the shop delivers"}
+    ],
+    "must": ["\\bno\\b|not deliver|outside Europe"]
+  },
+  {
+    "question": "Can it come on Saturday?",
+    "passages": [{"source": "shipping.html", "heading": "Delivery times"}],
+    "must": ["working day"]
+  },
+  {
+    "question": "My mug arrived broken. Do I have to send it back?",
+    "passages": [
+      {"source": "order-problems.md", "heading": "An item arrived broken"},
+      {"source": "returns-policy.md", "heading": "Broken items"}
+    ],
+    "must": ["\\bno\\b|do not need|don't need|not need"]
+  },
+  {
+    "question": "Who pays the postage when I return something I no longer want?",
+    "passages": [{"source": "returns-policy.md", "heading": "Return postage"}],
+    "must": ["you pay|is you|paid by you"]
+  },
+  {
+    "question": "How much is delivery to Spain for a 70 euro order?",
+    "passages": [{"source": "shipping.html", "heading": "Delivery charges"}],
+    "must": ["is free|be free|free of charge|costs nothing"]
+  }
+]

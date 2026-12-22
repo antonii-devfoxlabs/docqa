@@ -1,6 +1,7 @@
 import argparse
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,7 +16,19 @@ from docqa.database import (
     nearest_parents_in,
     switch_tables,
 )
-from docqa.generate import cited_sources, generate
+from docqa.evaluate import (
+    labelled,
+    load_cases,
+    right,
+    search_found,
+    verdict,
+)
+from docqa.generate import (
+    LOCAL_MODEL,
+    cited_sources,
+    generate,
+    generate_local,
+)
 from docqa.ingest import (
     Metadata,
     Passage,
@@ -78,6 +91,101 @@ def child_vectors(
         word = "chunk" if embedded == 1 else "chunks"
         print(f"embedded {embedded} {word}", file=sys.stderr)
     return vectors, parents
+
+
+def answerer(local: bool) -> Callable[[str, list[Passage]], str]:
+    """A function that answers a question from passages: Claude through
+    Anthropic's SDK, or with local, the open-weight model on this
+    computer."""
+    if local:
+        # Imported here, so nothing else waits for PyTorch.
+        from docqa.context import load_generator
+
+        # Two bytes a weight: about 4 GB of memory instead of 8.
+        generator = load_generator(LOCAL_MODEL, dtype="bfloat16")
+        return lambda question, passages: generate_local(
+            generator, question, passages
+        )
+    load_dotenv(find_dotenv(usecwd=True))
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        sys.exit(
+            "docqa: ANTHROPIC_API_KEY is not set; put it in a .env file, "
+            "or answer with --local"
+        )
+    client = Anthropic()
+    return lambda question, passages: generate(client, question, passages)
+
+
+def evaluate_cases(options: argparse.Namespace) -> None:
+    """Run every case three ways: search alone, the model alone with the
+    passages the case names, and the whole pipeline. Print a line for
+    each case, then the counts."""
+    # Imported here, so ingest and keyword search never wait for PyTorch.
+    from docqa.embed import MODEL, embed_question, load_model
+
+    cases = load_cases(options.cases)
+    passages = read_store(options.documents)
+    for case in cases:
+        if case.reader not in READERS:
+            sys.exit(f"docqa: no reader {case.reader}: {case.question}")
+        names = {(p.source, p.heading) for p in labelled(passages, case)}
+        for source, heading in case.passages:
+            if (source, heading) not in names:
+                sys.exit(
+                    f"docqa: no passage {source}, {heading} for: "
+                    f"{case.question}"
+                )
+    model = load_model(MODEL)
+    answer = None if options.search_only else answerer(options.local)
+    load_dotenv(find_dotenv(usecwd=True))
+    counts = {"found": 0, "given": 0, "whole": 0}
+    verdicts: dict[str, int] = {}
+    if answer is not None:
+        print("search  given  whole  question")
+    try:
+        with psycopg.connect(database_url()) as connection:
+            for case in cases:
+                question = embed_question(model, case.question)
+                ranked = nearest_parents_in(
+                    connection, question, groups=READERS[case.reader]
+                )
+                results = [passages[number - 1] for number, _ in ranked]
+                was_found = search_found(case, results)
+                counts["found"] += was_found
+                searched = "found " if was_found else "missed"
+                if answer is None:
+                    print(f"{searched}  {case.question}")
+                    continue
+                given = answer(case.question, labelled(passages, case))
+                whole = answer(case.question, results)
+                given_right = right(given, case)
+                whole_right = right(whole, case)
+                counts["given"] += given_right
+                counts["whole"] += whole_right
+                name = verdict(was_found, whole_right)
+                verdicts[name] = verdicts.get(name, 0) + 1
+                marks = [
+                    "right" if mark else "wrong"
+                    for mark in (given_right, whole_right)
+                ]
+                print(f"{searched}  {marks[0]}  {marks[1]}  {case.question}")
+                if options.answers:
+                    # One line each: the answers' own line breaks would
+                    # break up the table.
+                    print(f"        given: {' '.join(given.split())}")
+                    print(f"        whole: {' '.join(whole.split())}")
+    except psycopg.OperationalError as error:
+        sys.exit(f"docqa: cannot reach the database: {error}")
+    except psycopg.ProgrammingError:
+        sys.exit("docqa: no vectors in the database yet; run: docqa db")
+    total = len(cases)
+    print(f"search found the passage: {counts['found']} of {total}")
+    if answer is None:
+        return
+    print(f"model right, given the passage: {counts['given']} of {total}")
+    print(f"whole pipeline right: {counts['whole']} of {total}")
+    order = ["works", "model failed", "search missed", "right without it"]
+    print(", ".join(f"{name} {verdicts.get(name, 0)}" for name in order))
 
 
 def main() -> None:
@@ -143,6 +251,38 @@ def main() -> None:
             help="only passages from this file; give it again for more",
         )
         command.add_argument("--model", help=model_help)
+        if name == "ask":
+            command.add_argument(
+                "--local",
+                action="store_true",
+                help=f"answer with {LOCAL_MODEL} on this computer",
+            )
+    eval_command = commands.add_parser(
+        "eval",
+        help="measure search and the answers apart, on a file of cases",
+    )
+    eval_command.add_argument("cases", type=Path, help="the cases' JSON file")
+    eval_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    eval_command.add_argument(
+        "--search-only",
+        action="store_true",
+        help="check search alone: no model, no cost",
+    )
+    eval_command.add_argument(
+        "--local",
+        action="store_true",
+        help=f"answer with {LOCAL_MODEL} on this computer",
+    )
+    eval_command.add_argument(
+        "--answers",
+        action="store_true",
+        help="print both answers under each case",
+    )
     map_command = commands.add_parser(
         "map", help="draw the passages as points on a flat map, in a file"
     )
@@ -401,6 +541,10 @@ def main() -> None:
         print("switched: searches read the new tables; the old ones are kept")
         return
 
+    if options.command == "eval":
+        evaluate_cases(options)
+        return
+
     passages = read_store(options.documents)
     groups = READERS[options.reader]
     sources = options.source
@@ -480,13 +624,10 @@ def main() -> None:
             print(f"{number:>3}  {closeness:<7}  {tags}  {where}")
         return
 
-    load_dotenv(find_dotenv(usecwd=True))
-    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
-        sys.exit("docqa: ANTHROPIC_API_KEY is not set; put it in a .env file")
     context = []
     for number, _ in found:
         context.append(passages[number - 1])
-    answer = generate(Anthropic(), options.question, context)
+    answer = answerer(options.local)(options.question, context)
     print(answer)
     print()
     print("Sources:", ", ".join(cited_sources(answer, context)) or "none")
