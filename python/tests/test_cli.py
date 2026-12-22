@@ -1918,3 +1918,308 @@ def test_compare_counts_cases_with_every_needed_passage(
     assert lines[5].startswith("every needed passage in the first 3: rerank ")
     assert ", decompose " in lines[5]
     assert ", multi-step " in lines[5]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_search_with_tool_runs_the_searches_the_model_asks_for(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    chooser_calls: list[tuple[str, int, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "Is the chat open on Saturdays and when can I visit the showroom?",
+        "--documents",
+        str(documents),
+        "--tool",
+        "auto",
+    )
+    printed = capsys.readouterr()
+    assert [
+        line for line in printed.err.splitlines() if "searched:" in line
+    ] == [
+        "searched: Is the chat open on Saturdays and when can I visit the "
+        "showroom?",
+        "searched: when can I visit the showroom?",
+    ]
+    assert len(printed.out.splitlines()) == 3
+    # Search, search again, then answer.
+    assert [searches for _, searches, _ in chooser_calls] == [0, 1, 2]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_search_with_tool_says_when_the_model_searched_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "Thanks, that answers my question.",
+        "--documents",
+        str(documents),
+        "--tool",
+        "auto",
+    )
+    printed = capsys.readouterr()
+    assert printed.err.splitlines()[-1] == (
+        "searched: nothing; the model answered at once"
+    )
+    assert printed.out == ""
+    assert fake_reranker.read == []
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_search_with_tool_first_searches_the_words_before_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    chooser_calls: list[tuple[str, int, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "Thanks, that answers my question.",
+        "--documents",
+        str(documents),
+        "--tool",
+        "first",
+    )
+    printed = capsys.readouterr()
+    assert [
+        line for line in printed.err.splitlines() if "searched:" in line
+    ] == ["searched: Thanks, that answers my question."]
+    assert len(printed.out.splitlines()) == 3
+    assert chooser_calls == [("Thanks, that answers my question.", 1, "auto")]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_search_with_tool_forced_makes_the_first_call_search(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    chooser_calls: list[tuple[str, int, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "Thanks!",
+        "--documents",
+        str(documents),
+        "--tool",
+        "forced",
+    )
+    printed = capsys.readouterr()
+    assert "searched: forced: Thanks!" in printed.err
+    assert chooser_calls == [("Thanks!", 0, "tool"), ("Thanks!", 1, "auto")]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--tool", "auto", "--bm25"],
+        ["--tool", "auto", "--decompose"],
+        ["--tool", "first", "--rerank", "--cut"],
+        ["--tool", "auto", "--change", "rewrite"],
+    ],
+)
+def test_tool_refuses_other_search_options(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: list[str],
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "search",
+            "mugs",
+            "--documents",
+            str(documents),
+            *extra,
+        )
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err.endswith(
+        "docqa: error: --tool searches as --rerank does, as often as the "
+        "model asks; leave out the other search options and --cut\n"
+    )
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_ask_with_tool_asks_claude_and_needs_a_key(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    tmp_path: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "ask",
+            "Can I return a mug?",
+            "--documents",
+            str(documents),
+            "--tool",
+            "auto",
+        )
+    assert str(stopped.value.code).startswith(
+        "docqa: ANTHROPIC_API_KEY is not set"
+    )
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_ask_local_with_tool_prints_the_answer_and_the_files_read(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "ask",
+        "How do I swap a mug?",
+        "--documents",
+        str(documents),
+        "--tool",
+        "auto",
+        "--local",
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Answered after 1 searches."
+    assert lines[1] == ""
+    assert lines[2].startswith("Read: ")
+    # One search sends the model three passages: at most three files,
+    # not every file the reranker sorted.
+    assert 1 <= len(lines[2].removeprefix("Read: ").split(", ")) <= 3
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_searches_counts_how_often_the_model_searched(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    chat = tmp_path / "no_search.json"
+    chat.write_text(
+        json.dumps([{"question": "Hello!"}, {"question": "Bye!"}])
+    )
+    asked = tmp_path / "asked.json"
+    asked.write_text(
+        json.dumps(
+            [
+                {"question": "How long do I have?"},
+                {"question": "Is it open and where is it?"},
+                {
+                    "question": "What is the staff discount?",
+                    "reader": "staff",
+                },
+            ]
+        )
+    )
+    run(
+        monkeypatch,
+        "searches",
+        str(chat),
+        str(asked),
+        "--documents",
+        str(documents),
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split() == [
+        "file",
+        "questions",
+        "searches:",
+        "none",
+        "1",
+        "2",
+        "3",
+    ]
+    assert lines[1].split() == ["no_search.json", "2", "2", "0", "0", "0"]
+    assert lines[2].split() == ["asked.json", "3", "0", "2", "1", "0"]
+    assert lines[3] == "start auto; at most 3 searches a question"
+
+
+def test_searches_refuses_a_file_that_is_not_questions(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+) -> None:
+    wrong = tmp_path / "wrong.json"
+    wrong.write_text(json.dumps({"question": "Hello!"}))
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch, "searches", str(wrong), "--documents", str(documents)
+        )
+    assert stopped.value.code == f"docqa: {wrong} is not a list of questions"
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_compare_scores_the_tool_settings(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    cases.write_text(
+        json.dumps(
+            [
+                {
+                    # No "?": the fake model answers without a search.
+                    "question": "Tell me the phone number",
+                    "kind": "plain",
+                    "passages": [
+                        {"source": "contact-and-hours.md", "heading": "Phone"}
+                    ],
+                    "must": [],
+                },
+            ]
+        )
+    )
+    run(
+        monkeypatch,
+        "compare",
+        str(cases),
+        "--documents",
+        str(documents),
+        "--setting",
+        "tool",
+        "--setting",
+        "tool-first",
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split()[0] for line in lines[1:3]] == ["tool", "tool-first"]
+    # The tool setting searched nothing, so it found nothing and the
+    # reranker read nothing for it; tool-first searched the words itself.
+    assert lines[1].split()[2:] == ["0", "0.00", "0.00", "0.00", "0.00"]
+    assert {asked for asked, _ in fake_reranker.read} == {
+        "Tell me the phone number"
+    }

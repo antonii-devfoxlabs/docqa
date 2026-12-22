@@ -88,6 +88,7 @@ from docqa.search import (
 from docqa.similarity import nearest
 from docqa.store import load_store, refresh, store_path, stored_passages
 from docqa.synthetic import QUESTION_TOKENS, draft_cases
+from docqa.tool import CHOOSER, MOST_SEARCHES, STARTS, Searched
 
 # Only for the type checker: importing sentence_transformers loads
 # PyTorch, which ingest and keyword search do not need.
@@ -428,15 +429,13 @@ def changed_search(
     )
 
 
-def several_search(
+def text_search(
     options: argparse.Namespace, passages: list[Passage], allowed: set[int]
-) -> list[tuple[int, float]]:
-    """--decompose or --steps: several searches, each E5's first
-    RERANK_DEPTH passages sorted by the reranker against its own text, and
-    their lists taking turns. Each text searched goes to stderr. Each
-    result is (passage number, score from the list whose turn took it)."""
+) -> Callable[[str], list[tuple[int, float]]]:
+    """One search for any text, the way --rerank searches: E5's first
+    RERANK_DEPTH passages among the allowed ones, sorted by the reranker
+    against that text. Each text searched goes to stderr."""
     # Imported here, so a search by keywords never waits for PyTorch.
-    from docqa.decompose import Writer, decomposed, multi_step
     from docqa.embed import MODEL, embed_question, load_model
 
     model_name = options.model or MODEL
@@ -465,6 +464,20 @@ def several_search(
             [(number, passages[number - 1]) for number, _ in found],
         )
 
+    return search
+
+
+def several_search(
+    options: argparse.Namespace, passages: list[Passage], allowed: set[int]
+) -> list[tuple[int, float]]:
+    """--decompose or --steps: several searches, each E5's first
+    RERANK_DEPTH passages sorted by the reranker against its own text, and
+    their lists taking turns. Each text searched goes to stderr. Each
+    result is (passage number, score from the list whose turn took it)."""
+    # Imported here, so a search by keywords never waits for PyTorch.
+    from docqa.decompose import Writer, decomposed, multi_step
+
+    search = text_search(options, passages, allowed)
     writer = Writer(options.documents)
     try:
         if options.decompose:
@@ -474,6 +487,110 @@ def several_search(
     finally:
         writer.save()
     return taken
+
+
+def tool_searched(
+    options: argparse.Namespace, passages: list[Passage], allowed: set[int]
+) -> Searched:
+    """--tool: the model gets the search as a tool and decides whether,
+    what and how often to search. ask without --local asks Claude through
+    Anthropic's SDK; search, and ask --local, ask Qwen3 on this computer.
+    When the model searched nothing, stderr says so."""
+    # Imported here, so a search by keywords never waits for PyTorch.
+    from docqa.tool import Chooser, claude_search, tool_search
+
+    search = text_search(options, passages, allowed)
+    if options.command == "ask" and not options.local:
+        load_dotenv(find_dotenv(usecwd=True))
+        if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+            sys.exit(
+                "docqa: ANTHROPIC_API_KEY is not set; put it in a .env "
+                "file, or answer with --local"
+            )
+        searched = claude_search(
+            Anthropic(), options.question, search, passages, options.tool
+        )
+    else:
+        chooser = Chooser(options.documents)
+        try:
+            searched = tool_search(
+                options.question,
+                chooser.reply,
+                search,
+                passages,
+                options.tool,
+            )
+        finally:
+            chooser.save()
+    if not searched.queries:
+        print(
+            "searched: nothing; the model answered at once", file=sys.stderr
+        )
+    return searched
+
+
+def print_searches(options: argparse.Namespace) -> None:
+    """Give Qwen3 the search as a tool for every question in each file,
+    and print how often it searched: never, once, twice, or up to the
+    limit. A file is a list of questions, each with a reader when it is
+    not a customer; cases with passages, questions with no answer and
+    messages that need no search all work."""
+    from docqa.compare import allowed_by_reader, meaning_index
+    from docqa.compare import reranked_search as search_for
+    from docqa.rerank import load_reranker
+    from docqa.tool import Chooser, tool_search
+
+    files: list[tuple[Path, list[tuple[str, str]]]] = []
+    for path in options.files:
+        try:
+            items = json.loads(path.read_text(encoding="utf-8"))
+            questions = [
+                (item["question"], item.get("reader", "customer"))
+                for item in items
+            ]
+        except OSError as error:
+            sys.exit(f"docqa: cannot read {path}: {error.strerror}")
+        except ValueError, KeyError, TypeError, AttributeError:
+            sys.exit(f"docqa: {path} is not a list of questions")
+        files.append((path, questions))
+    passages = read_store(options.documents)
+    allowed = allowed_by_reader(passages)
+    for _, questions in files:
+        for _, reader in questions:
+            if reader not in allowed:
+                sys.exit(f"docqa: no reader called {reader}")
+    meaning = meaning_index(SETTINGS["rerank"], passages, options.documents)
+    reranker = load_reranker()
+    chooser = Chooser(options.documents)
+    counts: list[tuple[str, list[int]]] = []
+    try:
+        for path, questions in files:
+            searches = [0] * (MOST_SEARCHES + 1)
+            for question, reader in questions:
+                search = search_for(
+                    meaning, reranker, passages, allowed[reader]
+                )
+                searched = tool_search(
+                    question, chooser.reply, search, passages, options.tool
+                )
+                searches[len(searched.queries)] += 1
+            counts.append((path.name, searches))
+    finally:
+        chooser.save()
+    width = max(len("file"), *(len(name) for name, _ in counts)) + 2
+    heads = ["none", "1", "2", *[str(n) for n in range(3, MOST_SEARCHES + 1)]]
+    print(
+        f"{'file':<{width}}{'questions':>9}  searches: "
+        + "  ".join(f"{head:>4}" for head in heads)
+    )
+    for name, searches in counts:
+        print(
+            f"{name:<{width}}{sum(searches):>9}            "
+            + "  ".join(f"{count:>4}" for count in searches)
+        )
+    print(
+        f"start {options.tool}; at most {MOST_SEARCHES} searches a question"
+    )
 
 
 def print_cutoffs(options: argparse.Namespace) -> None:
@@ -1062,6 +1179,15 @@ def main() -> None:
             "was found and write one more search",
         )
         command.add_argument(
+            "--tool",
+            choices=STARTS,
+            help=f"give the model the search as a tool: it decides whether "
+            f"to search, what for, and when it has enough (at most "
+            f"{MOST_SEARCHES} searches, each as --rerank does); forced: "
+            "the first call must search; first: DocQA searches your words "
+            f"first. search and ask --local ask {CHOOSER}",
+        )
+        command.add_argument(
             "--cut",
             action="store_true",
             help=f"with --rerank or --change: keep at most {MOST} passages, "
@@ -1212,6 +1338,32 @@ def main() -> None:
         f"(default: {FLOOR:g}, DocQA's own)",
     )
     cutoffs_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    searches_command = commands.add_parser(
+        "searches",
+        help=f"give {CHOOSER} the search as a tool for every question in "
+        "the files, and count how often it searched",
+    )
+    searches_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="JSON files of questions: cases, questions with no answer, "
+        "messages that need no search",
+    )
+    searches_command.add_argument(
+        "--tool",
+        choices=STARTS,
+        default="auto",
+        help="auto: the model decides from the first call; forced: the "
+        "first call must search; first: DocQA searches the question first "
+        "(default: auto)",
+    )
+    searches_command.add_argument(
         "--documents",
         type=Path,
         default=Path("../documents"),
@@ -1616,6 +1768,10 @@ def main() -> None:
         print_misses(options)
         return
 
+    if options.command == "searches":
+        print_searches(options)
+        return
+
     if options.command == "routes":
         print_routes(options)
         return
@@ -1656,6 +1812,13 @@ def main() -> None:
         parser.error(
             "--cut compares scores of one search; --decompose and --steps "
             "make several"
+        )
+    if options.tool and (
+        sum(ways) > options.rerank or options.change or several or options.cut
+    ):
+        parser.error(
+            "--tool searches as --rerank does, as often as the model asks; "
+            "leave out the other search options and --cut"
         )
     if options.cut and not (options.rerank or options.change):
         parser.error("--cut reads the reranker's scores: add --rerank")
@@ -1735,6 +1898,20 @@ def main() -> None:
         )
         for number, score in merged[:top]:
             found.append((number, f"{score:.4f}"))
+    elif options.tool:
+        searched = tool_searched(options, passages, allowed)
+        if options.command == "ask":
+            print(searched.answer)
+            print()
+            read_files: list[str] = []
+            for number in searched.read:
+                source = passages[number - 1].source
+                if source not in read_files:
+                    read_files.append(source)
+            print("Read:", ", ".join(read_files) or "nothing")
+            return
+        for number, score in searched.found[:top]:
+            found.append((number, f"{score:.3f}"))
     elif several:
         for number, score in several_search(options, passages, allowed)[:top]:
             found.append((number, f"{score:.3f}"))

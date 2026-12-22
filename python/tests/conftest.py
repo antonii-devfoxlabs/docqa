@@ -7,7 +7,7 @@ import pytest
 from helpers import FakeReranker
 from sentence_transformers import CrossEncoder
 
-from docqa import cli, context, decompose, ingest, rewrite, route
+from docqa import cli, context, decompose, ingest, rewrite, route, tool
 from docqa import rerank as rerank_module
 
 REPOSITORY = Path(__file__).parents[2]
@@ -156,3 +156,49 @@ def fake_reranker(monkeypatch: pytest.MonkeyPatch) -> FakeReranker:
             lambda name="": cast(CrossEncoder, reranker),
         )
     return reranker
+
+
+@pytest.fixture(autouse=True)
+def chooser_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[tuple[str, int, str]]:
+    """With the search as a tool, Qwen3 replies to the conversation. In
+    the tests, no model is loaded. A question ending with "?" gets a
+    search for its own words; anything else gets an answer at once. After
+    a result, a question with " and " asks for the words after it, once;
+    "keep searching" asks again every time. Otherwise, or when no tool is
+    offered, the reply is "Answered after N searches.". A forced call
+    searches "forced: " and the question. Every (question, searches so
+    far, choice) is kept."""
+    calls: list[tuple[str, int, str]] = []
+
+    def request(query: str) -> str:
+        arguments = json.dumps({"query": query})
+        return (
+            f'<tool_call>\n{{"name": "search", "arguments": {arguments}}}'
+            "\n</tool_call>"
+        )
+
+    def write_reply(
+        generator: object, messages: list[dict[str, object]], choice: str
+    ) -> str:
+        question = str(messages[1]["content"])
+        searches = sum(message["role"] == "tool" for message in messages)
+        calls.append((question, searches, choice))
+        answer = f"Answered after {searches} searches."
+        if choice == "none":
+            return answer
+        if choice == "tool":
+            return request(f"forced: {question}")
+        if searches == 0:
+            return request(question) if question.endswith("?") else answer
+        if "keep searching" in question:
+            return request(f"{question} {searches}")
+        _, _, rest = question.partition(" and ")
+        if rest and searches == 1:
+            return request(rest)
+        return answer
+
+    monkeypatch.setattr(tool, "load_splitter", lambda name="": None)
+    monkeypatch.setattr(tool, "write_reply", write_reply)
+    return calls

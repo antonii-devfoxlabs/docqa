@@ -73,6 +73,9 @@ def test_context_lines_only_for_children_of_the_usual_size() -> None:
                 "hypothetical",
                 "decompose",
                 "multi-step",
+                "tool",
+                "tool-forced",
+                "tool-first",
             )
             assert setting.size == CHILD_WORDS
 
