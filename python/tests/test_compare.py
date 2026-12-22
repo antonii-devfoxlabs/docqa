@@ -67,6 +67,7 @@ def test_context_lines_only_for_children_of_the_usual_size() -> None:
                 "children",
                 "hybrid",
                 "rerank",
+                "route",
                 "rewrite",
                 "multi-query",
                 "hypothetical",

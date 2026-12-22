@@ -7,7 +7,7 @@ import pytest
 from helpers import FakeReranker
 from sentence_transformers import CrossEncoder
 
-from docqa import cli, context, ingest, rewrite
+from docqa import cli, context, ingest, rewrite, route
 from docqa import rerank as rerank_module
 
 REPOSITORY = Path(__file__).parents[2]
@@ -89,6 +89,31 @@ def writer_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
 
     monkeypatch.setattr(rewrite, "load_rewriter", lambda name="": None)
     monkeypatch.setattr(rewrite, "write", write)
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def router_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[tuple[str, list[str]]]:
+    """Routing asks a generator model for each label's probability. In
+    the tests, no model is loaded: a question that names a label gets it
+    at 0.95, or at 0.6 when it also says "maybe"; any other question gets
+    none at 0.97. Every (question, labels) scored is kept."""
+    calls: list[tuple[str, list[str]]] = []
+
+    def label_scores(
+        generator: object, question: str, labels: list[str]
+    ) -> dict[str, float]:
+        calls.append((question, labels))
+        named = [label for label in labels if label in question.lower()]
+        best = named[0] if named else route.NONE
+        top = 0.97 if not named else 0.6 if "maybe" in question else 0.95
+        rest = (1 - top) / (len(labels) - 1)
+        return {label: top if label == best else rest for label in labels}
+
+    monkeypatch.setattr(route, "load_router", lambda name="": None)
+    monkeypatch.setattr(route, "label_scores", label_scores)
     return calls
 
 
