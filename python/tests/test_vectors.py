@@ -9,13 +9,13 @@ from test_similarity import MapModel
 
 from docqa import embed as embed_module
 from docqa.cli import main
-from docqa.embed import document_prompt
+from docqa.embed import MODEL, document_prompt
 from docqa.vectors import load_vectors, save_vectors, text_key, vectors_path
 
 GRANITE = "ibm-granite/granite-embedding-107m-multilingual"
 MADE_BY: dict[str, str | int] = {
     "version": 1,
-    "model": GRANITE,
+    "model": MODEL,
     "document_prompt": "",
 }
 QUESTION = "How long can I send a mug back?"
@@ -138,7 +138,7 @@ def test_the_first_search_embeds_and_saves_every_child(
     assert err == "wrote 175 context lines\nembedded 175 chunks\n"
     assert out.startswith(" 74  1.000  ")
     assert len(searcher.embedded()) == 175
-    path = vectors_path(searcher.documents, GRANITE, "children")
+    path = vectors_path(searcher.documents, MODEL, "children")
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["made_by"] == MADE_BY
     assert len(saved["vectors"]) == 175
@@ -199,7 +199,7 @@ def test_the_vectors_of_removed_passages_are_dropped(
     searcher.ingest()
     _, err = searcher.search()
     assert err == ""
-    path = vectors_path(searcher.documents, GRANITE, "children")
+    path = vectors_path(searcher.documents, MODEL, "children")
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert len(saved["vectors"]) == 175 - STAFF_HANDBOOK_CHILDREN
 

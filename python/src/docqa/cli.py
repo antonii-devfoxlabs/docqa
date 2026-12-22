@@ -10,12 +10,21 @@ import psycopg
 from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
 
+from docqa.compare import (
+    DEFAULT,
+    SETTINGS,
+    better_worse,
+    score_setting,
+    search_lists,
+    sign_test,
+)
 from docqa.database import (
     build_next,
     count_by_source,
     database_url,
     nearest_parents_in,
     switch_tables,
+    vectors_model,
 )
 from docqa.evaluate import (
     CUTOFFS,
@@ -119,6 +128,18 @@ def child_vectors(
     return vectors, parents
 
 
+def check_vectors_model(connection: psycopg.Connection, model: str) -> None:
+    """Stop when the database holds vectors of another embedding model:
+    a question embedded by one model finds nothing true among another's
+    vectors, though both have 384 numbers."""
+    stored = vectors_model(connection)
+    if stored is not None and stored != model:
+        sys.exit(
+            f"docqa: the database holds vectors of {stored}, not {model}; "
+            "run: docqa db"
+        )
+
+
 def answerer(local: bool) -> Callable[[str, list[Passage]], str]:
     """A function that answers a question from passages: Claude through
     Anthropic's SDK, or with local, the open-weight model on this
@@ -180,6 +201,7 @@ def evaluate_cases(options: argparse.Namespace) -> None:
         print("rank  question")
     try:
         with psycopg.connect(database_url()) as connection:
+            check_vectors_model(connection, MODEL)
             for case in cases:
                 question = embed_question(model, case.question)
                 ranked = nearest_parents_in(
@@ -254,6 +276,77 @@ def print_rank_scores(searched: list[tuple[Case, list[Passage]]]) -> None:
     print(f"MRR         {scores.mrr:>6.2f}  (first {RANK_DEPTH} results)")
 
 
+def compare_settings(options: argparse.Namespace) -> None:
+    """Search every case with each setting, print one row of scores per
+    setting, then compare each setting with the first one case by case."""
+    if options.list:
+        for setting in SETTINGS.values():
+            print(f"{setting.name:<12} {setting.what}")
+        return
+    names = options.setting or list(DEFAULT)
+    for name in names:
+        if name not in SETTINGS:
+            sys.exit(
+                f"docqa: no setting {name}; the settings are: "
+                + ", ".join(SETTINGS)
+            )
+    if len(set(names)) != len(names):
+        sys.exit("docqa: a setting is named twice")
+    # Several files are one set: the main set and the synthetic cases
+    # together are the set you tune on.
+    cases = [case for path in options.files for case in read_cases(path)]
+    passages = read_store(options.documents)
+    for problem in problems(cases, passages):
+        sys.exit(f"docqa: {problem}")
+    rows = []
+    for name in names:
+        lists, vectors = search_lists(
+            SETTINGS[name], cases, passages, options.documents
+        )
+        rows.append(score_setting(name, cases, lists, vectors))
+    width = max(len(name) for name in names) + 2
+    print(
+        f"{'setting':<{width}}vectors  found  recall@3  nDCG@3   MRR"
+        "  recall@10"
+    )
+    for row in rows:
+        searched = str(row.vectors) if row.vectors else "-"
+        print(
+            f"{row.name:<{width}}{searched:>7}  {row.found:>5}"
+            f"  {row.recall:>8.2f}  {row.ndcg:>6.2f}  {row.mrr:>4.2f}"
+            f"  {row.recall_deep:>9.2f}"
+        )
+    print(
+        f"{len(cases)} cases; found, recall@3 and nDCG@3 count the first "
+        f"{FOUND_TOP} results, MRR and recall@10 the first {RANK_DEPTH}"
+    )
+    first = rows[0]
+    if len(rows) == 1:
+        return
+    print(f"case by case, against {first.name}:")
+    print(
+        f"{'':<{width}}recall@3 better  worse  chance"
+        "   first place higher  lower"
+    )
+    for row in rows[1:]:
+        better, worse = better_worse(first.case_recall, row.case_recall)
+        higher, lower = better_worse(
+            first.case_reciprocal, row.case_reciprocal
+        )
+        print(
+            f"{row.name:<{width}}{better:>15}  {worse:>5}"
+            f"  {sign_test(better, worse):>6.3f}"
+            f"  {higher:>19}  {lower:>5}"
+        )
+        if options.changed:
+            for case, old, new in zip(
+                cases, first.case_recall, row.case_recall, strict=True
+            ):
+                if new != old:
+                    mark = "+" if new > old else "-"
+                    print(f"{'':<{width}}  {mark} {case.question}")
+
+
 def writer(local: bool) -> Callable[[str], str]:
     """A function that sends a prompt to a model and returns its reply:
     Claude through Anthropic's SDK, or with local, the open-weight model on
@@ -315,7 +408,7 @@ def count_cases(options: argparse.Namespace) -> None:
     case. The first file is the main set, every other one is held out, and
     --synthetic adds model-written cases you tune on too."""
     # Imported here, so ingest and keyword search never wait for PyTorch.
-    from docqa.embed import MODEL, embed_question, load_model
+    from docqa.embed import GRANITE, embed_question, load_model
 
     passages = read_store(options.documents)
     sets = {}
@@ -369,7 +462,7 @@ def count_cases(options: argparse.Namespace) -> None:
         tuning_names.append(options.synthetic.stem)
     held_names = every_kind[1:]
     if held_names:
-        model = load_model(MODEL)
+        model = load_model(GRANITE)
         vectors = {
             case.question: embed_question(model, case.question)
             for case in every_case
@@ -498,6 +591,39 @@ def main() -> None:
         "--answers",
         action="store_true",
         help="print both answers under each case",
+    )
+    compare_command = commands.add_parser(
+        "compare",
+        help="search a file of cases with several settings and compare "
+        "their scores",
+    )
+    compare_command.add_argument(
+        "files",
+        type=Path,
+        nargs="*",
+        help="the cases' JSON files, searched as one set",
+    )
+    compare_command.add_argument(
+        "--setting",
+        action="append",
+        help="a setting to run, repeatable; the first is the one the others "
+        f"are compared with (default: {', '.join(DEFAULT)})",
+    )
+    compare_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    compare_command.add_argument(
+        "--changed",
+        action="store_true",
+        help="name the cases whose recall@3 changed",
+    )
+    compare_command.add_argument(
+        "--list",
+        action="store_true",
+        help="list the settings and what each one does",
     )
     cases_command = commands.add_parser(
         "cases",
@@ -792,7 +918,9 @@ def main() -> None:
                 # Built beside the live tables and committed first, so a
                 # switch that gives up rolls back only its renames, never
                 # the build.
-                build_next(connection, passages, vectors, parents)
+                build_next(
+                    connection, passages, vectors, parents, model=MODEL
+                )
                 connection.commit()
                 switch_tables(connection)
                 sources = count_by_source(connection)
@@ -821,6 +949,12 @@ def main() -> None:
 
     if options.command == "cases":
         count_cases(options)
+        return
+
+    if options.command == "compare":
+        if not options.files and not options.list:
+            parser.error("compare needs a cases' file, or --list")
+        compare_settings(options)
         return
 
     passages = read_store(options.documents)
@@ -856,6 +990,7 @@ def main() -> None:
         load_dotenv(find_dotenv(usecwd=True))
         try:
             with psycopg.connect(database_url()) as connection:
+                check_vectors_model(connection, MODEL)
                 ranked = nearest_parents_in(
                     connection, question, top, groups=groups, sources=sources
                 )

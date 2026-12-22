@@ -5,7 +5,7 @@ from typing import Any, cast
 
 import pytest
 from sentence_transformers import SentenceTransformer
-from test_database import FakeModel, random_vector
+from test_database import FakeModel, fake_model, random_vector  # noqa: F401
 from test_generate import fake_client
 
 from docqa import embed as embed_module
@@ -802,3 +802,122 @@ def test_cases_keeps_a_long_file_name_apart_from_the_column_before(
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "kind               main  synthetic_reviewed"
     assert lines[1] == "plain                 1                   1"
+
+
+def test_compare_lists_the_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, "compare", "--list")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "keywords     words shared with the question"
+    assert any(line.startswith("context ") for line in lines)
+
+
+def test_compare_refuses_a_setting_it_does_not_know(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cases = Path(__file__).parents[2] / "evals" / "questions.json"
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "compare", str(cases), "--setting", "bm25")
+    assert str(stopped.value).startswith(
+        "docqa: no setting bm25; the settings are: keywords, passages"
+    )
+
+
+def test_compare_needs_a_cases_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "compare")
+    assert stopped.value.code == 2
+
+
+def write_two_cases(path: Path) -> None:
+    unused = {"source": "returns-policy.md", "heading": "Unused items"}
+    complaints = {"source": "contact-and-hours.md", "heading": "Complaints"}
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "question": "How many days do I have to return an "
+                    "unused mug?",
+                    "kind": "plain",
+                    "passages": [unused],
+                    "must": [],
+                },
+                {
+                    "question": "complaints email",
+                    "kind": "short",
+                    "passages": [complaints],
+                    "must": [],
+                },
+            ]
+        )
+    )
+
+
+def test_compare_prints_a_row_for_one_setting(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    run(
+        monkeypatch,
+        "compare",
+        str(cases),
+        "--documents",
+        str(documents),
+        "--setting",
+        "keywords",
+    )
+    out = capsys.readouterr().out.splitlines()
+    assert out == [
+        "setting   vectors  found  recall@3  nDCG@3   MRR  recall@10",
+        "keywords        -      1      0.50    0.50  0.62       1.00",
+        "2 cases; found, recall@3 and nDCG@3 count the first 3 results, MRR "
+        "and recall@10 the first 10",
+    ]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_compare_sets_each_setting_against_the_first(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    run(
+        monkeypatch,
+        "compare",
+        str(cases),
+        "--documents",
+        str(documents),
+        "--setting",
+        "keywords",
+        "--setting",
+        "children",
+        "--changed",
+    )
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("setting   ")
+    assert out[2].startswith("children      175  ")
+    assert out[4] == "case by case, against keywords:"
+    assert out[5] == (
+        "          recall@3 better  worse  chance   first place higher  lower"
+    )
+    # Keywords find the first case in the first three and the second only
+    # at place 4; random vectors find neither, so one case drops at three
+    # and both drop in place.
+    assert out[6] == (
+        "children                0      1   1.000                    0      2"
+    )
+    assert out[7:] == [
+        "            - How many days do I have to return an unused mug?",
+    ]

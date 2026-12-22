@@ -247,7 +247,8 @@ def problems(cases: list[Case], passages: list[Passage]) -> list[str]:
 
 # Two questions this alike are near-copies: a case you tune on that is a
 # near-copy of a held-out case gives the held-out part away. Set on DocQA's
-# own set, with its embedding model: no two different hand-written
+# own set, with Granite's vectors (GRANITE in embed.py), so the check keeps
+# using Granite whatever model search uses: no two different hand-written
 # questions in the main set and the held-out part reach either limit (the
 # closest pair scores 0.87 by meaning and 0.40 by words).
 WORDS_LIMIT = 0.6

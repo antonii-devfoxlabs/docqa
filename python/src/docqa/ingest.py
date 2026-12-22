@@ -109,12 +109,12 @@ def gap_scores(parts: list[str]) -> list[float]:
         return []
     # Imported here: PyTorch takes seconds to load, and only a long block
     # with no marks needs the model.
-    from docqa.embed import embed, load_model
+    from docqa.embed import GRANITE, embed, load_model
 
     gaps = range(1, len(parts))
     before = [" ".join(parts[max(0, gap - WINDOW) : gap]) for gap in gaps]
     after = [" ".join(parts[gap : gap + WINDOW]) for gap in gaps]
-    vectors = embed(load_model(), before + after)
+    vectors = embed(load_model(GRANITE), before + after)
     count = len(before)
     # embed gives vectors of length 1, so their dot product is the cosine.
     return [dot(vectors[i], vectors[count + i]) for i in range(count)]
@@ -145,16 +145,16 @@ def cut_at_weakest(
     ) + cut_at_weakest(parts[cut:], scores[cut:], size)
 
 
-def child_chunks(text: str) -> list[str]:
+def child_chunks(text: str, size: int = CHILD_WORDS) -> list[str]:
     """Cut a passage's text into children: whole sentences, joined until a
-    child has at least CHILD_WORDS words. Sentences left over at the end
-    join the last child, so no child is shorter than that, unless the
-    whole text is."""
+    child has at least size words. Sentences left over at the end join
+    the last child, so no child is shorter than that, unless the whole
+    text is."""
     children: list[str] = []
     current: list[str] = []
     for sentence in sentences(text):
         current.append(sentence)
-        if word_count(current) >= CHILD_WORDS:
+        if word_count(current) >= size:
             children.append(" ".join(current))
             current = []
     if current and children:
