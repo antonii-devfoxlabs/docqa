@@ -108,7 +108,7 @@ def take_turns(
     """One list from several, each list giving its best passage not yet
     taken in turn: first of the first list, first of the second, second of
     the first, and so on. Each result is (passage number, score), the
-    score from the search that found it first. Every search's best
+    score from the list whose turn took it first. Every search's best
     passage is near the top, whatever the scores of the others."""
     taken: list[tuple[int, float]] = []
     seen: set[int] = set()

@@ -807,7 +807,7 @@ an option.
 
 ```bash
 uv run docqa search "Can I use a discount code to buy a gift card, and how long does the card last?" --decompose
-uv run docqa search "Can I return a teapot I bought with a gift card?" --steps
+uv run docqa search "Can I return a teapot I bought in the sale with a gift card?" --steps
 uv run docqa compare ../evals/several.json \
   --setting rerank --setting decompose --setting multi-step
 ```
@@ -835,13 +835,14 @@ first 3. On 22 December 2026: every needed passage in the first 3 for 17
 cases with `rerank`, 18 with `decompose` and 17 with `multi-step`. Qwen3
 1.7B splits 15 of the 19 questions that ask two things in words, and
 none of the 5 that hide the second thing ("Can I return a teapot I
-bought with a gift card?"). Asked to write `DONE` when the passages
-answer the whole question, it wrote `DONE` for all 24, the 7 with a
-needed passage missing included, so `--steps` always searches exactly
-twice (`STEPS`). On the 49 labelled questions, which each need one
-passage, the model splits none (it rewords one), so `decompose` finds
-what `rerank` finds, and `multi-step` makes one case worse. DocQA keeps
-`rerank` as its setting, and `--decompose` and `--steps` as options.
+bought in the sale with a gift card?"). Asked to write `DONE` when the
+passages answer the whole question, it wrote `DONE` for all 24, the 7
+with a needed passage missing included, so `--steps` always searches
+exactly twice (`STEPS`). On the 49 labelled questions, which each need
+one passage, the model splits none (it rewords one), so `decompose`
+finds what `rerank` finds, and `multi-step` makes one case worse. DocQA
+keeps `rerank` as its setting, and `--decompose` and `--steps` as
+options.
 
 ## Read the misses
 

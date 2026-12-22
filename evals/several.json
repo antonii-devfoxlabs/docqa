@@ -1,12 +1,12 @@
 [
   {
-    "question": "Can I return a teapot I bought with a gift card?",
+    "question": "Can I return a teapot I bought in the sale with a gift card?",
     "kind": "several documents",
     "passages": [
-      {"source": "returns-policy.md", "heading": "Unused items"},
+      {"source": "returns-policy.md", "heading": "Sale items"},
       {"source": "gift-cards.md", "heading": "Gift cards and sale items"}
     ],
-    "must": ["60 days", "gift card"]
+    "must": ["30 days", "gift card"]
   },
   {
     "question": "How much is delivery for a Harbour Large teapot to Spain?",

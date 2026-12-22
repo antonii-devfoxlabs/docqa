@@ -434,7 +434,7 @@ def several_search(
     """--decompose or --steps: several searches, each E5's first
     RERANK_DEPTH passages sorted by the reranker against its own text, and
     their lists taking turns. Each text searched goes to stderr. Each
-    result is (passage number, score from the search that found it)."""
+    result is (passage number, score from the list whose turn took it)."""
     # Imported here, so a search by keywords never waits for PyTorch.
     from docqa.decompose import Writer, decomposed, multi_step
     from docqa.embed import MODEL, embed_question, load_model
