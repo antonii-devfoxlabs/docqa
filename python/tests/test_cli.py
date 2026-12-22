@@ -90,6 +90,52 @@ def test_search_prints_the_best_three_passages(
     )
 
 
+def test_search_by_bm25_prints_scores(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    question = "Can I swap a mug for one in a different colour?"
+    run(
+        monkeypatch,
+        "search",
+        question,
+        "--documents",
+        str(documents),
+        "--bm25",
+    )
+    assert capsys.readouterr().out == (
+        " 84  6.88     public  2026-12-01  returns-policy.md, Exchanges\n"
+        "120  6.56     public  2026-11-12  workshop-live-qa.md,"
+        " Live from the workshop: your questions\n"
+        " 44  4.40     public  no date     lamp-shades.md, Colours\n"
+    )
+
+
+def test_search_refuses_two_ways_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "search",
+            "mugs",
+            "--documents",
+            str(documents),
+            "--bm25",
+            "--meaning",
+        )
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err.endswith(
+        "docqa: error: choose one way to search: --meaning, --database or "
+        "--bm25\n"
+    )
+
+
 def test_search_refuses_a_missing_folder(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -818,9 +864,9 @@ def test_compare_refuses_a_setting_it_does_not_know(
 ) -> None:
     cases = Path(__file__).parents[2] / "evals" / "questions.json"
     with pytest.raises(SystemExit) as stopped:
-        run(monkeypatch, "compare", str(cases), "--setting", "bm25")
+        run(monkeypatch, "compare", str(cases), "--setting", "splade")
     assert str(stopped.value).startswith(
-        "docqa: no setting bm25; the settings are: keywords, passages"
+        "docqa: no setting splade; the settings are: keywords, bm25, passages"
     )
 
 
@@ -944,6 +990,16 @@ def test_misses_needs_a_search_by_meaning(
     assert str(stopped.value) == (
         "docqa: misses reads the cosines of a search by meaning; "
         "keywords has none"
+    )
+
+
+def test_misses_refuses_bm25_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    cases = Path(__file__).parents[2] / "evals" / "questions.json"
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "misses", str(cases), "--setting", "bm25")
+    assert str(stopped.value) == (
+        "docqa: misses reads the cosines of a search by meaning; "
+        "bm25 has none"
     )
 
 
