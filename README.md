@@ -866,8 +866,8 @@ takes the tool through its chat template; `docqa ask --tool` asks Claude
 through Anthropic's SDK, as `docqa ask` does, and needs
 `ANTHROPIC_API_KEY`. Each query goes to stderr, or `searched: nothing`
 when the model answered at once. Qwen3's replies are saved in
-`<documents>/.docqa/tool/`; raise `VERSION` in `tool.py` when `SYSTEM`
-or `SEARCH_TOOL` changes.
+`<documents>/.docqa/tool/`; raise `VERSION` in `tool.py` when `SYSTEM`,
+`RULES` or `SEARCH_TOOL` changes.
 
 `--tool` takes how the loop starts. `auto`: the model decides from the
 first call (`tool_choice` auto). `forced`: the first call must search,
@@ -879,7 +879,8 @@ messages, written for the course, that need no search: thanks,
 greetings, questions about something else. `docqa searches` counts how
 often the model searched for each file.
 
-On 22 December 2026, with Qwen3 1.7B: with `auto`, it searched for
+On 22 December 2026, with Qwen3 1.7B and the code of tag `m07`, before
+`RULES` (below): with `auto`, it searched for
 none of the 12 messages, and also for none of 24 of the 49 labelled
 questions and 18 of the 20 questions with no answer, which it answered
 from what it knows. `rerank` found a right passage in the first 3 for
@@ -928,6 +929,66 @@ Reading the misses of 22 December 2026 found eight on the 225 tuning
 cases with E5, and two labels that named too few passages, fixed in
 `synthetic.json`; one of those two cases is found now. The causes:
 question 3, passage 3, model 3, chunk 2, label 1.
+
+## The grounding prompt, measured on both sides
+
+```bash
+uv run docqa answers ../evals/no_answer.json --prompt none --local
+uv run docqa answers ../evals/questions.json ../evals/no_answer.json --local
+uv run docqa answers ../evals/questions.json --prompt docqa --local --answers
+```
+
+`docqa ask` sends the model `INSTRUCTION` (`src/docqa/generate.py`)
+above the passages: answer from the passages, cite each fact, follow
+the later date, and write exactly "I don't know" when the passages do
+not answer. `docqa answers` measures what each of those rules does, as
+in Level 2, Module 8 of the course. It answers every question in each
+file with each prompt of `PROMPTS` (`src/docqa/answers.py`), from the
+first three passages `--rerank` finds, and prints how many answers
+match the file's patterns (`-` for a file without them) and how many
+say "I don't know". Measure both sides: a prompt that makes the model
+refuse more also refuses questions the passages answer.
+
+| Prompt       | What it sends                                       |
+| ------------ | --------------------------------------------------- |
+| `none`       | the passages and the question, no rules             |
+| `docqa`      | `INSTRUCTION` above the passages, as `docqa ask`    |
+| `no-way-out` | `INSTRUCTION` without its "I don't know" sentence   |
+| `strict`     | rules that allow no conclusion from the passages    |
+| `system`     | `INSTRUCTION` as the system prompt                  |
+| `tool`       | the tool loop of `--tool first`                     |
+
+`--local` answers with Qwen3 1.7B on this computer; its answers are
+saved in `<documents>/.docqa/answers/`, so a second run asks nothing
+new (raise `VERSION` in `answers.py` when a prompt changes). Without
+`--local`, Claude answers, and the command needs `ANTHROPIC_API_KEY`.
+`--prompt` picks prompts; `--answers` prints every answer.
+
+On 22 December 2026, with Qwen3 1.7B, of the 49 questions in
+`questions.json` and the 20 in `no_answer.json`:
+
+| Prompt       | Right of 49 | "I don't know" of 49 | "I don't know" of 20 |
+| ------------ | ----------- | -------------------- | -------------------- |
+| `none`       | 44          | 0                    | 0                    |
+| `docqa`      | 42          | 5                    | 19                   |
+| `no-way-out` | 42          | 0                    | 0                    |
+| `strict`     | 39          | 4                    | 18                   |
+| `system`     | 39          | 6                    | 20                   |
+| `tool`       | 42          | 7                    | 18                   |
+
+The way out is the rule that counts: without it, the model never wrote
+"I don't know", and wrote "the passages do not mention it" in many
+words of its own instead, which code cannot count. `none` scores most
+right answers with long answers that happen to match the patterns, and
+invents the rest. `strict` and `system` cost three right answers each.
+DocQA keeps `INSTRUCTION` as it is.
+
+The tool loop's `SYSTEM` had no grounding rule: with `--tool first`,
+Qwen3 answered all 20 questions with no answer from what it knows. Put
+in `SYSTEM`, the rules made it write "I don't know" for 23 of the 49
+questions the passages answer. `RULES` in `src/docqa/tool.py` now
+follows the passages of every search result, which gives the counts in
+the table.
 
 ## Checks
 

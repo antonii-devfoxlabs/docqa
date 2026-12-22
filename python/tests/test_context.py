@@ -159,3 +159,45 @@ def test_reply_moves_the_prompt_to_the_model_device() -> None:
     generator = cast(Generator, (Tokenizer(), Model()))
     assert reply(generator, "Hi", 10) == "7 8"
     assert moved == ["mps"]
+
+
+def test_reply_puts_a_system_prompt_before_the_prompt() -> None:
+    import torch
+
+    sent: list[object] = []
+
+    class Tokens(dict[str, torch.Tensor]):
+        def to(self, device: str) -> Tokens:
+            return self
+
+    class Tokenizer:
+        def apply_chat_template(
+            self, messages: object, *args: object, **kwargs: object
+        ) -> str:
+            sent.append(messages)
+            return "prompt"
+
+        def __call__(self, text: str, return_tensors: str) -> Tokens:
+            return Tokens(input_ids=torch.tensor([[1, 2]]))
+
+        def batch_decode(
+            self, rows: torch.Tensor, skip_special_tokens: bool
+        ) -> list[str]:
+            return ["7"]
+
+    class Model:
+        device = "cpu"
+
+        def generate(self, **kwargs: object) -> torch.Tensor:
+            return torch.tensor([[1, 2, 7]])
+
+    generator = cast(Generator, (Tokenizer(), Model()))
+    reply(generator, "Hi", 10, "Rules.")
+    reply(generator, "Hi", 10)
+    assert sent == [
+        [
+            {"role": "system", "content": "Rules."},
+            {"role": "user", "content": "Hi"},
+        ],
+        [{"role": "user", "content": "Hi"}],
+    ]

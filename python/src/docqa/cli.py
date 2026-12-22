@@ -11,6 +11,7 @@ import psycopg
 from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
 
+from docqa.answers import PROMPTS
 from docqa.compare import (
     DEFAULT,
     SETTINGS,
@@ -590,6 +591,120 @@ def print_searches(options: argparse.Namespace) -> None:
         )
     print(
         f"start {options.tool}; at most {MOST_SEARCHES} searches a question"
+    )
+
+
+def read_questions(path: Path) -> list[Case]:
+    """The questions in a cases' file, with their labels and patterns, or
+    in a file of questions with no passages, such as no_answer.json."""
+    try:
+        items = json.loads(path.read_text(encoding="utf-8"))
+        labelled = all("passages" in item for item in items)
+    except OSError as error:
+        sys.exit(f"docqa: cannot read {path}: {error.strerror}")
+    except ValueError, TypeError:
+        sys.exit(f"docqa: {path} is not a list of questions")
+    try:
+        return read_cases(path) if labelled else load_unanswerable(path)
+    except KeyError, TypeError, AttributeError:
+        sys.exit(f"docqa: {path} is not a list of questions")
+
+
+def print_answers(options: argparse.Namespace) -> None:
+    """Answer every question in each file with each prompt, from the three
+    passages --rerank finds, and print how many answers were right and
+    how many said "I don't know"."""
+    from docqa.answers import (
+        DECLINE,
+        Answerer,
+        Counts,
+        build_messages,
+        count,
+    )
+    from docqa.compare import allowed_by_reader, meaning_index
+    from docqa.compare import reranked_search as search_for
+    from docqa.rerank import load_reranker
+    from docqa.tool import Chooser, claude_search, tool_search
+
+    names = options.prompt or list(PROMPTS)
+    files = [(path, read_questions(path)) for path in options.files]
+    passages = read_store(options.documents)
+    allowed = allowed_by_reader(passages)
+    for _, cases in files:
+        for case in cases:
+            if case.reader not in allowed:
+                sys.exit(f"docqa: no reader called {case.reader}")
+    client: Anthropic | None = None
+    if not options.local:
+        load_dotenv(find_dotenv(usecwd=True))
+        if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+            sys.exit(
+                "docqa: ANTHROPIC_API_KEY is not set; put it in a .env "
+                "file, or answer with --local"
+            )
+        client = Anthropic()
+    meaning = meaning_index(SETTINGS["rerank"], passages, options.documents)
+    reranker = load_reranker()
+    answerer = Answerer(options.documents)
+    chooser = Chooser(options.documents)
+
+    def share_the_model() -> None:
+        # Both answer with Qwen3. Two copies of it, beside E5 and the
+        # reranker, do not fit in 16 GB and make the computer swap.
+        answerer.generator = answerer.generator or chooser.generator
+        chooser.generator = chooser.generator or answerer.generator
+
+    def answer(name: str, case: Case) -> str:
+        share_the_model()
+        search = search_for(meaning, reranker, passages, allowed[case.reader])
+        if name == "tool":
+            if client is not None:
+                return claude_search(
+                    client, case.question, search, passages, "first"
+                ).answer
+            return tool_search(
+                case.question, chooser.reply, search, passages, "first"
+            ).answer
+        found = [passages[number - 1] for number, _ in search(case.question)]
+        system, message = build_messages(
+            name, case.question, found[:FOUND_TOP]
+        )
+        if client is not None:
+            return ask_model(client, message, 1000, system)
+        return answerer.answer(system, message)
+
+    rows: list[tuple[str, str, Counts]] = []
+    try:
+        for path, cases in files:
+            for name in names:
+                answers = [answer(name, case) for case in cases]
+                rows.append((path.name, name, count(answers, cases)))
+                if options.answers:
+                    print(f"{path.name}, {name}:")
+                    for case, text in zip(cases, answers, strict=True):
+                        print(f"  {case.question}")
+                        # One line each: the answers' own line breaks
+                        # would break up the list.
+                        print(f"    {' '.join(text.split())}")
+    finally:
+        answerer.save()
+        chooser.save()
+    width = max(len("file"), *(len(name) for name, _, _ in rows)) + 2
+    prompt_width = max(len("prompt"), *(len(name) for _, name, _ in rows)) + 2
+    print(
+        f"{'file':<{width}}{'prompt':<{prompt_width}}questions  right  "
+        f"{DECLINE}"
+    )
+    for file_name, name, counts in rows:
+        right = "-" if counts.right is None else str(counts.right)
+        print(
+            f"{file_name:<{width}}{name:<{prompt_width}}"
+            f"{counts.questions:>9}  {right:>5}  {counts.declined:>12}"
+        )
+    model = "Claude" if client is not None else CHOOSER
+    print(
+        f"answered by {model} from the first {FOUND_TOP} passages"
+        " --rerank finds"
     )
 
 
@@ -1369,6 +1484,41 @@ def main() -> None:
         default=Path("../documents"),
         help="the documents' folder (default: ../documents)",
     )
+    answers_command = commands.add_parser(
+        "answers",
+        help="answer the questions in the files with each prompt, and "
+        "count the right answers and the ones that say I don't know",
+    )
+    answers_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="JSON files of questions: cases with patterns, and questions "
+        "with no answer",
+    )
+    answers_command.add_argument(
+        "--prompt",
+        action="append",
+        choices=list(PROMPTS),
+        help="a prompt to answer with; give it again for more (default: "
+        "every prompt)",
+    )
+    answers_command.add_argument(
+        "--local",
+        action="store_true",
+        help=f"answer with {CHOOSER} on this computer, not Claude",
+    )
+    answers_command.add_argument(
+        "--answers",
+        action="store_true",
+        help="print every answer, one line each",
+    )
+    answers_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
     routes_command = commands.add_parser(
         "routes",
         help="route the cases and the questions with no answer, and print "
@@ -1770,6 +1920,10 @@ def main() -> None:
 
     if options.command == "searches":
         print_searches(options)
+        return
+
+    if options.command == "answers":
+        print_answers(options)
         return
 
     if options.command == "routes":

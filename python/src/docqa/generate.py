@@ -1,4 +1,4 @@
-from anthropic import Anthropic
+from anthropic import Anthropic, omit
 
 from docqa.context import Generator, reply
 from docqa.ingest import Passage
@@ -22,22 +22,34 @@ INSTRUCTION = (
 )
 
 
-def build_prompt(question: str, passages: list[Passage]) -> str:
-    """The instruction, the numbered passages, then the question."""
-    parts = [INSTRUCTION]
+def numbered_passages(passages: list[Passage]) -> str:
+    """Each passage with its number, file, title and date, then its
+    heading and text."""
+    parts = []
     for number, passage in enumerate(passages, start=1):
         meta = passage.meta
         where = f"{passage.source}, {meta.title}, {meta.date or 'no date'}"
         parts.append(f"[{number}] {where}\n{passage.heading}\n{passage.text}")
-    parts.append(f"Question: {question}")
     return "\n\n".join(parts)
 
 
-def ask_model(client: Anthropic, prompt: str, max_tokens: int) -> str:
-    """Send one prompt to Claude and return its reply's text."""
+def build_prompt(question: str, passages: list[Passage]) -> str:
+    """The instruction, the numbered passages, then the question."""
+    return (
+        f"{INSTRUCTION}\n\n{numbered_passages(passages)}"
+        f"\n\nQuestion: {question}"
+    )
+
+
+def ask_model(
+    client: Anthropic, prompt: str, max_tokens: int, system: str = ""
+) -> str:
+    """Send one prompt to Claude, with a system prompt when one is given,
+    and return its reply's text."""
     response = client.messages.create(
         model=MODEL,
         max_tokens=max_tokens,
+        system=system or omit,
         messages=[{"role": "user", "content": prompt}],
     )
     answer = ""

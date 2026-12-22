@@ -70,15 +70,21 @@ def load_generator(
     return tokenizer, model
 
 
-def reply(generator: Generator, prompt: str, max_tokens: int) -> str:
-    """The model's answer to the prompt, without spaces around it, at most
-    max_tokens long. Greedy decoding: the model always takes its likeliest
-    next token, so on one computer the same prompt gives the same answer."""
+def reply(
+    generator: Generator, prompt: str, max_tokens: int, system: str = ""
+) -> str:
+    """The model's answer to the prompt, after the system prompt when one
+    is given, without spaces around it, at most max_tokens long. Greedy
+    decoding: the model always takes its likeliest next token, so on one
+    computer the same prompt gives the same answer."""
     tokenizer, model = generator
+    messages = [{"role": "user", "content": prompt}]
+    if system:
+        messages.insert(0, {"role": "system", "content": system})
     # Qwen3 thinks before it answers unless told not to; DocQA asks for
     # short answers that need no thinking.
     text = tokenizer.apply_chat_template(
-        [{"role": "user", "content": prompt}],
+        messages,
         add_generation_prompt=True,
         tokenize=False,
         enable_thinking=False,
