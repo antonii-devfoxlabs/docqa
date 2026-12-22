@@ -20,6 +20,33 @@ INSTRUCTION = (
     " question, write exactly: I don't know. Answer in one or two short"
     " sentences."
 )
+# The sentence of INSTRUCTION that asks for a passage number only.
+CITE = " After each fact, write the number of its passage, such as [1]."
+# The sentence that replaces it: the number and the passage's own words,
+# which code can then look for in the passage (citations.py).
+QUOTE = (
+    " After each fact, write the number of its passage and, in quotation"
+    " marks, the exact words of that passage that state the fact, such as"
+    ' [1] "words copied from passage 1".'
+)
+QUOTED_INSTRUCTION = INSTRUCTION.replace(CITE, QUOTE)
+# The quotes first, then an answer made from them: the order Anthropic's
+# guide to reducing hallucinations suggests for long documents (checked
+# on 23 December 2026). The other rules are INSTRUCTION's.
+QUOTES_FIRST = (
+    "Answer the question from the passages below, in two parts. First"
+    " write the line Quotes: and under it copy, word for word, each"
+    " sentence of the passages that answers the question, one per line,"
+    ' after the number of its passage, such as [1] "words copied from'
+    ' passage 1". Then write the line Answer: and under it answer from'
+    " those quotes only. After each fact, write the number of its passage,"
+    " such as [1]."
+    + INSTRUCTION.removeprefix(
+        "Answer the question from the passages below." + CITE
+    )
+)
+# Quotes take room: two short sentences and their quotes fit in this.
+QUOTE_TOKENS = 300
 
 
 def numbered_passages(passages: list[Passage]) -> str:
@@ -33,10 +60,12 @@ def numbered_passages(passages: list[Passage]) -> str:
     return "\n\n".join(parts)
 
 
-def build_prompt(question: str, passages: list[Passage]) -> str:
+def build_prompt(
+    question: str, passages: list[Passage], instruction: str = INSTRUCTION
+) -> str:
     """The instruction, the numbered passages, then the question."""
     return (
-        f"{INSTRUCTION}\n\n{numbered_passages(passages)}"
+        f"{instruction}\n\n{numbered_passages(passages)}"
         f"\n\nQuestion: {question}"
     )
 
@@ -60,17 +89,27 @@ def ask_model(
 
 
 def generate(
-    client: Anthropic, question: str, passages: list[Passage]
+    client: Anthropic,
+    question: str,
+    passages: list[Passage],
+    instruction: str = INSTRUCTION,
 ) -> str:
     """Send the prompt to the model and return its answer's text."""
-    return ask_model(client, build_prompt(question, passages), 1000)
+    prompt = build_prompt(question, passages, instruction)
+    return ask_model(client, prompt, 1000)
 
 
 def generate_local(
-    generator: Generator, question: str, passages: list[Passage]
+    generator: Generator,
+    question: str,
+    passages: list[Passage],
+    instruction: str = INSTRUCTION,
 ) -> str:
-    """The local model's answer to the same prompt generate sends."""
-    return reply(generator, build_prompt(question, passages), LOCAL_TOKENS)
+    """The local model's answer to the same prompt generate sends; quotes
+    get the room they take."""
+    tokens = LOCAL_TOKENS if instruction == INSTRUCTION else QUOTE_TOKENS
+    prompt = build_prompt(question, passages, instruction)
+    return reply(generator, prompt, tokens)
 
 
 def cited_sources(answer: str, passages: list[Passage]) -> list[str]:

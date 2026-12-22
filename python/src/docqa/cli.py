@@ -4,6 +4,7 @@ import os
 import sys
 import textwrap
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -58,7 +59,11 @@ from docqa.evaluate import (
     verdict,
 )
 from docqa.generate import (
+    INSTRUCTION,
     LOCAL_MODEL,
+    LOCAL_TOKENS,
+    QUOTE_TOKENS,
+    QUOTED_INSTRUCTION,
     ask_model,
     cited_sources,
     generate,
@@ -171,10 +176,12 @@ def check_vectors_model(connection: psycopg.Connection, model: str) -> None:
         )
 
 
-def answerer(local: bool) -> Callable[[str, list[Passage]], str]:
-    """A function that answers a question from passages: Claude through
-    Anthropic's SDK, or with local, the open-weight model on this
-    computer."""
+def answerer(
+    local: bool, instruction: str = INSTRUCTION
+) -> Callable[[str, list[Passage]], str]:
+    """A function that answers a question from passages with the given
+    instruction: Claude through Anthropic's SDK, or with local, the
+    open-weight model on this computer."""
     if local:
         # Imported here, so nothing else waits for PyTorch.
         from docqa.context import load_generator
@@ -182,7 +189,7 @@ def answerer(local: bool) -> Callable[[str, list[Passage]], str]:
         # Two bytes a weight: about 4 GB of memory instead of 8.
         generator = load_generator(LOCAL_MODEL, dtype="bfloat16")
         return lambda question, passages: generate_local(
-            generator, question, passages
+            generator, question, passages, instruction
         )
     load_dotenv(find_dotenv(usecwd=True))
     if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
@@ -191,7 +198,9 @@ def answerer(local: bool) -> Callable[[str, list[Passage]], str]:
             "or answer with --local"
         )
     client = Anthropic()
-    return lambda question, passages: generate(client, question, passages)
+    return lambda question, passages: generate(
+        client, question, passages, instruction
+    )
 
 
 def evaluate_cases(options: argparse.Namespace) -> None:
@@ -610,23 +619,29 @@ def read_questions(path: Path) -> list[Case]:
         sys.exit(f"docqa: {path} is not a list of questions")
 
 
-def print_answers(options: argparse.Namespace) -> None:
-    """Answer every question in each file with each prompt, from the three
-    passages --rerank finds, and print how many answers were right and
-    how many said "I don't know"."""
-    from docqa.answers import (
-        DECLINE,
-        Answerer,
-        Counts,
-        build_messages,
-        count,
-    )
+@dataclass
+class Answered:
+    """One prompt's answers to one file's questions, in the order of its
+    cases, with the passages each answer was given (empty for the tool
+    loop, which reads its own)."""
+
+    path: Path
+    cases: list[Case]
+    prompt: str
+    answers: list[str]
+    given: list[list[Passage]]
+
+
+def answer_files(
+    options: argparse.Namespace, names: list[str]
+) -> tuple[list[Answered], str]:
+    """Answer every question in each file with each prompt named, from
+    the three passages --rerank finds, and say which model answered."""
+    from docqa.answers import Answerer, build_messages
     from docqa.compare import allowed_by_reader, meaning_index
     from docqa.compare import reranked_search as search_for
-    from docqa.rerank import load_reranker
     from docqa.tool import Chooser, claude_search, tool_search
 
-    names = options.prompt or list(PROMPTS)
     files = [(path, read_questions(path)) for path in options.files]
     passages = read_store(options.documents)
     allowed = allowed_by_reader(passages)
@@ -654,41 +669,69 @@ def print_answers(options: argparse.Namespace) -> None:
         answerer.generator = answerer.generator or chooser.generator
         chooser.generator = chooser.generator or answerer.generator
 
-    def answer(name: str, case: Case) -> str:
+    def answer(name: str, case: Case) -> tuple[str, list[Passage]]:
         share_the_model()
         search = search_for(meaning, reranker, passages, allowed[case.reader])
         if name == "tool":
             if client is not None:
                 return claude_search(
                     client, case.question, search, passages, "first"
-                ).answer
+                ).answer, []
             return tool_search(
                 case.question, chooser.reply, search, passages, "first"
-            ).answer
+            ).answer, []
         found = [passages[number - 1] for number, _ in search(case.question)]
-        system, message = build_messages(
-            name, case.question, found[:FOUND_TOP]
-        )
+        given = found[:FOUND_TOP]
+        system, message = build_messages(name, case.question, given)
         if client is not None:
-            return ask_model(client, message, 1000, system)
-        return answerer.answer(system, message)
+            return ask_model(client, message, 1000, system), given
+        tokens = QUOTE_TOKENS if name == "quotes-first" else LOCAL_TOKENS
+        return answerer.answer(system, message, tokens), given
 
-    rows: list[tuple[str, str, Counts]] = []
+    results: list[Answered] = []
     try:
         for path, cases in files:
             for name in names:
-                answers = [answer(name, case) for case in cases]
-                rows.append((path.name, name, count(answers, cases)))
-                if options.answers:
-                    print(f"{path.name}, {name}:")
-                    for case, text in zip(cases, answers, strict=True):
-                        print(f"  {case.question}")
-                        # One line each: the answers' own line breaks
-                        # would break up the list.
-                        print(f"    {' '.join(text.split())}")
+                pairs = [answer(name, case) for case in cases]
+                results.append(
+                    Answered(
+                        path,
+                        cases,
+                        name,
+                        [text for text, _ in pairs],
+                        [given for _, given in pairs],
+                    )
+                )
     finally:
         answerer.save()
         chooser.save()
+    model = "Claude" if client is not None else CHOOSER
+    return results, model
+
+
+def print_answers(options: argparse.Namespace) -> None:
+    """Answer every question in each file with each prompt, from the three
+    passages --rerank finds, and print how many answers were right and
+    how many said "I don't know"."""
+    from docqa.answers import DECLINE, Counts, count
+
+    results, model = answer_files(options, options.prompt or list(PROMPTS))
+    rows: list[tuple[str, str, Counts]] = []
+    for result in results:
+        rows.append(
+            (
+                result.path.name,
+                result.prompt,
+                count(result.answers, result.cases),
+            )
+        )
+        if options.answers:
+            print(f"{result.path.name}, {result.prompt}:")
+            for case, text in zip(result.cases, result.answers, strict=True):
+                print(f"  {case.question}")
+                # One line each: the answers' own line breaks would break
+                # up the list.
+                print(f"    {' '.join(text.split())}")
     width = max(len("file"), *(len(name) for name, _, _ in rows)) + 2
     prompt_width = max(len("prompt"), *(len(name) for _, name, _ in rows)) + 2
     print(
@@ -701,11 +744,108 @@ def print_answers(options: argparse.Namespace) -> None:
             f"{file_name:<{width}}{name:<{prompt_width}}"
             f"{counts.questions:>9}  {right:>5}  {counts.declined:>12}"
         )
-    model = "Claude" if client is not None else CHOOSER
     print(
         f"answered by {model} from the first {FOUND_TOP} passages"
         " --rerank finds"
     )
+
+
+def print_citations(options: argparse.Namespace) -> None:
+    """Answer every question in each file with each prompt, check every
+    claim's citations against the passages the answer was given, and
+    print how many claims got each verdict, then the answers on both
+    sides: right before and after the check, and "I don't know" after
+    it."""
+    from docqa.answers import declined
+    from docqa.citations import VERDICTS, check_answer, claim_text
+
+    results, model = answer_files(options, options.prompt or ["quotes"])
+    claim_rows: list[list[str]] = []
+    answer_rows: list[list[str]] = []
+    for result in results:
+        tally = dict.fromkeys(VERDICTS, 0)
+        if options.claims:
+            print(f"{result.path.name}, {result.prompt}:")
+        shown = []
+        for case, text, given in zip(
+            result.cases, result.answers, result.given, strict=True
+        ):
+            checked = check_answer(text, given)
+            shown.append(checked.shown)
+            for _, found in checked.claims:
+                tally[found.said] += 1
+            if options.claims and checked.claims:
+                print(f"  {case.question}")
+                for claim, found in checked.claims:
+                    print(f"    {found.said}: {claim_text(claim)}")
+                    if found.words:
+                        print(f"      [{found.number}] {found.words}")
+        claim_rows.append(
+            [
+                result.path.name,
+                result.prompt,
+                str(sum(tally.values())),
+                *(str(count) for count in tally.values()),
+            ]
+        )
+        answer_rows.append(
+            [
+                result.path.name,
+                result.prompt,
+                str(len(result.cases)),
+                right_count(result.answers, result.cases),
+                right_count(shown, result.cases),
+                str(sum(declined(text) for text in result.answers)),
+                str(sum(declined(text) for text in shown)),
+            ]
+        )
+    print_table(["file", "prompt", "claims", *VERDICTS], claim_rows)
+    print()
+    print_table(
+        [
+            "file",
+            "prompt",
+            "questions",
+            "right",
+            "right checked",
+            "I don't know",
+            "I don't know checked",
+        ],
+        answer_rows,
+    )
+    print(
+        f"answered by {model} from the first {FOUND_TOP} passages"
+        " --rerank finds"
+    )
+
+
+def right_count(texts: list[str], cases: list[Case]) -> str:
+    """How many texts match their case's must patterns, or - for a file
+    of questions the documents cannot answer, which has none."""
+    if not all(case.must for case in cases):
+        return "-"
+    return str(
+        sum(
+            right(text, case) for text, case in zip(texts, cases, strict=True)
+        )
+    )
+
+
+def print_table(heads: list[str], rows: list[list[str]]) -> None:
+    """Print the rows under their heads: the first two columns to the
+    left, the counts to the right, each as wide as its widest cell."""
+    widths = [
+        max(len(head), *(len(row[column]) for row in rows))
+        for column, head in enumerate(heads)
+    ]
+    for row in [heads, *rows]:
+        cells = [
+            cell.ljust(width) if column < 2 else cell.rjust(width)
+            for column, (cell, width) in enumerate(
+                zip(row, widths, strict=True)
+            )
+        ]
+        print("  ".join(cells).rstrip())
 
 
 def print_cutoffs(options: argparse.Namespace) -> None:
@@ -1343,6 +1483,12 @@ def main() -> None:
                 action="store_true",
                 help=f"answer with {LOCAL_MODEL} on this computer",
             )
+            command.add_argument(
+                "--check",
+                action="store_true",
+                help="ask for each fact's exact words, check them against "
+                "the passages, and keep only the claims they support",
+            )
     eval_command = commands.add_parser(
         "eval",
         help="measure search and the answers apart, on a file of cases",
@@ -1514,6 +1660,41 @@ def main() -> None:
         help="print every answer, one line each",
     )
     answers_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    citations_command = commands.add_parser(
+        "citations",
+        help="answer the questions in the files, check every claim's "
+        "citations, and count the claims by verdict",
+    )
+    citations_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="JSON files of questions: cases with patterns, and questions "
+        "with no answer",
+    )
+    citations_command.add_argument(
+        "--prompt",
+        action="append",
+        choices=[name for name in PROMPTS if name != "tool"],
+        help="a prompt to answer with; give it again for more (default: "
+        "quotes)",
+    )
+    citations_command.add_argument(
+        "--local",
+        action="store_true",
+        help=f"answer with {CHOOSER} on this computer, not Claude",
+    )
+    citations_command.add_argument(
+        "--claims",
+        action="store_true",
+        help="print every claim with its verdict",
+    )
+    citations_command.add_argument(
         "--documents",
         type=Path,
         default=Path("../documents"),
@@ -1926,6 +2107,10 @@ def main() -> None:
         print_answers(options)
         return
 
+    if options.command == "citations":
+        print_citations(options)
+        return
+
     if options.command == "routes":
         print_routes(options)
         return
@@ -1954,6 +2139,8 @@ def main() -> None:
         )
     if options.change and sum(ways) > options.rerank:
         parser.error("--change searches as --rerank does; leave out the rest")
+    if options.command == "ask" and options.check and options.tool:
+        parser.error("--check checks the answer of ask; leave out --tool")
     several = options.decompose or options.steps
     if several and (sum(ways) > options.rerank or options.change):
         parser.error(
@@ -2120,7 +2307,36 @@ def main() -> None:
     context = []
     for number, _ in found:
         context.append(passages[number - 1])
+    if options.command == "ask" and options.check:
+        print_checked(options, context)
+        return
     answer = answerer(options.local)(options.question, context)
     print(answer)
     print()
     print("Sources:", ", ".join(cited_sources(answer, context)) or "none")
+
+
+def print_checked(
+    options: argparse.Namespace, context: list[Passage]
+) -> None:
+    """Ask for each fact's exact words, check every claim against the
+    passages, print each claim's verdict and the words found, then the
+    answer that is left: the claims that passed, or I don't know."""
+    from docqa.citations import check_answer, claim_text
+
+    answer = answerer(options.local, QUOTED_INSTRUCTION)(
+        options.question, context
+    )
+    checked = check_answer(answer, context)
+    for claim, found in checked.claims:
+        print(f"{found.said}: {claim_text(claim)}")
+        if found.words:
+            source = context[found.number - 1].source
+            print(f'  [{found.number}] {source}: "{found.words}"')
+    if checked.claims:
+        print()
+    print(checked.shown)
+    print()
+    print(
+        "Sources:", ", ".join(cited_sources(checked.shown, context)) or "none"
+    )
