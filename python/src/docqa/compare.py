@@ -157,6 +157,28 @@ SETTINGS = {
             context=True,
         ),
         Setting(
+            "tool",
+            "Qwen3 1.7B gets the search (rerank) as a tool and decides"
+            " whether, what and how often to search",
+            "tool",
+            E5,
+            context=True,
+        ),
+        Setting(
+            "tool-forced",
+            "tool, the first call made to ask for a search",
+            "tool-forced",
+            E5,
+            context=True,
+        ),
+        Setting(
+            "tool-first",
+            "tool, after DocQA searched the question itself first",
+            "tool-first",
+            E5,
+            context=True,
+        ),
+        Setting(
             "hypothetical",
             "rerank, E5 searching a hypothetical answer by Qwen3 1.7B",
             "hypothetical",
@@ -494,6 +516,49 @@ def several_lists(
     return numbers, len(meaning.vectors)
 
 
+def tool_lists(
+    setting: Setting,
+    cases: list[Case],
+    passages: list[Passage],
+    folder: Path,
+) -> tuple[list[list[int]], int]:
+    """For each case, the first RANK_DEPTH passages of the searches the
+    model asked for, with the search as a tool: each search E5's first
+    RERANK_DEPTH sorted by the reranker against the model's query, the
+    lists taking turns. A case the model searched nothing for has an
+    empty list. Also how many vectors E5 searched."""
+    from docqa.rerank import load_reranker
+    from docqa.tool import Chooser, tool_search
+
+    allowed = allowed_by_reader(passages)
+    meaning = meaning_index(setting, passages, folder)
+    model = load_reranker()
+    chooser = Chooser(folder)
+    starts = {"tool-forced": "forced", "tool-first": "first"}
+    start = starts.get(setting.search, "auto")
+    numbers = []
+    try:
+        for case in cases:
+            search = reranked_search(
+                meaning, model, passages, allowed[case.reader]
+            )
+            searched = tool_search(
+                case.question, chooser.reply, search, passages, start
+            )
+            numbers.append(
+                [number for number, _ in searched.found[:RANK_DEPTH]]
+            )
+    finally:
+        # What the model wrote is kept, even when a run stops halfway.
+        chooser.save()
+    if chooser.written:
+        print(
+            f"{setting.name}: wrote {chooser.written} replies",
+            file=sys.stderr,
+        )
+    return numbers, len(meaning.vectors)
+
+
 def search_lists(
     setting: Setting,
     cases: list[Case],
@@ -536,6 +601,8 @@ def search_lists(
         numbers, vectors = routed_lists(setting, cases, passages, folder)
     elif setting.search in ("decompose", "multi-step"):
         numbers, vectors = several_lists(setting, cases, passages, folder)
+    elif setting.search in ("tool", "tool-forced", "tool-first"):
+        numbers, vectors = tool_lists(setting, cases, passages, folder)
     elif setting.search in ("rewrite", "multi-query", "hypothetical"):
         numbers, vectors = changed_lists(setting, cases, passages, folder)
     else:

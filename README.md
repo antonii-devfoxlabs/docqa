@@ -844,6 +844,53 @@ finds what `rerank` finds, and `multi-step` makes one case worse. DocQA
 keeps `rerank` as its setting, and `--decompose` and `--steps` as
 options.
 
+## Search as a tool: the model decides
+
+```bash
+uv run docqa search "Can I return a teapot I bought in the sale with a gift card?" --tool auto
+uv run docqa ask "Do you give a discount to students?" --tool first --local
+uv run docqa searches ../evals/no_search.json ../evals/several.json \
+  ../evals/no_answer.json ../evals/questions.json --tool auto
+uv run docqa compare ../evals/questions.json \
+  --setting rerank --setting tool --setting tool-forced --setting tool-first
+```
+
+`--tool` gives the model DocQA's search as a tool it may call, as in
+Level 1, Module 8 of the course (`src/docqa/tool.py`). The model decides
+whether to search, what to search for, and when it has enough. Every
+search runs as `--rerank` does and sends the model its first three
+passages. At most three searches run (`MOST_SEARCHES`); the call after
+the third offers no tool, so the model answers. `docqa search --tool`
+and `docqa ask --tool --local` ask Qwen3 1.7B on this computer, which
+takes the tool through its chat template; `docqa ask --tool` asks Claude
+through Anthropic's SDK, as `docqa ask` does, and needs
+`ANTHROPIC_API_KEY`. Each query goes to stderr, or `searched: nothing`
+when the model answered at once. Qwen3's replies are saved in
+`<documents>/.docqa/tool/`; raise `VERSION` in `tool.py` when `SYSTEM`
+or `SEARCH_TOOL` changes.
+
+`--tool` takes how the loop starts. `auto`: the model decides from the
+first call (`tool_choice` auto). `forced`: the first call must search,
+and the model writes the query (`tool_choice` tool, naming the search;
+Qwen3's reply is started with the request's first words). `first`:
+DocQA searches the customer's own words before the first call, and the
+model decides whether to search again. `evals/no_search.json` holds 12
+messages, written for the course, that need no search: thanks,
+greetings, questions about something else. `docqa searches` counts how
+often the model searched for each file.
+
+On 22 December 2026, with Qwen3 1.7B: with `auto`, it searched for
+none of the 12 messages, and also for none of 24 of the 49 labelled
+questions and 18 of the 20 questions with no answer, which it answered
+from what it knows. `rerank` found a right passage in the first 3 for
+48 of the 49 questions; `tool` 19, `tool-forced` 36 (its own short
+queries, such as "delivery policies", missed), `tool-first` 48. On
+`evals/several.json`, every needed passage was in the first 3 for 17
+cases with `rerank`, 2 with `tool`, 4 with `tool-forced` and 17 with
+`tool-first`: given the first passages, the model never searched
+again. DocQA keeps `rerank` as its setting, and `--tool` as an option:
+start it with `first` and let the model add searches.
+
 ## Read the misses
 
 ```bash
