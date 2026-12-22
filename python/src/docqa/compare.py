@@ -33,7 +33,9 @@ from docqa.search import (
 # Only for the type checker: importing sentence_transformers loads
 # PyTorch, which the keyword and BM25 settings do not need.
 if TYPE_CHECKING:
-    from sentence_transformers import SentenceTransformer
+    from sentence_transformers import CrossEncoder, SentenceTransformer
+
+    from docqa.decompose import Search
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,22 @@ SETTINGS = {
             "multi-query",
             "rerank, E5 searching the question and three versions of it",
             "multi-query",
+            E5,
+            context=True,
+        ),
+        Setting(
+            "decompose",
+            "rerank, one search for each smaller question Qwen3 1.7B"
+            " splits the question into",
+            "decompose",
+            E5,
+            context=True,
+        ),
+        Setting(
+            "multi-step",
+            "rerank, then one more search Qwen3 1.7B asks for after"
+            " reading what was found",
+            "multi-step",
             E5,
             context=True,
         ),
@@ -409,6 +427,73 @@ def changed_lists(
     return numbers, len(meaning.vectors)
 
 
+def reranked_search(
+    meaning: MeaningIndex,
+    reranker: CrossEncoder,
+    passages: list[Passage],
+    allowed: set[int],
+) -> Search:
+    """One search of the decompose and multi-step settings: E5's first
+    RERANK_DEPTH passages for a text, among the allowed ones, sorted by
+    the reranker against that same text."""
+    from docqa.embed import embed_question
+    from docqa.rerank import RERANK_DEPTH, rerank
+
+    def search(text: str) -> list[tuple[int, float]]:
+        found = nearest_allowed(
+            meaning,
+            embed_question(meaning.model, text),
+            allowed,
+            RERANK_DEPTH,
+        )
+        return rerank(
+            reranker,
+            text,
+            [(number, passages[number - 1]) for number in found],
+        )
+
+    return search
+
+
+def several_lists(
+    setting: Setting,
+    cases: list[Case],
+    passages: list[Passage],
+    folder: Path,
+) -> tuple[list[list[int]], int]:
+    """For each case, the first RANK_DEPTH passages after several searches,
+    each E5's first RERANK_DEPTH sorted by the reranker against its own
+    text: one search per smaller question (decompose), or the question,
+    then each search the model asks for after reading (multi-step). The
+    lists take turns. Also how many vectors E5 searched."""
+    from docqa.decompose import Writer, decomposed, multi_step
+    from docqa.rerank import load_reranker
+
+    allowed = allowed_by_reader(passages)
+    meaning = meaning_index(setting, passages, folder)
+    model = load_reranker()
+    writer = Writer(folder)
+    numbers = []
+    try:
+        for case in cases:
+            search = reranked_search(
+                meaning, model, passages, allowed[case.reader]
+            )
+            if setting.search == "decompose":
+                _, taken = decomposed(writer, case.question, search)
+            else:
+                _, taken = multi_step(writer, case.question, search, passages)
+            numbers.append([number for number, _ in taken[:RANK_DEPTH]])
+    finally:
+        # What the model wrote is kept, even when a run stops halfway.
+        writer.save()
+    if writer.written:
+        print(
+            f"{setting.name}: wrote {writer.written} texts", file=sys.stderr
+        )
+    return numbers, len(meaning.vectors)
+
+
 def search_lists(
     setting: Setting,
     cases: list[Case],
@@ -449,6 +534,8 @@ def search_lists(
         numbers, vectors = reranked_lists(setting, cases, passages, folder)
     elif setting.search == "route":
         numbers, vectors = routed_lists(setting, cases, passages, folder)
+    elif setting.search in ("decompose", "multi-step"):
+        numbers, vectors = several_lists(setting, cases, passages, folder)
     elif setting.search in ("rewrite", "multi-query", "hypothetical"):
         numbers, vectors = changed_lists(setting, cases, passages, folder)
     else:

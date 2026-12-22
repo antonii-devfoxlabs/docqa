@@ -7,7 +7,7 @@ import pytest
 from helpers import FakeReranker
 from sentence_transformers import CrossEncoder
 
-from docqa import cli, context, ingest, rewrite, route
+from docqa import cli, context, decompose, ingest, rewrite, route
 from docqa import rerank as rerank_module
 
 REPOSITORY = Path(__file__).parents[2]
@@ -114,6 +114,33 @@ def router_calls(
 
     monkeypatch.setattr(route, "load_router", lambda name="": None)
     monkeypatch.setattr(route, "label_scores", label_scores)
+    return calls
+
+
+@pytest.fixture(autouse=True)
+def splitter_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[tuple[str, str]]:
+    """Decomposition and multi-step retrieval ask a generator model. In
+    the tests, no model is loaded: a question with " and " in it splits
+    there into two questions on two lines, any other comes back as it is;
+    after reading, the next search is the question with " (the rest)".
+    Every ("split" or "next", question) written is kept."""
+    calls: list[tuple[str, str]] = []
+
+    def write(generator: object, prompt: str, max_tokens: int) -> str:
+        question = prompt.split("Question: ", 1)[1].split("\n")[0]
+        if prompt.startswith(decompose.SPLIT):
+            calls.append(("split", question))
+            first, _, second = question.partition(" and ")
+            if not second:
+                return question
+            return f"{first.rstrip(',')}?\n{second[0].upper()}{second[1:]}"
+        calls.append(("next", question))
+        return f"{question} (the rest)"
+
+    monkeypatch.setattr(decompose, "load_splitter", lambda name="": None)
+    monkeypatch.setattr(decompose, "write", write)
     return calls
 
 

@@ -1,0 +1,222 @@
+[
+  {
+    "question": "Can I return a teapot I bought with a gift card?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "returns-policy.md", "heading": "Unused items"},
+      {"source": "gift-cards.md", "heading": "Gift cards and sale items"}
+    ],
+    "must": ["60 days", "gift card"]
+  },
+  {
+    "question": "How much is delivery for a Harbour Large teapot to Spain?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "harbour-range.md", "heading": "Prices"},
+      {"source": "shipping.html", "heading": "Delivery charges"}
+    ],
+    "must": ["8\\.90"]
+  },
+  {
+    "question": "Is delivery free if I order two Harbour Small teapots to Germany?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "harbour-range.md", "heading": "Prices"},
+      {"source": "shipping.html", "heading": "Delivery charges"}
+    ],
+    "must": ["\\byes\\b|free"]
+  },
+  {
+    "question": "Can I use a discount code to buy a gift card, and how long does the card last?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "order-problems.md", "heading": "A discount code that did not work"},
+      {"source": "gift-cards.md", "heading": "How long a gift card lasts"}
+    ],
+    "must": ["\\bno\\b|cannot", "three years|3 years"]
+  },
+  {
+    "question": "The wrong item came. Who pays to send it back, and how many days do I have?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "returns-policy.md", "heading": "Wrong items"},
+      {"source": "order-problems.md", "heading": "The wrong item arrived"}
+    ],
+    "must": ["shop pays|prepaid", "30 days"]
+  },
+  {
+    "question": "How long does delivery to the United Kingdom take, and will I pay customs if I send something back?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "shipping.html", "heading": "Delivery times"},
+      {"source": "returns-policy.md", "heading": "Returns from outside the European Union"}
+    ],
+    "must": ["3 to 6", "return of goods"]
+  },
+  {
+    "question": "Can the Harbour teapot go in the dishwasher, and can I heat it in the microwave?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "harbour-range.md", "heading": "Care"},
+      {"source": "product-care.md", "heading": "Dishwasher and microwave"}
+    ],
+    "must": ["\\byes\\b|safe", "\\bnot\\b|\\bno\\b"]
+  },
+  {
+    "question": "My Harbour teapot is lighter blue than the photo. Is that a fault, and how long do I have to return it?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "harbour-range.md", "heading": "Why the glaze varies"},
+      {"source": "returns-policy.md", "heading": "Unused items"}
+    ],
+    "must": ["not a|normal", "60 days"]
+  },
+  {
+    "question": "Can I return a mug with my name painted on it if it arrives cracked?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "returns-policy.md", "heading": "Items that cannot be returned"},
+      {"source": "order-problems.md", "heading": "An item arrived broken"}
+    ],
+    "must": ["\\byes\\b|new one|new item"]
+  },
+  {
+    "question": "Should I warm a Harbour teapot before brewing, and can I put it on the stove to keep the tea hot?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "product-care.md", "heading": "Using a teapot"},
+      {"source": "harbour-range.md", "heading": "Care"}
+    ],
+    "must": ["warm", "\\bno\\b|not|do not"]
+  },
+  {
+    "question": "Is the chat open on Saturdays, and when can I visit the showroom?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "contact-and-hours.md", "heading": "Chat"},
+      {"source": "contact-and-hours.md", "heading": "The shop in Porto"}
+    ],
+    "must": ["Monday to Friday|\\bno\\b", "Saturday"]
+  },
+  {
+    "question": "If nobody is home when the courier comes, where does my parcel go and how long is it kept?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "shipping.html", "heading": "When nobody is at home"},
+      {"source": "shipping.html", "heading": "Delivery to a pickup point"}
+    ],
+    "must": ["pickup point", "7 days"]
+  },
+  {
+    "question": "Which bulb can I use in a linen shade, and can I hang the shade in my bathroom?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "lamp-shades.md", "heading": "Bulbs"},
+      {"source": "lamp-shades.md", "heading": "Bathrooms and kitchens"}
+    ],
+    "must": ["LED", "\\bno\\b|not"]
+  },
+  {
+    "question": "A Festival mug arrived broken. Do I send it back, and how should I wash the new one?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "order-problems.md", "heading": "An item arrived broken"},
+      {"source": "product-care.md", "heading": "Gold and silver rims"}
+    ],
+    "must": ["\\bno\\b|not need|do not", "by hand"]
+  },
+  {
+    "question": "I bought a mug in the sale. How long do I have to return it, and does the refund go to my bank?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "returns-policy.md", "heading": "Sale items"},
+      {"source": "returns-policy.md", "heading": "Refunds"}
+    ],
+    "must": ["30 days"]
+  },
+  {
+    "question": "How do I start a return as a guest, and how should I pack the teapot?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "returns-policy.md", "heading": "How to start a return"},
+      {"source": "returns-policy.md", "heading": "Packing a return"}
+    ],
+    "must": ["order number", "original box"]
+  },
+  {
+    "question": "How much does gift wrapping cost, and can the parcel go to my friend's address?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "shipping.html", "heading": "Gift wrapping"},
+      {"source": "shipping.html", "heading": "Delivering to another address"}
+    ],
+    "must": ["3 euros", "\\byes\\b|any address"]
+  },
+  {
+    "question": "Can I cancel my order after paying, and what if the bank took the payment twice?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "order-problems.md", "heading": "Changing or cancelling an order"},
+      {"source": "order-problems.md", "heading": "A payment that was taken twice"}
+    ],
+    "must": ["leaves the warehouse|left", "5 working days"]
+  },
+  {
+    "question": "What does the strainer of a Harbour teapot hold, and can I buy a new one if I lose it?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "harbour-range.md", "heading": "Tea leaves and tea bags"},
+      {"source": "product-care.md", "heading": "Lids and strainers"}
+    ],
+    "must": ["loose", "\\byes\\b|on its own"]
+  },
+  {
+    "question": "What do I do if my parcel shows no movement, and how do I reach support by phone?",
+    "kind": "several documents",
+    "passages": [
+      {"source": "order-problems.md", "heading": "The order has not arrived"},
+      {"source": "contact-and-hours.md", "heading": "Phone"}
+    ],
+    "must": ["five working days|5 working days", "220 000 000"]
+  },
+  {
+    "question": "Does Kilnworth make the teapot that holds 1.2 litres?",
+    "kind": "several documents",
+    "reader": "staff",
+    "passages": [
+      {"source": "harbour-range.md", "heading": "The two teapots"},
+      {"source": "kilnworth-price-list.md", "heading": "Teapots"}
+    ],
+    "must": ["\\bno\\b|does not|doesn't"]
+  },
+  {
+    "question": "How much does the shop pay for a teapot with a steel strainer, and what does Harbour Large sell for?",
+    "kind": "several documents",
+    "reader": "staff",
+    "passages": [
+      {"source": "kilnworth-price-list.md", "heading": "Teapots"},
+      {"source": "harbour-range.md", "heading": "Prices"}
+    ],
+    "must": ["15\\.40", "46"]
+  },
+  {
+    "question": "Can I use my staff discount on a gift card, and how long would the card last?",
+    "kind": "several documents",
+    "reader": "staff",
+    "passages": [
+      {"source": "staff-handbook.md", "heading": "Discounts for staff"},
+      {"source": "gift-cards.md", "heading": "How long a gift card lasts"}
+    ],
+    "must": ["\\bno\\b|cannot", "three years|3 years"]
+  },
+  {
+    "question": "What hours does the late support shift work, and when does the chat close?",
+    "kind": "several documents",
+    "reader": "staff",
+    "passages": [
+      {"source": "staff-handbook.md", "heading": "Working hours"},
+      {"source": "contact-and-hours.md", "heading": "Chat"}
+    ],
+    "must": ["19:00", "18:00"]
+  }
+]
