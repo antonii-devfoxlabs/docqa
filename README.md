@@ -202,6 +202,10 @@ an Anthropic API key: copy it into a file `python/.env` as
 keyword matching on purpose: Module 1 of the course ends by showing the
 questions it misses.
 
+`docqa search` shows three passages, the number `ask` reads. `--top 8`
+shows eight, with `--meaning`, `--database` or keywords: use it when you
+label a question, to find every passage that answers it.
+
 ## Embed a text
 
 ```bash
@@ -402,10 +406,11 @@ uv run docqa eval ../evals/questions.json --local
 
 A wrong answer has two possible causes: search did not find the passage
 that answers the question, or the model read it and still answered
-wrong. `docqa eval` tells them apart. `evals/questions.json` holds ten
-customer questions; each names the passages that answer it, by file and
-heading, and the patterns a right answer matches (regular expressions,
-ignoring case; every one must match). `src/docqa/evaluate.py` reads them
+wrong. `docqa eval` tells them apart. `evals/questions.json` is the main
+set of labelled questions; each names its kind, the passages that answer
+it (its label), and the patterns a right answer matches (regular
+expressions, ignoring case; every one must match). A reader other than
+a customer is named with `"reader"`. `src/docqa/evaluate.py` reads them
 and does the checks.
 
 For each question, `eval` runs three measurements: **search** (is a
@@ -419,8 +424,9 @@ without it` (not found, yet right: the model answered from somewhere
 else, or the case names the wrong passage). `--answers` prints both
 answers under each line. `--search-only` runs search alone: no model, no
 cost, in a second or two, so run it after every change to chunks, the
-embedding model or search. A case that names a passage the documents do
-not have stops the run, so a typo never reads as a miss.
+embedding model or search. After the counts, it prints how many cases
+search found of each kind. Any mistake in the cases stops the run before
+a model loads (see `docqa cases` below), so a typo never reads as a miss.
 
 The answers come from Claude Haiku 5.5, which needs an API key, or with
 `--local` from Qwen3 1.7B (`Qwen/Qwen3-1.7B`, Apache 2.0, about 4 GB,
@@ -432,6 +438,39 @@ run its eval twice. Ten questions take about two and a half minutes with
 the local model on a laptop's processor. The instruction asks for one or
 two short sentences, which a help page wants and which the patterns can
 read.
+
+## The labelled question set
+
+```bash
+uv run docqa cases ../evals/questions.json ../evals/held_out.json
+```
+
+`evals/` holds two files of cases. `questions.json` is the main set,
+which you read and tune search on. `held_out.json` is the held-out
+part: two cases of every kind, drawn by chance before any tuning, and
+run only when a version is ready. A test keeps its fingerprint, so a
+change to it is made on purpose.
+
+Each case has a **kind**, a word for what makes it hard for search:
+`plain` (the reader uses the document's words), `reworded` (other
+words), `short` (a few words, as typed in a search box), `two places`
+(two or more passages answer it), `exact term` (a code, a name or a
+number decides it), `language` (not in English), `staff` (asked by
+staff, answered by a staff-only document) and `transcript` (answered in
+the workshop transcript, whose passages share one heading).
+
+A **label** names each passage that answers the question on its own, by
+`source` and `heading`, plus a `quote` from its text when the heading
+alone names more than one passage, as in the transcript. To find every
+passage that answers a question, run `docqa search` with `--top 8`, by
+meaning (`--database`) and by keywords, and read each passage in both
+lists.
+
+`docqa cases` counts each file's cases by kind and all of them by reader,
+names the documents no case asks about, and checks every label: it must
+name exactly one passage, one its reader may read. It exits 1 on any
+mistake, on a question in both files, or on a kind one file has no case
+of. It loads no model, so it takes a second.
 
 ## Checks
 

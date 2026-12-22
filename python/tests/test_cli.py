@@ -345,6 +345,7 @@ def test_eval_refuses_a_case_whose_passage_does_not_exist(
     cases = tmp_path / "cases.json"
     item = {
         "question": "How long can I send a mug back?",
+        "kind": "reworded",
         "passages": [{"source": "returns-policy.md", "heading": "Unused"}],
         "must": ["60 days"],
     }
@@ -355,3 +356,148 @@ def test_eval_refuses_a_case_whose_passage_does_not_exist(
         "docqa: no passage returns-policy.md, Unused for: "
         "How long can I send a mug back?"
     )
+
+
+def write_set(path: Path, items: list[dict[str, Any]]) -> Path:
+    path.write_text(json.dumps(items), encoding="utf-8")
+    return path
+
+
+def a_case(question: str, kind: str, heading: str) -> dict[str, Any]:
+    return {
+        "question": question,
+        "kind": kind,
+        "passages": [{"source": "returns-policy.md", "heading": heading}],
+        "must": [],
+    }
+
+
+def test_cases_counts_each_file_by_kind_and_names_the_gaps(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    main_set = write_set(
+        tmp_path / "main.json",
+        [
+            a_case("How long for a sale item?", "plain", "Sale items"),
+            a_case("Can I send a mug back?", "reworded", "Unused items"),
+        ],
+    )
+    held_out = write_set(
+        tmp_path / "held.json",
+        [a_case("Who pays postage?", "plain", "Return postage")],
+    )
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "cases",
+            str(main_set),
+            str(held_out),
+            "--documents",
+            str(documents),
+        )
+    assert stopped.value.code == 1
+    printed = capsys.readouterr()
+    lines = printed.out.splitlines()
+    assert lines[0] == "kind               main       held"
+    assert lines[1] == "plain                 1          1"
+    assert lines[2] == "reworded              1          0"
+    assert lines[9] == "total                 2          1"
+    assert lines[10] == "readers: customer 3"
+    assert lines[11].startswith("documents no case asks about: contact-")
+    assert "returns-policy.md" not in lines[11]
+    assert "docqa: held: no case of the kind reworded" in printed.err
+
+
+def test_cases_refuses_a_question_in_both_files(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    item = a_case("How long for a sale item?", "plain", "Sale items")
+    main_set = write_set(tmp_path / "main.json", [item])
+    held_out = write_set(tmp_path / "held.json", [item])
+    with pytest.raises(SystemExit):
+        run(
+            monkeypatch,
+            "cases",
+            str(main_set),
+            str(held_out),
+            "--documents",
+            str(documents),
+        )
+    assert (
+        "docqa: in main and held: How long for a sale item?"
+        in capsys.readouterr().err
+    )
+
+
+def test_cases_names_a_case_without_a_kind(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    item = a_case("Q?", "plain", "Sale items")
+    del item["kind"]
+    cases = write_set(tmp_path / "main.json", [item])
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "cases", str(cases), "--documents", str(documents))
+    assert stopped.value.code == f"docqa: a case in {cases} has no 'kind'"
+
+
+def test_the_course_set_passes_cases(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    evals = Path(__file__).parents[2] / "evals"
+    files = [str(evals / "questions.json"), str(evals / "held_out.json")]
+    run(monkeypatch, "cases", *files, "--documents", str(documents))
+    out = capsys.readouterr().out
+    assert "documents no case asks about: none" in out
+
+
+def test_search_top_shows_as_many_passages_as_asked(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    question = "How much is delivery to Spain?"
+    run(monkeypatch, "search", question, "--documents", str(documents))
+    assert len(capsys.readouterr().out.splitlines()) == 3
+    run(
+        monkeypatch,
+        "search",
+        question,
+        "--top",
+        "8",
+        "--documents",
+        str(documents),
+    )
+    assert len(capsys.readouterr().out.splitlines()) == 8
+
+
+def test_search_top_below_one_is_refused(
+    monkeypatch: pytest.MonkeyPatch, documents: Path
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "search",
+            "mugs",
+            "--top",
+            "0",
+            "--documents",
+            str(documents),
+        )
+    assert stopped.value.code == "docqa: --top must be 1 or more"
