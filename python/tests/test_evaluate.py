@@ -1,63 +1,119 @@
+import hashlib
 import json
 from pathlib import Path
 
 from helpers import read_all
 
 from docqa.evaluate import (
+    KINDS,
     Case,
+    Label,
+    kind_counts,
     labelled,
     load_cases,
+    matches,
+    problems,
     right,
     search_found,
     verdict,
 )
-from docqa.ingest import Metadata, Passage
+from docqa.ingest import Metadata, Passage, without_duplicates
 
 REPOSITORY = Path(__file__).parents[2]
+EVALS = REPOSITORY / "evals"
 META = Metadata("Returns policy", "2026-12-01", "", "public")
+STAFF = Metadata("Staff handbook", "2025-02-10", "", "staff")
 UNUSED = Passage("returns-policy.md", "Unused items", "60 days.", META)
 SALE = Passage("returns-policy.md", "Sale items", "30 days.", META)
 BROKEN = Passage("returns-policy.md", "Broken items", "14 days.", META)
-CASE = Case(
-    question="How long can I send a mug back?",
-    reader="customer",
-    passages=[("returns-policy.md", "Unused items")],
-    must=["60 days"],
+HOLIDAYS = Passage("staff-handbook.md", "Holidays", "25 days.", STAFF)
+TALK = "Live from the workshop: your questions"
+GLAZE = Passage("workshop-live-qa.md", TALK, "It is free of\nlead.", META)
+KILN = Passage("workshop-live-qa.md", TALK, "It gets to 1,240 C.", META)
+STORE = [SALE, UNUSED, BROKEN, HOLIDAYS, GLAZE, KILN]
+
+
+def label(source: str, heading: str, quote: str = "") -> Label:
+    return Label(source=source, heading=heading, quote=quote)
+
+
+def case(
+    question: str,
+    passages: list[Label],
+    kind: str = "plain",
+    reader: str = "customer",
+) -> Case:
+    return Case(question, kind, reader, passages, must=[])
+
+
+CASE = case(
+    "How long can I send a mug back?",
+    [label("returns-policy.md", "Unused items")],
+    kind="reworded",
 )
 
 
-def test_a_case_is_read_with_its_passages_as_file_and_heading(
-    tmp_path: Path,
-) -> None:
+def test_a_case_is_read_with_its_kind_and_labels(tmp_path: Path) -> None:
     path = tmp_path / "cases.json"
     item = {
-        "question": "How many days of holiday do I get?",
+        "question": "Is the blue glaze safe to drink from?",
+        "kind": "transcript",
         "reader": "staff",
-        "passages": [{"source": "staff-handbook.md", "heading": "Holidays"}],
-        "must": ["25 days"],
+        "passages": [
+            {
+                "source": "workshop-live-qa.md",
+                "heading": TALK,
+                "quote": "lead",
+            }
+        ],
+        "must": ["lead"],
     }
     path.write_text(json.dumps([item]), encoding="utf-8")
     assert load_cases(path) == [
         Case(
-            question="How many days of holiday do I get?",
+            question="Is the blue glaze safe to drink from?",
+            kind="transcript",
             reader="staff",
-            passages=[("staff-handbook.md", "Holidays")],
-            must=["25 days"],
+            passages=[label("workshop-live-qa.md", TALK, "lead")],
+            must=["lead"],
         )
     ]
 
 
-def test_a_case_without_a_reader_is_asked_by_a_customer(
-    tmp_path: Path,
-) -> None:
+def test_a_label_without_a_quote_gets_an_empty_one(tmp_path: Path) -> None:
     path = tmp_path / "cases.json"
-    item = {"question": "Q?", "passages": [], "must": []}
+    item = {
+        "question": "Q?",
+        "kind": "plain",
+        "passages": [{"source": "returns-policy.md", "heading": "Sale"}],
+        "must": [],
+    }
     path.write_text(json.dumps([item]), encoding="utf-8")
-    assert load_cases(path)[0].reader == "customer"
+    [loaded] = load_cases(path)
+    assert loaded.reader == "customer"
+    assert loaded.passages == [label("returns-policy.md", "Sale", "")]
+
+
+def test_a_quote_picks_one_passage_under_a_shared_heading() -> None:
+    glaze = label("workshop-live-qa.md", TALK, "free of lead")
+    assert matches(GLAZE, glaze)
+    assert not matches(KILN, glaze)
+
+
+def test_a_label_without_a_quote_matches_every_passage_of_its_heading() -> (
+    None
+):
+    talk = label("workshop-live-qa.md", TALK)
+    assert matches(GLAZE, talk)
+    assert matches(KILN, talk)
+
+
+def test_a_quote_matches_across_a_line_break_in_the_file() -> None:
+    assert matches(GLAZE, label("workshop-live-qa.md", TALK, "free of lead"))
 
 
 def test_labelled_gives_the_passages_the_case_names() -> None:
-    assert labelled([SALE, UNUSED, BROKEN], CASE) == [UNUSED]
+    assert labelled(STORE, CASE) == [UNUSED]
 
 
 def test_search_found_it_when_any_result_is_a_named_passage() -> None:
@@ -75,15 +131,69 @@ def test_a_passage_from_another_file_with_the_same_heading_is_a_miss() -> (
     assert not search_found(CASE, [other])
 
 
+def test_a_well_labelled_case_has_no_problems() -> None:
+    glaze = case("Safe?", [label("workshop-live-qa.md", TALK, "lead")])
+    assert problems([CASE, glaze], STORE) == []
+
+
+def test_problems_names_a_label_that_matches_no_passage() -> None:
+    wrong = case("Q?", [label("returns-policy.md", "Unused")])
+    assert problems([wrong], STORE) == [
+        "no passage returns-policy.md, Unused for: Q?"
+    ]
+
+
+def test_problems_asks_for_a_quote_when_a_label_matches_two() -> None:
+    talk = case("Safe?", [label("workshop-live-qa.md", TALK)])
+    assert problems([talk], STORE) == [
+        f"2 passages match workshop-live-qa.md, {TALK}; "
+        "add a quote for: Safe?"
+    ]
+
+
+def test_problems_names_a_label_its_reader_may_not_read() -> None:
+    holidays = case("Holidays?", [label("staff-handbook.md", "Holidays")])
+    assert problems([holidays], STORE) == [
+        "a customer may not read staff-handbook.md, Holidays: Holidays?"
+    ]
+    as_staff = case(
+        "Holidays?", [label("staff-handbook.md", "Holidays")], reader="staff"
+    )
+    assert problems([as_staff], STORE) == []
+
+
+def test_problems_names_an_unknown_kind_and_reader_and_no_label() -> None:
+    assert problems([case("A?", [], kind="tricky")], STORE) == [
+        "no kind tricky: A?",
+        "no passages named for: A?",
+    ]
+    assert problems([case("B?", [], reader="stockist")], STORE) == [
+        "no reader stockist: B?"
+    ]
+
+
+def test_problems_names_a_question_asked_twice() -> None:
+    assert problems([CASE, CASE], STORE) == [
+        "asked twice: How long can I send a mug back?"
+    ]
+
+
+def test_kind_counts_shows_a_kind_with_no_case_as_zero() -> None:
+    counts = kind_counts([CASE, CASE])
+    assert list(counts) == list(KINDS)
+    assert counts["reworded"] == 2
+    assert counts["plain"] == 0
+
+
 def test_an_answer_is_right_when_it_matches_every_pattern() -> None:
-    case = Case("Q?", "customer", [], ["LED", "10 ?(W|watts)"])
-    assert right("Use an LED bulb of up to 10 watts [1].", case)
-    assert not right("Use an LED bulb [1].", case)
+    led = Case("Q?", "plain", "customer", [], ["LED", "10 ?(W|watts)"])
+    assert right("Use an LED bulb of up to 10 watts [1].", led)
+    assert not right("Use an LED bulb [1].", led)
 
 
 def test_patterns_ignore_case() -> None:
-    case = Case("Q?", "customer", [], ["\\byes\\b"])
-    assert right("Yes, it is safe in the dishwasher [1].", case)
+    dishwasher = Case("Q?", "plain", "customer", [], ["\\byes\\b"])
+    assert right("Yes, it is safe in the dishwasher [1].", dishwasher)
 
 
 def test_each_verdict_names_the_half_that_failed() -> None:
@@ -93,9 +203,39 @@ def test_each_verdict_names_the_half_that_failed() -> None:
     assert verdict(False, True) == "right without it"
 
 
-def test_every_case_in_the_question_file_names_real_passages() -> None:
-    passages = read_all(REPOSITORY / "documents")
-    for case in load_cases(REPOSITORY / "evals" / "questions.json"):
-        assert len(labelled(passages, case)) == len(case.passages), (
-            case.question
-        )
+# The real set: both files, against the real documents.
+
+
+def real_passages() -> list[Passage]:
+    passages, _ = without_duplicates(read_all(REPOSITORY / "documents"))
+    return passages
+
+
+def test_every_case_in_both_files_has_no_problems() -> None:
+    passages = real_passages()
+    for name in ["questions.json", "held_out.json"]:
+        assert problems(load_cases(EVALS / name), passages) == [], name
+
+
+def test_every_kind_has_cases_in_both_files() -> None:
+    for name in ["questions.json", "held_out.json"]:
+        counts = kind_counts(load_cases(EVALS / name))
+        assert all(counts[kind] > 0 for kind in KINDS), name
+
+
+def test_no_question_is_in_both_files() -> None:
+    main = {case.question for case in load_cases(EVALS / "questions.json")}
+    held_out = load_cases(EVALS / "held_out.json")
+    assert [case.question for case in held_out if case.question in main] == []
+
+
+def test_the_held_out_part_is_unchanged() -> None:
+    # The held-out cases are run, never tuned on. Changing one means
+    # changing this fingerprint on purpose, in the same commit.
+    data = (EVALS / "held_out.json").read_bytes()
+    assert hashlib.sha256(data).hexdigest() == HELD_OUT_FINGERPRINT
+
+
+HELD_OUT_FINGERPRINT = (
+    "9cf4fe8f3535a5e416aa6c1f9d92631e239dce38b7ac18b636125926232a7736"
+)

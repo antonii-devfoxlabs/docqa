@@ -1,0 +1,139 @@
+[
+  {
+    "question": "How do I clean a paper lamp shade?",
+    "kind": "plain",
+    "passages": [{"source": "lamp-shades.md", "heading": "Cleaning"}],
+    "must": ["brush"]
+  },
+  {
+    "question": "How much does gift wrapping cost?",
+    "kind": "plain",
+    "passages": [{"source": "shipping.html", "heading": "Gift wrapping"}],
+    "must": ["3 euros|€ ?3\\b|three euros"]
+  },
+  {
+    "question": "My mug leaves a grey mark on the table. Why?",
+    "kind": "reworded",
+    "passages": [
+      {"source": "product-care.md", "heading": "Rings under a mug"}
+    ],
+    "must": ["clay"]
+  },
+  {
+    "question": "My parcel never showed up. What should I do?",
+    "kind": "reworded",
+    "passages": [
+      {"source": "order-problems.md", "heading": "The order has not arrived"},
+      {"source": "shipping.html", "heading": "Tracking an order"}
+    ],
+    "must": ["tracking"]
+  },
+  {
+    "question": "parcel tracking",
+    "kind": "short",
+    "passages": [{"source": "shipping.html", "heading": "Tracking an order"}],
+    "must": ["tracking link|link"]
+  },
+  {
+    "question": "showroom opening hours",
+    "kind": "short",
+    "passages": [
+      {"source": "contact-and-hours.md", "heading": "The shop in Porto"}
+    ],
+    "must": ["11(:00)?", "17(:00)?|5 ?pm"]
+  },
+  {
+    "question": "How long does a refund take once you have my return?",
+    "kind": "two places",
+    "passages": [
+      {"source": "returns-policy.md", "heading": "Refunds"},
+      {"source": "returns-policy.md", "heading": "Exchanges"}
+    ],
+    "must": ["14 days"]
+  },
+  {
+    "question": "Can a Festival mug go in the microwave?",
+    "kind": "two places",
+    "passages": [
+      {"source": "product-care.md", "heading": "Dishwasher and microwave"},
+      {"source": "product-care.md", "heading": "Gold and silver rims"}
+    ],
+    "must": ["\\bno\\b|never|not"]
+  },
+  {
+    "question": "What does a 409 from the stockist API mean?",
+    "kind": "exact term",
+    "passages": [{"source": "stockist-api.md", "heading": "Errors"}],
+    "must": ["already_packed|too late|packed"]
+  },
+  {
+    "question": "What does the error boxes_too_few mean?",
+    "kind": "exact term",
+    "passages": [
+      {"source": "stockist-api.md", "heading": "Errors"},
+      {
+        "source": "stockist-api.md",
+        "heading": "Placing an order > Create an order"
+      }
+    ],
+    "must": ["four boxes|4 boxes"]
+  },
+  {
+    "question": "Quanto custa o envio para Portugal?",
+    "kind": "language",
+    "passages": [{"source": "shipping.html", "heading": "Delivery charges"}],
+    "must": ["4[.,]90"]
+  },
+  {
+    "question": "A minha caneca chegou partida. O que devo fazer?",
+    "kind": "language",
+    "passages": [
+      {"source": "order-problems.md", "heading": "An item arrived broken"},
+      {"source": "returns-policy.md", "heading": "Broken items"}
+    ],
+    "must": ["photo|foto|14"]
+  },
+  {
+    "question": "Is Saturday work in the showroom paid more?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [{"source": "staff-handbook.md", "heading": "Working hours"}],
+    "must": ["one and a half|1\\.5"]
+  },
+  {
+    "question": "What does Kilnworth charge for each delivery?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Order sizes and delivery"
+      }
+    ],
+    "must": ["\\b180\\b"]
+  },
+  {
+    "question": "Do you sell plates to match the mugs?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "We do not make plates"
+      }
+    ],
+    "must": ["\\bno\\b|do not|don't"]
+  },
+  {
+    "question": "How hot does the kiln get?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "1,240 degrees"
+      }
+    ],
+    "must": ["1[,.]?240"]
+  }
+]

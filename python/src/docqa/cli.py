@@ -17,8 +17,12 @@ from docqa.database import (
     switch_tables,
 )
 from docqa.evaluate import (
+    KINDS,
+    Case,
+    kind_counts,
     labelled,
     load_cases,
+    problems,
     right,
     search_found,
     verdict,
@@ -48,6 +52,19 @@ from docqa.store import load_store, refresh, store_path, stored_passages
 # PyTorch, which ingest and keyword search do not need.
 if TYPE_CHECKING:
     from sentence_transformers import SentenceTransformer
+
+
+def read_cases(path: Path) -> list[Case]:
+    """The cases in a file; stop with a message when it cannot be read or
+    a case lacks a field."""
+    try:
+        return load_cases(path)
+    except OSError as error:
+        sys.exit(f"docqa: cannot read {path}: {error.strerror}")
+    except ValueError as error:
+        sys.exit(f"docqa: {path} is not valid JSON: {error}")
+    except KeyError as error:
+        sys.exit(f"docqa: a case in {path} has no {error}")
 
 
 def check_folder(folder: Path) -> None:
@@ -123,22 +140,17 @@ def evaluate_cases(options: argparse.Namespace) -> None:
     # Imported here, so ingest and keyword search never wait for PyTorch.
     from docqa.embed import MODEL, embed_question, load_model
 
-    cases = load_cases(options.cases)
+    cases = read_cases(options.cases)
     passages = read_store(options.documents)
-    for case in cases:
-        if case.reader not in READERS:
-            sys.exit(f"docqa: no reader {case.reader}: {case.question}")
-        names = {(p.source, p.heading) for p in labelled(passages, case)}
-        for source, heading in case.passages:
-            if (source, heading) not in names:
-                sys.exit(
-                    f"docqa: no passage {source}, {heading} for: "
-                    f"{case.question}"
-                )
+    # A wrong label would score search wrongly, so a set with a mistake
+    # stops here, before any model loads.
+    for problem in problems(cases, passages):
+        sys.exit(f"docqa: {problem}")
     model = load_model(MODEL)
     answer = None if options.search_only else answerer(options.local)
     load_dotenv(find_dotenv(usecwd=True))
     counts = {"found": 0, "given": 0, "whole": 0}
+    found_by_kind = kind_counts([])
     verdicts: dict[str, int] = {}
     if answer is not None:
         print("search  given  whole  question")
@@ -152,6 +164,7 @@ def evaluate_cases(options: argparse.Namespace) -> None:
                 results = [passages[number - 1] for number, _ in ranked]
                 was_found = search_found(case, results)
                 counts["found"] += was_found
+                found_by_kind[case.kind] += was_found
                 searched = "found " if was_found else "missed"
                 if answer is None:
                     print(f"{searched}  {case.question}")
@@ -180,12 +193,62 @@ def evaluate_cases(options: argparse.Namespace) -> None:
         sys.exit("docqa: no vectors in the database yet; run: docqa db")
     total = len(cases)
     print(f"search found the passage: {counts['found']} of {total}")
+    # By kind, so a kind search handles badly shows even when the total
+    # looks fine.
+    for kind, cases_of_kind in kind_counts(cases).items():
+        if cases_of_kind:
+            print(f"  {kind:<12} {found_by_kind[kind]:>2} of {cases_of_kind}")
     if answer is None:
         return
     print(f"model right, given the passage: {counts['given']} of {total}")
     print(f"whole pipeline right: {counts['whole']} of {total}")
     order = ["works", "model failed", "search missed", "right without it"]
     print(", ".join(f"{name} {verdicts.get(name, 0)}" for name in order))
+
+
+def count_cases(options: argparse.Namespace) -> None:
+    """Count each file's cases by kind, and all of them by reader; name
+    the documents no case asks about. Stop on any mistake in the cases,
+    on a question in two files, and on a kind one file has no case of."""
+    passages = read_store(options.documents)
+    sets = {}
+    for path in options.files:
+        sets[path.stem] = read_cases(path)
+    mistakes = []
+    first_file: dict[str, str] = {}
+    for name, cases in sets.items():
+        mistakes += [
+            f"{name}: {problem}" for problem in problems(cases, passages)
+        ]
+        for case in cases:
+            before = first_file.setdefault(case.question, name)
+            if before != name:
+                mistakes.append(f"in {before} and {name}: {case.question}")
+    counts = {name: kind_counts(cases) for name, cases in sets.items()}
+    print(f"{'kind':<12}" + "".join(f"{name:>11}" for name in sets))
+    for kind in KINDS:
+        row = "".join(f"{counts[name][kind]:>11}" for name in sets)
+        print(f"{kind:<12}{row}")
+        for name in sets:
+            if counts[name][kind] == 0:
+                mistakes.append(f"{name}: no case of the kind {kind}")
+    totals = "".join(f"{len(cases):>11}" for cases in sets.values())
+    print(f"{'total':<12}{totals}")
+    every_case = [case for cases in sets.values() for case in cases]
+    readers: dict[str, int] = {}
+    for case in every_case:
+        readers[case.reader] = readers.get(case.reader, 0) + 1
+    print(
+        "readers: "
+        + ", ".join(f"{reader} {count}" for reader, count in readers.items())
+    )
+    asked = {label.source for case in every_case for label in case.passages}
+    unasked = sorted({passage.source for passage in passages} - asked)
+    print("documents no case asks about:", ", ".join(unasked) or "none")
+    for mistake in mistakes:
+        print(f"docqa: {mistake}", file=sys.stderr)
+    if mistakes:
+        sys.exit(1)
 
 
 def main() -> None:
@@ -251,6 +314,14 @@ def main() -> None:
             help="only passages from this file; give it again for more",
         )
         command.add_argument("--model", help=model_help)
+        if name == "search":
+            command.add_argument(
+                "--top",
+                type=int,
+                default=3,
+                help="how many passages to show (default: 3, the number "
+                "ask reads)",
+            )
         if name == "ask":
             command.add_argument(
                 "--local",
@@ -282,6 +353,19 @@ def main() -> None:
         "--answers",
         action="store_true",
         help="print both answers under each case",
+    )
+    cases_command = commands.add_parser(
+        "cases",
+        help="count the cases of each file by kind, and check every label",
+    )
+    cases_command.add_argument(
+        "files", type=Path, nargs="+", help="the cases' JSON files"
+    )
+    cases_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
     )
     map_command = commands.add_parser(
         "map", help="draw the passages as points on a flat map, in a file"
@@ -545,6 +629,10 @@ def main() -> None:
         evaluate_cases(options)
         return
 
+    if options.command == "cases":
+        count_cases(options)
+        return
+
     passages = read_store(options.documents)
     groups = READERS[options.reader]
     sources = options.source
@@ -561,6 +649,11 @@ def main() -> None:
     allowed = allowed_numbers(passages, groups, sources)
     if not allowed:
         sys.exit(f"docqa: a {options.reader} may read none of these passages")
+    # Ask reads three passages; a search can show more, to find every
+    # passage that answers a question when you label it.
+    top = options.top if options.command == "search" else 3
+    if top < 1:
+        sys.exit("docqa: --top must be 1 or more")
     # Each result: the passage number, and how close it is, as text.
     found: list[tuple[int, str]] = []
     if options.database:
@@ -574,7 +667,7 @@ def main() -> None:
         try:
             with psycopg.connect(database_url()) as connection:
                 ranked = nearest_parents_in(
-                    connection, question, groups=groups, sources=sources
+                    connection, question, top, groups=groups, sources=sources
                 )
         except psycopg.OperationalError as error:
             sys.exit(f"docqa: cannot reach the database: {error}")
@@ -605,13 +698,13 @@ def main() -> None:
                 kept_vectors.append(vector)
                 kept_parents.append(parent)
         for number, score in nearest_parents(
-            question, kept_vectors, kept_parents
+            question, kept_vectors, kept_parents, k=top
         ):
             found.append((number, f"{score:.3f}"))
     else:
         index = build_index(passages)
         for number, shared in search(
-            index, options.question, allowed=allowed
+            index, options.question, k=top, allowed=allowed
         ):
             word = "word" if shared == 1 else "words"
             found.append((number, f"{shared} {word}"))

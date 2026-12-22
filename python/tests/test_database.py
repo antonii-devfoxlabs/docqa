@@ -631,6 +631,7 @@ def write_cases(folder: Path) -> Path:
     items = [
         {
             "question": "How long can I send a mug back?",
+            "kind": "reworded",
             "passages": [
                 {"source": "returns-policy.md", "heading": "Unused items"}
             ],
@@ -638,6 +639,7 @@ def write_cases(folder: Path) -> Path:
         },
         {
             "question": "Do you deliver to Brazil?",
+            "kind": "plain",
             "passages": [
                 {
                     "source": "shipping.html",
@@ -689,15 +691,21 @@ def test_eval_search_only_prints_each_case_and_the_count(
     main()
     lines = capsys.readouterr().out.splitlines()
     expected = []
-    hits = 0
+    hits = {}
     for question, heading in [
         ("How long can I send a mug back?", "Unused items"),
         ("Do you deliver to Brazil?", "Where the shop delivers"),
     ]:
         hit = heading in found_by_search(question, documents)
-        hits += hit
+        hits[question] = int(hit)
         expected.append(f"{'found ' if hit else 'missed'}  {question}")
-    assert lines == [*expected, f"search found the passage: {hits} of 2"]
+    total = sum(hits.values())
+    assert lines == [
+        *expected,
+        f"search found the passage: {total} of 2",
+        f"  plain        {hits['Do you deliver to Brazil?']:>2} of 1",
+        f"  reworded     {hits['How long can I send a mug back?']:>2} of 1",
+    ]
 
 
 def test_eval_runs_each_case_given_the_passage_and_through_search(
@@ -746,8 +754,8 @@ def test_eval_runs_each_case_given_the_passage_and_through_search(
             line
             == f"{'found ' if hit else 'missed'}  right  {whole}  " + question
         )
-    assert lines[3:] == [
-        f"search found the passage: {found_count} of 2",
+    assert lines[3] == f"search found the passage: {found_count} of 2"
+    assert lines[6:] == [
         "model right, given the passage: 2 of 2",
         f"whole pipeline right: {found_count} of 2",
         f"works {found_count}, model failed 0, "
