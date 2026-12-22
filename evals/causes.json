@@ -1,0 +1,69 @@
+[
+  {
+    "question": "Do you deliver to Brazil?",
+    "causes": [
+      "passage"
+    ],
+    "note": "The passage names the regions the shop delivers to and says it does not deliver outside Europe. It never names a country outside them, so a question about one country finds the delivery passages that share its other words. Asked as 'Do you deliver outside Europe?', search finds it first."
+  },
+  {
+    "question": "Can it come on Saturday?",
+    "causes": [
+      "question",
+      "passage"
+    ],
+    "note": "'It' names nothing: asked as 'Can my order be delivered on a Saturday?', the passage comes fourth. The passage speaks of working days and never names a day of the week: 'Do you deliver at weekends?' finds it first."
+  },
+  {
+    "question": "Can I swap a mug for one in a different colour?",
+    "causes": [
+      "model"
+    ],
+    "note": "The passage says it plainly: 'The shop does not swap one item for another directly.' Keywords find it third, by 'swap'. E5 and Qwen3-Embedding-0.6B put the workshop talk first, where 'mug' and 'colour' come again and again."
+  },
+  {
+    "question": "Entregam no Brasil?",
+    "causes": [
+      "passage",
+      "model"
+    ],
+    "note": "The same gap as 'Do you deliver to Brazil?', in Portuguese. Asked in the passage's terms, 'Entregam fora da Europa?', E5 still puts it fourth; Qwen3-Embedding-0.6B puts it first."
+  },
+  {
+    "question": "What is the contact email for ordering mugs and teapots?",
+    "causes": [
+      "question"
+    ],
+    "note": "The passage gives an email for cafés, restaurants and shops that buy in large numbers. The question leaves out who is ordering, and a customer orders on the website. Asked with who and how many, search finds it first."
+  },
+  {
+    "question": "What is the minimum duration for which prices are set in the shop?",
+    "causes": [
+      "question",
+      "chunk"
+    ],
+    "note": "The prices are Kilnworth's, not the shop's: 'How long does Kilnworth keep its prices?' finds the passage first. Its chunk's context line says only 'about the price list', while the gift cards' line adds a 'duration' their text never mentions. Without the lines, E5 puts it second."
+  },
+  {
+    "question": "How do I return an item I don't want?",
+    "causes": [
+      "label",
+      "model"
+    ],
+    "note": "The label named only 'Exchanges'; 'How to start a return' answers the question on its own and was added. Search still puts both below three other returns passages that use the same words."
+  },
+  {
+    "question": "Can I track when my return was received?",
+    "causes": [
+      "chunk"
+    ],
+    "note": "The passage answers it in its second sentence. Its chunk's context line says the chunk is about refund details. Whole passages by Granite find it first; E5's children without lines put it second."
+  },
+  {
+    "question": "What is the best way to clean the mugs without damaging them?",
+    "causes": [
+      "label"
+    ],
+    "note": "The label named only the workshop talk. 'Hand washing' and 'Dishwasher and microwave', the first two results, answer it on their own and were added."
+  }
+]

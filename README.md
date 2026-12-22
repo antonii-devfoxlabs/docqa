@@ -586,6 +586,43 @@ and `docqa search --database` stop with `the database holds vectors of
 one model finds nothing true among another's vectors, though both have
 384 numbers.
 
+## Read the misses
+
+```bash
+uv run docqa misses ../evals/questions.json ../evals/synthetic.json
+uv run docqa misses ../evals/questions.json --detail
+```
+
+A score says how often search misses; `docqa misses` shows which cases
+and why. It searches the cases you tune on with one setting (`e5`, DocQA's
+own, unless `--setting` names another that searches by meaning) and
+prints each case none of whose labelled passages came in the first three:
+the place of the first one in the first ten (`-` when it is not there),
+the place and cosine of its best chunk among every chunk the reader may
+read, the cosine of the chunk that came first, and the causes written
+down for it. `--detail` prints the first three chunks and the labelled
+passage's best one under each miss, the context line apart from the text.
+
+The causes live in `evals/causes.json`, one record per miss you read: the
+question, its causes and a note in plain words. A cause is one of
+`label` (the case names too few passages, or the wrong ones), `question`
+(it does not say what it means), `passage` (the document does not say
+the answer in the words people ask with), `chunk` (what search embeds of
+the passage, its child or its context line, hides the answer) and `model`
+(question, passage and chunk are plain, and the embedding model still
+ranks others first). A miss can have two. `docqa misses` counts them, says
+how many misses have no cause yet, and names a case whose cause is written
+down but which search finds now, so a change to search shows what it
+fixed.
+
+It refuses `held_out.json`: reading a held-out miss makes that case one
+you tune on. Read only the held-out part's counts, with `docqa compare`.
+
+Reading the misses of 22 December 2026 found eight on the 225 tuning
+cases with E5, and two labels that named too few passages, fixed in
+`synthetic.json`; one of those two cases is found now. The causes:
+question 3, passage 3, model 3, chunk 2, label 1.
+
 ## Checks
 
 ```bash
