@@ -9,6 +9,7 @@ from test_similarity import MapModel
 
 from docqa import embed as embed_module
 from docqa.cli import main
+from docqa.embed import MODEL
 from docqa.ingest import CHILD_WORDS, Metadata, Passage, child_chunks
 from docqa.parents import children, nearest_parents
 from docqa.vectors import vectors_path
@@ -130,5 +131,5 @@ def test_search_and_map_keep_their_own_vectors(
     capsys.readouterr()
     run(monkeypatch, "search", "mug", "--meaning", "--documents", folder)
     assert capsys.readouterr().err == ""
-    assert vectors_path(documents, GRANITE).is_file()
-    assert vectors_path(documents, GRANITE, "children").is_file()
+    assert vectors_path(documents, MODEL).is_file()
+    assert vectors_path(documents, MODEL, "children").is_file()

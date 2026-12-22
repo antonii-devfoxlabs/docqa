@@ -78,8 +78,7 @@ def test_sizes_counts_every_passage(
     lengths = sorted(words(passage_text(p)) for p in read_all(documents))
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == (
-        "125 passages, in tokens of "
-        "ibm-granite/granite-embedding-107m-multilingual"
+        "125 passages, in tokens of intfloat/multilingual-e5-small"
     )
     middle = lengths[len(lengths) // 2]
     assert lines[1] == (
@@ -140,10 +139,7 @@ def test_sizes_names_the_model_it_counts_with(
         "--model",
         other,
     )
-    assert loaded == [
-        "ibm-granite/granite-embedding-107m-multilingual",
-        other,
-    ]
+    assert loaded == ["intfloat/multilingual-e5-small", other]
     assert f"12 files, in tokens of {other}" in capsys.readouterr().out
 
 

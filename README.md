@@ -56,15 +56,16 @@ most that many words (`split_blocks` and `pack_blocks` in
 whole. A longer block, a run of text with no marks such as the transcript,
 is cut where its topic changes: into sentences, then each gap between two
 sentences gets a score, how alike in meaning the `WINDOW` sentences (3)
-before it and after it are, from the embedding model (`gap_scores`). The
+before it and after it are, from Granite, DocQA's first embedding model
+(`gap_scores`). The
 block is cut at its lowest-scoring gap, and each side the same way, until
 every piece has at most `TOPIC_WORDS` words, and no cut leaves fewer than
 `MIN_WORDS` words (30) on either side (`cut_at_weakest`). Only a sentence
 longer than that is cut into fixed-size chunks of `CHUNK_WORDS` words, each
 starting with the last `OVERLAP_WORDS` words (20) of the chunk before it
-(`fixed_chunks`). Every chunk keeps its section's heading. Two
-hundred English words are about 260 of Granite's tokens, inside the
-512 it reads; `docqa sizes` checks it. It names every file it skipped,
+(`fixed_chunks`). Every chunk keeps its section's heading. The longest
+passage is 321 tokens of the search model, inside the 512 it reads;
+`docqa sizes` checks it. It names every file it skipped,
 with the reason: Word files are not read.
 
 The passages are the **parents**: what the model reads when it answers.
@@ -212,17 +213,25 @@ label a question, to find every passage that answers it.
 uv run docqa embed "How long can I send a mug back?"
 ```
 
-turns the text into a vector with an embedding model,
+turns the text into a vector with DocQA's embedding model,
+[multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small)
+(E5 for short; open weights, MIT licence), and prints how many numbers the
+vector has, the model's name and the first eight numbers. The model runs
+on your computer: the first run downloads it from Hugging Face (about
+490 MB) and keeps it in the download cache, so later runs do not download
+it again. Every text gives 384 numbers, a one-word text and a whole
+passage alike; texts with the same meaning get vectors that lie close
+together, even when they share no word. The model reads about a hundred
+languages, so a question in Portuguese finds the English passage that
+answers it.
+
+Until `docqa compare` (below) measured both, DocQA searched with
 [granite-embedding-107m-multilingual](https://huggingface.co/ibm-granite/granite-embedding-107m-multilingual)
-(open weights, Apache 2.0 licence), and prints how many numbers the vector
-has, the model's name and the first eight numbers. The model runs on your
-computer: the first run downloads it from Hugging Face (about 220 MB) and
-keeps it in the download cache, so later runs do not download it again.
-Every text gives 384 numbers, a one-word text and a whole passage alike;
-texts with the same meaning get vectors that lie close together, even when
-they share no word. The model reads twelve languages (English, Portuguese,
-Spanish, French, German and seven more), so a question in Portuguese finds
-the English passage that answers it. `--model` names another
+(Granite; Apache 2.0, about 220 MB). Two parts still use Granite, because
+their numbers were set with it: ingest cuts a long run of text where
+Granite's scores fall, and the near-copy limits of `docqa cases` were
+measured with Granite's vectors (`GRANITE` in `src/docqa/embed.py`). So a
+change of search model changes neither the passages nor the near-copies. `--model` names another
 sentence-transformers model to use instead, as
 `--model sentence-transformers/all-MiniLM-L6-v2`. `embed` makes the
 vector a passage gets; `--question` makes the one a question gets instead.
@@ -341,7 +350,8 @@ ingest, one row each, numbered as `search` numbers them, in a `passages`
 table with an index on `source`, and prints how many each source has. It
 also saves the children of those passages (see "Search by meaning"), one
 row each in a `children` table: the number of its parent, its parent's
-file (`source`) and access, and its vector, a `vector(384)` column. A
+file (`source`) and access, the embedding model that made its vector
+(`model`), and its vector, a `vector(384)` column. A
 child's vector is taken from `.docqa/vectors` when its text has not
 changed, so a second run embeds nothing. Set `DATABASE_URL` (in the
 environment or a `.env` file) to use another database;
@@ -532,8 +542,49 @@ in `src/docqa/evaluate.py`:
   passage at the top.
 
 Recall, precision and nDCG are printed at 1, 3, 5 and 10. On the main
-set, by meaning: recall 0.70, 0.83, 0.87 and 0.97, MRR 0.83. `--ranks`
-needs `--search-only`.
+set, by meaning with E5: recall 0.70, 0.90, 0.93 and 0.94, MRR 0.85.
+`--ranks` needs `--search-only`.
+
+## Compare search settings
+
+```bash
+uv run docqa compare ../evals/questions.json
+uv run docqa compare ../evals/questions.json ../evals/synthetic.json \
+  --setting context --setting e5 --changed
+uv run docqa compare --list
+```
+
+`docqa compare` searches every case with each setting and prints one row
+per setting: how many vectors it searched, how many cases it found in the
+first three, recall@3, nDCG@3, MRR and recall@10. It searches in memory,
+exactly, so it needs no database, and each setting keeps its vectors in
+`.docqa/vectors/`. Several files are one set: the main set and the
+synthetic cases together are the set you tune on. `--setting` names the
+settings, in order; without it, it runs the steps DocQA took (keywords,
+whole passages, children, children with a context line, all with Granite)
+and the setting it uses now, `e5`. `--list` names them all; they are in
+`SETTINGS` in `src/docqa/compare.py`.
+
+Then it compares every setting with the first one, case by case: on how
+many cases recall@3 went up and on how many it went down, and how often
+chance alone splits the changed cases that unevenly, the two-sided sign
+test (`sign_test`). Cases that score the same are left out: they cannot
+say which setting is better. `--changed` names the cases that moved.
+
+On the 225 tuning cases (`questions.json` and `synthetic.json`, 22
+December 2026), E5 with context lines raised recall@3 on 17 cases and
+lowered it on 3 against Granite with context lines (chance 0.003), so
+DocQA searches with E5 now. The held-out part was run once, for that
+change only: 3 cases up, none down.
+
+A setting changes what search embeds and how, never the passages, so the
+labels keep naming the same passages under every setting.
+
+The children table stores which model made each vector, and `docqa eval`
+and `docqa search --database` stop with `the database holds vectors of
+…; run: docqa db` when it is not DocQA's model: a question embedded by
+one model finds nothing true among another's vectors, though both have
+384 numbers.
 
 ## Checks
 
@@ -546,9 +597,9 @@ uv run pytest
 
 The tests never call a model, so they need no API key; the embedding tests
 use a stand-in model, so they download nothing. Ingest scores the
-transcript's gaps with the embedding model; the tests read the scores it
+transcript's gaps with Granite; the tests read the scores it
 gave from `tests/talk_scores.json` instead. Record them again with
-`uv run python tests/record_scores.py` when the transcript, the model or
+`uv run python tests/record_scores.py` when the transcript, `GRANITE` or
 `WINDOW` changes. The tests in `tests/test_database.py` need the database
 of `compose.yaml` and are skipped when it is not running; each works in a
 schema of its own and drops it, so your own `passages` table is never

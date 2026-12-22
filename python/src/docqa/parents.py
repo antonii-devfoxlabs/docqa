@@ -1,17 +1,20 @@
 """Search small chunks, and hand the model the passage each one comes
 from."""
 
-from docqa.ingest import Passage, child_chunks
+from docqa.ingest import CHILD_WORDS, Passage, child_chunks
 from docqa.similarity import nearest
 
 
-def children(passages: list[Passage]) -> tuple[list[Passage], list[int]]:
-    """Every passage's children, each under its parent's heading, and for
-    each child the number of its parent, counted from 1."""
+def children(
+    passages: list[Passage], size: int = CHILD_WORDS
+) -> tuple[list[Passage], list[int]]:
+    """Every passage's children of at least size words, each under its
+    parent's heading, and for each child the number of its parent,
+    counted from 1."""
     found = []
     parents = []
     for number, passage in enumerate(passages, start=1):
-        for text in child_chunks(passage.text):
+        for text in child_chunks(passage.text, size):
             found.append(
                 Passage(passage.source, passage.heading, text, passage.meta)
             )

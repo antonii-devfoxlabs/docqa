@@ -74,8 +74,9 @@ def test_passage_text_puts_the_heading_before_the_text() -> None:
     assert passage_text(passage) == "Unused items\n60 days."
 
 
-def test_the_model_is_the_multilingual_granite() -> None:
-    assert embed_module.MODEL == (
+def test_search_uses_e5_and_granite_stays_for_the_rest() -> None:
+    assert embed_module.MODEL == "intfloat/multilingual-e5-small"
+    assert embed_module.GRANITE == (
         "ibm-granite/granite-embedding-107m-multilingual"
     )
 
@@ -88,7 +89,7 @@ def test_embed_command_prints_the_length_and_the_first_numbers(
     monkeypatch.setattr(sys, "argv", ["docqa", "embed", "mug"])
     main()
     assert capsys.readouterr().out == (
-        "3 numbers from ibm-granite/granite-embedding-107m-multilingual\n"
+        "3 numbers from intfloat/multilingual-e5-small\n"
         "first 8:  0.9370  0.1562 -0.3123\n"
     )
 
@@ -167,7 +168,7 @@ def test_load_model_gives_granite_no_prompts(
         return fake()
 
     monkeypatch.setattr(embed_module, "SentenceTransformer", record)
-    embed_module.load_model()
+    embed_module.load_model(embed_module.GRANITE)
     embed_module.load_model("Qwen/Qwen3-Embedding-0.6B")
     assert [options["prompts"] for _, options in calls] == [None, None]
 

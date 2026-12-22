@@ -8,11 +8,20 @@ from docqa.ingest import Passage
 from docqa.similarity import normalize
 from docqa.vectors import load_vectors, save_vectors, text_key, vectors_path
 
-# About 220 MB, downloaded from Hugging Face the first time it is loaded,
-# then kept on this computer and run here: no key, no cost per call. It
-# reads English, Portuguese, Spanish and nine more languages, so a question
-# in a customer's own language finds the English passage that answers it.
-MODEL = "ibm-granite/granite-embedding-107m-multilingual"
+# The model search uses. Downloaded from Hugging Face the first time it is
+# loaded, then kept on this computer and run here: no key, no cost per
+# call. It reads about a hundred languages, so a question in a customer's
+# own language finds the English passage that answers it. It replaced
+# Granite after docqa compare: on the 225 cases DocQA tunes on, it raised
+# recall@3 on 17 cases and lowered it on 3.
+MODEL = "intfloat/multilingual-e5-small"
+
+# DocQA's first model, about 220 MB, and the one two parts of DocQA were
+# set with: ingest cuts a long run of text where Granite's scores fall,
+# and the near-copy limits were measured with Granite's vectors. Both keep
+# it, so changing search's model changes neither the passages the labels
+# name nor which questions count as near-copies.
+GRANITE = "ibm-granite/granite-embedding-107m-multilingual"
 
 # Saved with the vectors. Raise it when DocQA changes how it makes a vector
 # (the 32-bit numbers, the normalising): vectors saved by older code are

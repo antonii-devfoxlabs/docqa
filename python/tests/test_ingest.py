@@ -305,7 +305,13 @@ def test_gap_scores_compare_the_window_before_with_the_window_after(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     model = WindowModel()
-    monkeypatch.setattr(embed, "load_model", lambda: model)
+    loaded: list[str] = []
+
+    def load(name: str) -> WindowModel:
+        loaded.append(name)
+        return model
+
+    monkeypatch.setattr(embed, "load_model", load)
     parts = [
         "A mug.",
         "Big mug.",
@@ -331,6 +337,8 @@ def test_gap_scores_compare_the_window_before_with_the_window_after(
     after += ["Hot tea. Pots. Lid.", "Pots. Lid.", "Lid."]
     # A score is 0 where the word mug is on one side of the gap only.
     assert gap_scores(parts) == [1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    # Cut by Granite whatever search uses, so the passages stay the same.
+    assert loaded == [embed.GRANITE]
     assert model.texts == before + after
 
 

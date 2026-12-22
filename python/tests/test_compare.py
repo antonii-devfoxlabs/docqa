@@ -1,0 +1,189 @@
+import math
+from pathlib import Path
+
+import pytest
+from helpers import read_all
+from test_database import fake_model  # noqa: F401
+
+from docqa import embed
+from docqa.compare import (
+    DEFAULT,
+    SETTINGS,
+    Setting,
+    better_worse,
+    score_setting,
+    search_lists,
+    sign_test,
+)
+from docqa.evaluate import Case, Label
+from docqa.ingest import CHILD_WORDS, Metadata, Passage
+
+META = Metadata(title="", date="", author="", access="public")
+
+
+def passage(source: str, heading: str) -> Passage:
+    return Passage(source, heading, f"Text of {heading}.", META)
+
+
+def case(question: str, *labels: tuple[str, str]) -> Case:
+    return Case(
+        question=question,
+        kind="plain",
+        reader="customer",
+        passages=[Label(source, heading, "") for source, heading in labels],
+        must=[],
+    )
+
+
+def test_every_default_setting_exists() -> None:
+    assert all(name in SETTINGS for name in DEFAULT)
+    assert DEFAULT[-1] == "e5"
+
+
+def test_the_settings_name_the_models_docqa_uses() -> None:
+    # The names are written out in compare.py, so a model changed in
+    # embed.py must be changed there too.
+    assert SETTINGS["e5"].model == embed.MODEL
+    assert SETTINGS["context"].model == embed.GRANITE
+
+
+def test_every_search_by_meaning_names_its_model() -> None:
+    for setting in SETTINGS.values():
+        assert bool(setting.model) == (setting.search != "keywords")
+
+
+def test_context_lines_only_for_children_of_the_usual_size() -> None:
+    # Lines are saved per child: another size would replace DocQA's own.
+    for setting in SETTINGS.values():
+        if setting.context:
+            assert setting.search == "children"
+            assert setting.size == CHILD_WORDS
+
+
+def test_better_worse_leaves_out_cases_that_score_the_same() -> None:
+    before = [1.0, 0.0, 0.5, 1.0, 0.0]
+    after = [1.0, 1.0, 1.0, 0.0, 0.0]
+    assert better_worse(before, after) == (2, 1)
+
+
+def test_sign_test_matches_coin_tosses() -> None:
+    # 8 better and 0 worse: chance gives that, or 0 and 8, 2 times in 256.
+    assert sign_test(8, 0) == pytest.approx(2 / 256)
+    assert sign_test(0, 8) == pytest.approx(2 / 256)
+    # 13 against 6 of 19: the tails up to 6, both sides.
+    tail = sum(math.comb(19, count) for count in range(7))
+    assert sign_test(13, 6) == pytest.approx(2 * tail / 2**19)
+
+
+def test_sign_test_of_an_even_split_or_no_change_is_1() -> None:
+    assert sign_test(3, 3) == 1.0
+    assert sign_test(0, 0) == 1.0
+
+
+def test_score_setting_counts_a_missed_case_as_0() -> None:
+    gift = passage("gift-cards.md", "How long a card lasts")
+    post = passage("shipping.html", "Postage")
+    spare = passage("faq.md", "Opening hours")
+    cases = [
+        case(
+            "How long does a gift card last?",
+            ("gift-cards.md", "How long a card lasts"),
+        ),
+        case("How much is postage?", ("shipping.html", "Postage")),
+    ]
+    lists = [[gift, spare], [spare, spare, spare, post]]
+    scores = score_setting("test", cases, lists, 4)
+    assert scores.found == 1
+    # The second case's label is fourth: 0 at three, a quarter at ten.
+    assert scores.case_recall == [1.0, 0.0]
+    assert scores.recall == 0.5
+    assert scores.case_reciprocal == [1.0, 0.25]
+    assert scores.mrr == pytest.approx(0.625)
+    assert scores.recall_deep == 1.0
+    assert scores.vectors == 4
+
+
+def test_keyword_setting_finds_the_returns_passage(tmp_path: Path) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    cases = [
+        case(
+            "How many days do I have to return an unused mug?",
+            ("returns-policy.md", "Unused items"),
+        )
+    ]
+    lists, vectors = search_lists(
+        SETTINGS["keywords"], cases, passages, tmp_path
+    )
+    assert vectors == 0
+    assert len(lists[0]) == 10
+    assert "Unused items" in [found.heading for found in lists[0][:3]]
+
+
+def test_a_customer_never_gets_a_staff_passage(tmp_path: Path) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    holiday = case(
+        "How many days of holiday do I get?",
+        ("staff-handbook.md", "Holidays"),
+    )
+    staff = Case(
+        holiday.question, "staff", "staff", holiday.passages, holiday.must
+    )
+    [customer_list], _ = search_lists(
+        SETTINGS["keywords"], [holiday], passages, tmp_path
+    )
+    [staff_list], _ = search_lists(
+        SETTINGS["keywords"], [staff], passages, tmp_path
+    )
+    assert all(found.meta.access == "public" for found in customer_list)
+    assert any(found.meta.access == "staff" for found in staff_list)
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_children_of_another_size_keep_their_own_vectors(
+    tmp_path: Path,
+) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    cases = [
+        case("Can it come on Saturday?", ("shipping.html", "Delivery times"))
+    ]
+    vectors_folder = tmp_path / ".docqa" / "vectors"
+    _, twenty = search_lists(SETTINGS["children"], cases, passages, tmp_path)
+    _, forty = search_lists(
+        SETTINGS["children-40"], cases, passages, tmp_path
+    )
+    # Bigger children: fewer of them, each in a file of its own.
+    assert forty < twenty
+    names = sorted(path.name for path in vectors_folder.iterdir())
+    assert names == [
+        "ibm-granite--granite-embedding-107m-multilingual.children-20.json",
+        "ibm-granite--granite-embedding-107m-multilingual.children-40.json",
+    ]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_context_setting_shares_the_vectors_search_reads(
+    tmp_path: Path,
+) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    cases = [
+        case("Can it come on Saturday?", ("shipping.html", "Delivery times"))
+    ]
+    lists, vectors = search_lists(SETTINGS["e5"], cases, passages, tmp_path)
+    assert vectors > 0
+    assert len(lists[0]) == 10
+    assert (
+        tmp_path
+        / ".docqa"
+        / "vectors"
+        / "intfloat--multilingual-e5-small.children.json"
+    ).is_file()
+
+
+def test_setting_defaults_to_docqa_size_without_a_line() -> None:
+    setting = Setting("test", "a test", "children", "a-model")
+    assert setting.size == CHILD_WORDS
+    assert not setting.context

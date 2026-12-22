@@ -26,7 +26,9 @@ from docqa.database import (
     save_children,
     save_passages,
     switch_tables,
+    vectors_model,
 )
+from docqa.embed import MODEL
 from docqa.ingest import Metadata, Passage
 from docqa.parents import nearest_parents
 from docqa.readers import READERS
@@ -214,7 +216,9 @@ def test_each_child_is_a_row_with_its_vector_and_its_parents_file(
     """
     with psycopg.connect(url) as connection:
         create_tables(connection)
-        save_children(connection, vectors, [1, 2, 2], three_parents())
+        save_children(
+            connection, vectors, [1, 2, 2], three_parents(), model="test"
+        )
         rows = connection.execute(query).fetchall()
     assert [row[:4] for row in rows] == [
         (1, 1, "returns-policy.md", "public"),
@@ -228,7 +232,9 @@ def test_a_vector_of_another_length_is_refused(url: str) -> None:
     with psycopg.connect(url) as connection:
         create_tables(connection)
         with pytest.raises(psycopg.errors.DataException) as refused:
-            save_children(connection, [[1.0, 0.0]], [1], three_parents())
+            save_children(
+                connection, [[1.0, 0.0]], [1], three_parents(), model="test"
+            )
     assert "expected 384 dimensions, not 2" in str(refused.value)
 
 
@@ -240,7 +246,9 @@ def test_the_database_finds_the_parents_that_nearest_parents_finds(
     question = random_vector("question")
     with psycopg.connect(url) as connection:
         create_tables(connection)
-        save_children(connection, vectors, parents, three_parents())
+        save_children(
+            connection, vectors, parents, three_parents(), model="test"
+        )
         found = nearest_parents_in(
             connection, question, k=3, groups=EVERY_GROUP
         )
@@ -260,7 +268,9 @@ def test_a_parent_counts_once_however_many_children_are_close(
     vectors = [near, near, random_vector("far")]
     with psycopg.connect(url) as connection:
         create_tables(connection)
-        save_children(connection, vectors, [1, 1, 3], three_parents())
+        save_children(
+            connection, vectors, [1, 1, 3], three_parents(), model="test"
+        )
         found = nearest_parents_in(
             connection, question, k=3, groups=EVERY_GROUP
         )
@@ -272,7 +282,9 @@ def test_a_customer_never_gets_a_staff_passage(url: str) -> None:
     vectors = [random_vector("far"), question, random_vector("other")]
     with psycopg.connect(url) as connection:
         create_tables(connection)
-        save_children(connection, vectors, [1, 2, 3], three_parents())
+        save_children(
+            connection, vectors, [1, 2, 3], three_parents(), model="test"
+        )
         staff = nearest_parents_in(
             connection, question, k=1, groups=READERS["staff"]
         )
@@ -291,7 +303,13 @@ def test_the_filter_runs_before_the_limit(url: str) -> None:
     vectors = [near, near, near, random_vector("a"), random_vector("b")]
     with psycopg.connect(url) as connection:
         create_tables(connection)
-        save_children(connection, vectors, [2, 2, 2, 1, 3], three_parents())
+        save_children(
+            connection,
+            vectors,
+            [2, 2, 2, 1, 3],
+            three_parents(),
+            model="test",
+        )
         found = nearest_parents_in(
             connection, question, k=2, groups=READERS["customer"]
         )
@@ -303,7 +321,9 @@ def test_sources_keep_only_the_passages_from_those_files(url: str) -> None:
     vectors = [question, random_vector("a"), random_vector("b")]
     with psycopg.connect(url) as connection:
         create_tables(connection)
-        save_children(connection, vectors, [1, 2, 3], three_parents())
+        save_children(
+            connection, vectors, [1, 2, 3], three_parents(), model="test"
+        )
         found = nearest_parents_in(
             connection,
             question,
@@ -452,7 +472,7 @@ def build(connection: psycopg.Connection, source: str) -> None:
     """Build the next tables from three passages of one file."""
     passages = [Passage(source, "A", "One.", PUBLIC)] * 3
     vectors = [random_vector(f"{source} {number}") for number in range(3)]
-    build_next(connection, passages, vectors, [1, 2, 3])
+    build_next(connection, passages, vectors, [1, 2, 3], model="test")
 
 
 def test_a_build_beside_leaves_the_live_tables_as_they_were(
@@ -807,3 +827,46 @@ def test_eval_runs_each_case_given_the_passage_and_through_search(
         f"works {found_count}, model failed 0, "
         f"search missed {2 - found_count}, right without it 0",
     ]
+
+
+def test_docqa_db_saves_which_model_made_the_vectors(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ingest_and_save(documents, monkeypatch)
+    with psycopg.connect(database_url()) as connection:
+        assert vectors_model(connection) == MODEL
+
+
+def test_vectors_model_of_an_empty_table_is_none(url: str) -> None:
+    with psycopg.connect(database_url()) as connection:
+        create_tables(connection)
+        assert vectors_model(connection) is None
+
+
+def test_search_and_eval_stop_on_another_models_vectors(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The vectors docqa db saved before DocQA moved to another model: a
+    # question embedded by the new model would find nothing true in them.
+    ingest_and_save(documents, monkeypatch)
+    with psycopg.connect(database_url()) as connection:
+        connection.execute("UPDATE children SET model = 'old-model'")
+    message = f"docqa: the database holds vectors of old-model, not {MODEL}; "
+    message += "run: docqa db"
+    cases = write_cases(tmp_path)
+    folder = ["--documents", str(documents)]
+    for arguments in [
+        ["eval", str(cases), "--search-only"],
+        ["search", "Do you deliver to Brazil?", "--database"],
+    ]:
+        monkeypatch.setattr(sys, "argv", ["docqa", *arguments, *folder])
+        with pytest.raises(SystemExit) as stopped:
+            main()
+        assert str(stopped.value) == message

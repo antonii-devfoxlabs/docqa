@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS {children} (
     parent integer NOT NULL,
     source text NOT NULL,
     access text NOT NULL,
+    model text NOT NULL,
     embedding vector(384) NOT NULL
 );
 """
@@ -56,8 +57,8 @@ VALUES (%s, %s, %s, %s, %s, %s)
 """
 
 INSERT_CHILD = """
-INSERT INTO {table} (id, parent, source, access, embedding)
-VALUES (%s, %s, %s, %s, %s)
+INSERT INTO {table} (id, parent, source, access, model, embedding)
+VALUES (%s, %s, %s, %s, %s, %s)
 """
 
 # The closest child of each parent, closest parents first, among the
@@ -132,10 +133,12 @@ def save_children(
     parents: list[int],
     passages: list[Passage],
     suffix: str = LIVE,
+    *,
+    model: str,
 ) -> None:
-    """Replace every child row: its vector, the number of its parent
-    passage, and its parent's file and access, numbered from 1 in child
-    order."""
+    """Replace every child row: its vector, the embedding model that made
+    it, the number of its parent passage, and its parent's file and
+    access, numbered from 1 in child order."""
     rows = []
     for number, (vector, parent) in enumerate(
         zip(vectors, parents, strict=True), start=1
@@ -143,7 +146,14 @@ def save_children(
         passage = passages[parent - 1]
         embedding = numpy.asarray(vector, dtype=numpy.float32)
         rows.append(
-            (number, parent, passage.source, passage.meta.access, embedding)
+            (
+                number,
+                parent,
+                passage.source,
+                passage.meta.access,
+                model,
+                embedding,
+            )
         )
     table = sql.Identifier(f"children{suffix}")
     connection.execute(sql.SQL("DELETE FROM {}").format(table))
@@ -156,18 +166,20 @@ def build_next(
     passages: list[Passage],
     vectors: list[list[float]],
     parents: list[int],
+    *,
+    model: str,
 ) -> None:
     """Make the next tables from scratch, beside the live ones, and fill
-    them. Searches still read the live tables, so nothing they see
-    changes. Made from scratch, the next tables always have today's
-    columns."""
+    them; model names the embedding model that made the vectors. Searches
+    still read the live tables, so nothing they see changes. Made from
+    scratch, the next tables always have today's columns."""
     schema = current_schema(connection)
     for table in INDEXES:
         name = sql.Identifier(schema, f"{table}{NEXT}")
         connection.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(name))
     create_tables(connection, NEXT)
     save_passages(connection, passages, NEXT)
-    save_children(connection, vectors, parents, passages, NEXT)
+    save_children(connection, vectors, parents, passages, NEXT, model=model)
 
 
 def current_schema(connection: psycopg.Connection) -> str:
@@ -279,6 +291,14 @@ def nearest_parents_in(
     rows = connection.execute(NEAREST, values).fetchall()
     # Cosine distance is 1 minus the cosine, so the cosine is 1 minus it.
     return [(parent, 1 - distance) for parent, distance in rows]
+
+
+def vectors_model(connection: psycopg.Connection) -> str | None:
+    """The embedding model that made the children's vectors, or None when
+    the table is empty. A question must be embedded by the same model:
+    vectors of two models have the same length but do not compare."""
+    row = connection.execute("SELECT min(model) FROM children").fetchone()
+    return None if row is None else row[0]
 
 
 def count_by_source(connection: psycopg.Connection) -> list[tuple[str, int]]:
