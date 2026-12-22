@@ -469,8 +469,43 @@ lists.
 `docqa cases` counts each file's cases by kind and all of them by reader,
 names the documents no case asks about, and checks every label: it must
 name exactly one passage, one its reader may read. It exits 1 on any
-mistake, on a question in both files, or on a kind one file has no case
-of. It loads no model, so it takes a second.
+mistake, on a question in two files, or on a kind the main set or a
+held-out file has no case of. With a held-out file it also loads the
+embedding model and looks for near-copies (below), so it takes a few
+seconds.
+
+## Synthetic questions
+
+```bash
+uv run docqa write-questions --local --output ../evals/draft.json
+uv run docqa cases ../evals/questions.json ../evals/held_out.json \
+  --synthetic ../evals/synthetic.json
+```
+
+`docqa write-questions` asks a model to write questions from the
+passages themselves: three for each passage (`--per-passage`), from every
+document or only from those named with `--source`. Each draft case gets
+its kind, its reader and its label from the passage it came from, and an
+empty `must`: a synthetic case checks search, and `docqa eval` refuses to
+run cases without patterns unless `--search-only` is given. The prompt is
+in `src/docqa/synthetic.py`. It writes with Claude Haiku 5.5 (an API key),
+or with `--local` with Qwen3 1.7B; all 125 passages take about seven
+minutes with the local model on a laptop. It never overwrites a file.
+
+A draft is not a test yet. Read every question and delete the ones the
+passage does not answer, the ones that make no sense, and the ones that
+need the passage to make sense ("How much water can the teapots hold?").
+Questions from one passage are siblings: keep them all on one side.
+`evals/synthetic.json` holds the 176 kept from 255 drafts.
+
+A synthetic case is tuning data, like the main set: `--synthetic` adds a
+file of them to the count, without the rule that every kind has a case.
+`docqa cases` then compares every tuning question (main and synthetic)
+with every held-out one. A pair whose words overlap by 0.6 or more
+(Jaccard, over the words search keeps) or whose meanings reach 0.9
+(cosine of their embeddings) is a near-copy, and it exits 1 naming the
+tuning question; it never prints the held-out one. Delete or rewrite the
+tuning question, never the held-out one.
 
 ## Checks
 

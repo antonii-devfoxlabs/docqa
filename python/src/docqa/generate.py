@@ -33,14 +33,11 @@ def build_prompt(question: str, passages: list[Passage]) -> str:
     return "\n\n".join(parts)
 
 
-def generate(
-    client: Anthropic, question: str, passages: list[Passage]
-) -> str:
-    """Send the prompt to the model and return its answer's text."""
-    prompt = build_prompt(question, passages)
+def ask_model(client: Anthropic, prompt: str, max_tokens: int) -> str:
+    """Send one prompt to Claude and return its reply's text."""
     response = client.messages.create(
         model=MODEL,
-        max_tokens=1000,
+        max_tokens=max_tokens,
         messages=[{"role": "user", "content": prompt}],
     )
     answer = ""
@@ -48,6 +45,13 @@ def generate(
         if block.type == "text":  # the model may think first
             answer += block.text
     return answer
+
+
+def generate(
+    client: Anthropic, question: str, passages: list[Passage]
+) -> str:
+    """Send the prompt to the model and return its answer's text."""
+    return ask_model(client, build_prompt(question, passages), 1000)
 
 
 def generate_local(

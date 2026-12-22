@@ -1,0 +1,1979 @@
+[
+  {
+    "question": "How do I contact customer support for questions about my order?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Email"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What times does the chat on the shop's website open and close?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Chat"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What time does the support team take calls?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Phone"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "When is support closed for Portuguese public holidays?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Public holidays"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Will my order be delayed if placed on a public holiday?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Public holidays"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "When do you open on Saturdays?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "The shop in Porto"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What's the best way to send a message about my order?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Writing to support about an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I ask questions in a language other than English?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Languages"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I send a complaint about poor service?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Complaints"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How long does it take to get a response to a complaint?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Complaints"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How can I get a price list for mugs and teapots?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Press and wholesale"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the contact email for ordering mugs and teapots?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Press and wholesale"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How can I place a large order for mugs and teapots?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Press and wholesale"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How far is the showroom from the nearest metro station?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Visiting the showroom"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the best way to get to the showroom?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Visiting the showroom"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I get help with my order if social media doesn't answer questions?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "Social media"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I pay for an order if my gift card isn't enough?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "gift-cards.md",
+        "heading": "Spending a gift card"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I get a new code if I lost my original one?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "gift-cards.md",
+        "heading": "Lost codes and refunds"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How can I get a refund or exchange for a gift card?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "gift-cards.md",
+        "heading": "Lost codes and refunds"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I use a gift card to buy a sale item?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "gift-cards.md",
+        "heading": "Gift cards and sale items"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I get a refund if I return a sale item bought with a gift card?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "gift-cards.md",
+        "heading": "Gift cards and sale items"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What happens if I return a sale item that was purchased with a gift card?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "gift-cards.md",
+        "heading": "Gift cards and sale items"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I check how much is left on my card?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "gift-cards.md",
+        "heading": "Checking what is left"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the name of the new line of teapots offered by the shop?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "The Harbour range"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How much does Harbour Small cost?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Prices"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I clean the steel strainer?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Care"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I use the Harbour teapot on the stove or a hot plate?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Care"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Is the glaze safe to use in the dishwasher?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Care"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Why does the teapot have a different shade of blue than the photo shows?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Why the glaze varies"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Why are there small bubbles in the glaze of the teapot?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Why the glaze varies"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Is the teapot considered a broken item if it has small bubbles in the glaze?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Why the glaze varies"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How much does the Harbour Large weigh empty?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Sizes and weights"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I pour from the teapot without it dripping?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Pouring"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I hold the lid properly to let steam out?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Pouring"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I do to prevent the spout from dripping?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Pouring"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How does the steel strainer hold loose leaf tea?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Tea leaves and tea bags"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do tea bags fit with the strainer?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Tea leaves and tea bags"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I return my Harbour teapot if it's slightly glazed unevenly?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Returns and faults"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I do if the strainer doesn't fit?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Returns and faults"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How much does a standard teapot cost?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Teapots"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the price of a teapot with a steel strainer?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Teapots"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What teapot range does Kilnworth not make?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Teapots"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How much does a large mug cost?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Mugs"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the price of a mug with a gold or silver rim?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Mugs"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the cost of a 450 ml mug?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Mugs"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the minimum number of items that can be ordered?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Order sizes and delivery"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How long does it take to pay the invoice?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Payment"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the payment method for invoices?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Payment"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What does the invoice number format look like?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Payment"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the discount rate for orders over 500 items?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Discounts"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the discount rate for orders over 1,000 items?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Discounts"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the policy for applying discounts to orders?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Discounts"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the minimum duration for which prices are set in the shop?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Price changes"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do the orders get sent to Kilnworth's sales office?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Contact at Kilnworth"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Where are the contact names for the suppliers stored?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "kilnworth-price-list.md",
+        "heading": "Contact at Kilnworth"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What sizes are the lamp shades available in?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Lamp shades"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the difference between linen and paper shades?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Linen or paper"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What wattage should I choose for my bulbs?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Bulbs"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I open the lamp shade from its box?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Fitting a shade"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I fit the lamp shade onto the lamp holder?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Fitting a shade"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I secure the lamp shade on the lamp holder?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Fitting a shade"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I clean the lamp shade without damaging it?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Cleaning"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I do before cleaning the lamp?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Cleaning"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I avoid damaging the lamp shade when dusting?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Cleaning"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What colors are available for the linens?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Colours"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What color is the inside of the shades?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Colours"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is a lamp holder and what types are commonly used?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Lamp holders"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I know which lamp holder my lamp uses?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Lamp holders"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Are the lamp shades safe to use in the rain?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Outdoor use"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can the lamp shades be used outside?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Outdoor use"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I avoid when using linen shades in a kitchen?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Bathrooms and kitchens"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I get a new ring or set of clips if my shade is damaged?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Replacing a ring or clips"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I do if the item is broken?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "An item arrived broken"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "I received the wrong item. What should I do next?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "The wrong item arrived"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How can I get a prepaid label to return the wrong item?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "The wrong item arrived"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the process for returning the wrong item?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "The wrong item arrived"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Why does the second box sometimes arrive a day later?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "Part of the order is missing"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I do if the order hasn't arrived?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "The order has not arrived"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I change or cancel my order?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "Changing or cancelling an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I get a refund for a delivery charge I paid?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "A delivery charge you did not expect"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Did the payment get taken twice, and when will it be refunded?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "A payment that was taken twice"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I use a discount code when I already placed an order?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "A discount code that did not work"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I use a discount code on a gift card?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "A discount code that did not work"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I do if my discount code was refused?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "A discount code that did not work"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How can I get a replacement or refund if my item breaks or cracks after a few weeks?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "An item that broke after some weeks"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the order number and how do I find it?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "What support needs from you"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What information do I need to contact support?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "order-problems.md",
+        "heading": "What support needs from you"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I clean my mugs in the dishwasher?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Dishwasher and microwave"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I put my teapot in the microwave?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Dishwasher and microwave"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I avoid when heating stoneware to prevent cracks or breaks?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Heat"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How can I avoid sudden temperature changes when using my stoneware items?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Heat"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do tea stains form in teapots?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Tea stains"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What can I use to remove tea stains from a teapot?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Tea stains"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What causes small dots or bubbles in the glaze?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Small marks in the glaze"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I warm up my teapot before using it?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Using a teapot"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I clean a mug properly?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Hand washing"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I use to wash a teapot?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Hand washing"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I dry a teapot to prevent water from staying inside?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Hand washing"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What causes a ring to appear under a mug made of stoneware?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Rings under a mug"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How can I protect my mug from leaving a grey mark on the table?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Rings under a mug"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I get a new strainer if mine is lost or bent?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Lids and strainers"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How can I prevent the gold and silver from wearing away in the dishwasher?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Gold and silver rims"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How can I tell if a mug is safe to use for hot drinks?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Chips and cracks at home"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How long do I have to return an unused item?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Unused items"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "When does the customer have to report a broken item?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Broken items"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I include in a photo to report a broken item?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Broken items"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What if I received the wrong item?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Wrong items"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I return a gift card?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Items that cannot be returned"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I return a custom-made mug?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Items that cannot be returned"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I return an item that arrived broken?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Items that cannot be returned"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I start a return for my order?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "How to start a return"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I get the return form for my order?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "How to start a return"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I return items to the warehouse?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "How to start a return"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I properly pack my item for return?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Packing a return"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I return items from outside the European Union?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Returns from outside the European Union"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I mark a parcel as a return of goods for customs?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Returns from outside the European Union"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What happens if I pay customs charges when my order arrives?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Returns from outside the European Union"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I return an item I don't want?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Exchanges"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I return one item from my order and keep the other?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Returning part of an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How much will I get refunded for the item I return?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Returning part of an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Will the original delivery charge be refunded if I return just one item?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Returning part of an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I track when my return was received?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "returns-policy.md",
+        "heading": "Questions about a return"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Where does the shop deliver to?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Where the shop delivers"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How long does it take to deliver to Portugal?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delivery times"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I handle customs charges when my order arrives in the UK, Norway, or Switzerland?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Customs"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What happens if there are customs fees or taxes on my order?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Customs"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Will the shop refund the customs charges or taxes?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Customs"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I track my order?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Tracking an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How are the mugs and teapots packaged?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Packing"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I choose a pickup point in Portugal, Spain, or France?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delivery to a pickup point"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the cost difference between home delivery and a pickup point?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delivery to a pickup point"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I get a code to pick up my parcel?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delivery to a pickup point"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How can I send my order to someone else's address?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delivering to another address"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What addresses can I send my order to?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delivering to another address"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I send my order to a friend's home?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delivering to another address"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How can I get a delivery for more than 100 items?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Large orders"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How long does it take for orders to be delivered before Christmas?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delays at busy times"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the latest date I can order to ensure delivery before Christmas?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delays at busy times"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the delivery time frame for orders before Christmas?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delays at busy times"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How many hours do support staff work per week?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Working hours"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What times are support staff available?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Working hours"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How long is the break after 4 hours of work?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Breaks"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How many days of holiday do full-time staff get each year?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Holidays"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I handle sick days at work?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Sick days"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I do if I'm ill and need to take time off?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Sick days"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I know when to send a doctor's note?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Sick days"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How many days per week can I work from home?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Working from home"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I get overtime pay?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Overtime"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do new team members get trained before starting their job?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Training"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How much can staff save each year with the discount?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Discounts for staff"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the URL for the stockist API to place orders?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Stockist API"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I get a key for my store?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Getting a key"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I send the key with each request?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Getting a key"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I do if the key leaks?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Getting a key"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I get the order ID after placing an order?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Placing an order > Create an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the minimum number of boxes required for an order?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Placing an order > Create an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I reference my order for future reference?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Placing an order > Create an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I cancel an order that's still in received status?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Placing an order > Cancelling an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What should I do if my order is already packed and I want to cancel it?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Placing an order > Cancelling an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How do I send a cancellation request for an order?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Placing an order > Cancelling an order"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the error code for when the SKU is not found in the price list?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Errors"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How many requests can I send per minute through this API?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "stockist-api.md",
+        "heading": "Limits"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Is the glaze in the mugs safe to eat and drink from?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "Hello everyone, and"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "How long does it take to make one teapot?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "So you can"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What happens if you open the kiln door too early?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "Someone asks how"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Why are there small black dots in my mug?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "Here is a"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What is the best way to clean the mugs without damaging them?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "Now a question"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Why shouldn't I put the mugs in the oven or under a grill?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "Now a question"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I get a matching mug from the same batch?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "Somebody types: can"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can you paint a name on a mug?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "Somebody types: can"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I visit the workshop?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "Another one: can"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Is the workshop open to the public?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "Another one: can"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can I come to the workshop in person?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "Another one: can"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "What kind of plates do you make?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "Now, a lot"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Why is the lid of the Harbour teapot loose?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "A question about"
+      }
+    ],
+    "must": []
+  },
+  {
+    "question": "Can a chipped mug be repaired?",
+    "kind": "transcript",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "A question about"
+      }
+    ],
+    "must": []
+  }
+]
