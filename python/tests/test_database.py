@@ -1,6 +1,7 @@
 import hashlib
 import os
 import sys
+import threading
 import uuid
 from collections.abc import Iterator
 from datetime import date
@@ -15,12 +16,14 @@ from sentence_transformers import SentenceTransformer
 from docqa import embed as embed_module
 from docqa.cli import main
 from docqa.database import (
+    build_next,
     count_by_source,
     create_tables,
     database_url,
     nearest_parents_in,
     save_children,
     save_passages,
+    switch_tables,
 )
 from docqa.ingest import Metadata, Passage
 from docqa.parents import nearest_parents
@@ -170,8 +173,11 @@ def test_db_saves_the_store_and_counts_each_source(
     main()
     output = capsys.readouterr().out
     assert output.splitlines()[0] == "contact-and-hours.md        12"
-    assert output.splitlines()[-2] == "saved 125 passages in PostgreSQL"
-    assert output.splitlines()[-1] == "saved 175 child vectors in PostgreSQL"
+    assert output.splitlines()[-3:] == [
+        "saved 125 passages in PostgreSQL",
+        "saved 175 child vectors in PostgreSQL",
+        "switched: searches read the new tables; the old ones are kept",
+    ]
 
 
 def test_db_says_when_the_database_does_not_answer(
@@ -433,3 +439,186 @@ def test_a_customer_asking_only_staff_files_is_refused(
     assert str(stopped.value) == (
         "docqa: a customer may read none of these passages"
     )
+
+
+def sources_in(connection: psycopg.Connection, table: str) -> list[str]:
+    query = f"SELECT DISTINCT source FROM {table} ORDER BY source"
+    return [source for (source,) in connection.execute(query)]
+
+
+def build(connection: psycopg.Connection, source: str) -> None:
+    """Build the next tables from three passages of one file."""
+    passages = [Passage(source, "A", "One.", PUBLIC)] * 3
+    vectors = [random_vector(f"{source} {number}") for number in range(3)]
+    build_next(connection, passages, vectors, [1, 2, 3])
+
+
+def test_a_build_beside_leaves_the_live_tables_as_they_were(
+    url: str,
+) -> None:
+    with psycopg.connect(url) as connection:
+        build(connection, "old.md")
+        switch_tables(connection)
+        build(connection, "new.md")
+        assert sources_in(connection, "children") == ["old.md"]
+        assert sources_in(connection, "children_next") == ["new.md"]
+
+
+def test_a_switch_puts_the_new_tables_live_and_keeps_the_old_ones(
+    url: str,
+) -> None:
+    with psycopg.connect(url) as connection:
+        build(connection, "old.md")
+        switch_tables(connection)
+        build(connection, "new.md")
+        switch_tables(connection)
+        for table in ["passages", "children"]:
+            assert sources_in(connection, table) == ["new.md"]
+            assert sources_in(connection, f"{table}_previous") == ["old.md"]
+
+
+def test_every_switch_renames_the_indexes_with_their_tables(
+    url: str,
+) -> None:
+    # Indexes keep their names when a table is renamed. Without renaming
+    # them too, the second build would find "passages_next_source" taken
+    # by the live table's index, and its new table would get none.
+    with psycopg.connect(url) as connection:
+        for source in ["first.md", "second.md", "third.md"]:
+            build(connection, source)
+            switch_tables(connection)
+        names = connection.execute(
+            "SELECT tablename, indexname FROM pg_indexes"
+            " WHERE schemaname = current_schema()"
+            " ORDER BY tablename, indexname"
+        ).fetchall()
+    assert names == [
+        ("children", "children_pkey"),
+        ("children_previous", "children_previous_pkey"),
+        ("passages", "passages_pkey"),
+        ("passages", "passages_source"),
+        ("passages_previous", "passages_previous_pkey"),
+        ("passages_previous", "passages_previous_source"),
+    ]
+
+
+def test_switching_back_swaps_the_live_and_previous_tables(url: str) -> None:
+    with psycopg.connect(url) as connection:
+        for source in ["old.md", "new.md"]:
+            build(connection, source)
+            switch_tables(connection)
+        switch_tables(connection, back=True)
+        assert sources_in(connection, "children") == ["old.md"]
+        assert sources_in(connection, "children_previous") == ["new.md"]
+        switch_tables(connection, back=True)
+        assert sources_in(connection, "children") == ["new.md"]
+
+
+def test_a_switch_with_no_next_tables_changes_nothing(url: str) -> None:
+    with psycopg.connect(url) as connection:
+        build(connection, "old.md")
+        switch_tables(connection)
+        with pytest.raises(psycopg.errors.UndefinedTable):
+            switch_tables(connection)
+        assert sources_in(connection, "children") == ["old.md"]
+
+
+def test_a_table_held_by_a_search_makes_the_switch_give_up_cleanly(
+    url: str,
+) -> None:
+    with psycopg.connect(url) as connection, psycopg.connect(url) as other:
+        build(connection, "old.md")
+        switch_tables(connection)
+        build(connection, "new.md")
+        connection.commit()
+        # Not committed: the other connection keeps its lock on children
+        # until its transaction ends.
+        other.execute("SELECT count(*) FROM children")
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            switch_tables(connection, lock_timeout="100ms", attempts=2)
+        other.commit()
+        assert sources_in(connection, "children") == ["old.md"]
+        assert sources_in(connection, "children_next") == ["new.md"]
+        switch_tables(connection)
+        assert sources_in(connection, "children") == ["new.md"]
+
+
+def test_searches_never_fail_while_db_builds_and_switches(url: str) -> None:
+    question = random_vector("question")
+    with psycopg.connect(url) as connection:
+        build(connection, "first.md")
+        switch_tables(connection)
+        connection.commit()
+    errors: list[str] = []
+    answered = 0
+    done = threading.Event()
+
+    def search_until_done() -> None:
+        nonlocal answered
+        # autocommit: each search is a transaction of its own and holds
+        # its lock only while it runs, as one docqa search does.
+        with psycopg.connect(url, autocommit=True) as reader:
+            while not done.is_set():
+                try:
+                    found = nearest_parents_in(
+                        reader, question, k=3, groups=EVERY_GROUP
+                    )
+                    assert len(found) == 3
+                    answered += 1
+                except (psycopg.Error, AssertionError) as error:
+                    errors.append(repr(error))
+
+    searcher = threading.Thread(target=search_until_done)
+    searcher.start()
+    try:
+        with psycopg.connect(url) as connection:
+            for number in range(5):
+                build(connection, f"build-{number}.md")
+                connection.commit()
+                switch_tables(connection)
+    finally:
+        done.set()
+        searcher.join()
+    assert errors == []
+    assert answered > 0
+
+
+def test_db_replaces_a_table_made_before_a_new_column(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with psycopg.connect(url) as connection:
+        # children as lesson 2.5.5 made it, before the source column.
+        connection.execute(
+            "CREATE TABLE children (id integer PRIMARY KEY,"
+            " parent integer NOT NULL, access text NOT NULL,"
+            " embedding vector(384) NOT NULL)"
+        )
+    folder = str(documents)
+    for arguments in [["ingest", folder], ["db", "--documents", folder]]:
+        monkeypatch.setattr(sys, "argv", ["docqa", *arguments])
+        main()
+    capsys.readouterr()
+    with psycopg.connect(url) as connection:
+        assert len(sources_in(connection, "children")) == 12
+        columns = connection.execute(
+            "SELECT column_name FROM information_schema.columns"
+            " WHERE table_schema = current_schema()"
+            " AND table_name = 'children_previous' ORDER BY column_name"
+        ).fetchall()
+    assert columns == [("access",), ("embedding",), ("id",), ("parent",)]
+
+
+def test_switch_back_with_nothing_to_go_back_to_says_so(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with psycopg.connect(url) as connection:
+        build(connection, "only.md")
+        switch_tables(connection)
+    monkeypatch.setattr(sys, "argv", ["docqa", "db", "--switch-back"])
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert str(stopped.value) == "docqa: no previous tables to switch back to"

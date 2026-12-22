@@ -9,12 +9,11 @@ from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
 
 from docqa.database import (
+    build_next,
     count_by_source,
-    create_tables,
     database_url,
     nearest_parents_in,
-    save_children,
-    save_passages,
+    switch_tables,
 )
 from docqa.generate import cited_sources, generate
 from docqa.ingest import (
@@ -197,6 +196,11 @@ def main() -> None:
         default=Path("../documents"),
         help="the documents' folder (default: ../documents)",
     )
+    database.add_argument(
+        "--switch-back",
+        action="store_true",
+        help="swap the live tables with the previous ones; builds nothing",
+    )
     options = parser.parse_args()
 
     if options.command == "ingest":
@@ -351,27 +355,50 @@ def main() -> None:
         return
 
     if options.command == "db":
+        load_dotenv(find_dotenv(usecwd=True))
+        if options.switch_back:
+            try:
+                with psycopg.connect(database_url()) as connection:
+                    switch_tables(connection, back=True)
+            except psycopg.errors.LockNotAvailable:
+                sys.exit(
+                    "docqa: searches kept the tables busy, so nothing was "
+                    "switched; run it again"
+                )
+            except psycopg.OperationalError as error:
+                sys.exit(f"docqa: cannot reach the database: {error}")
+            except psycopg.errors.UndefinedTable:
+                sys.exit("docqa: no previous tables to switch back to")
+            print("switched back: searches read the previous tables again")
+            return
         from docqa.embed import MODEL, load_model
 
         passages = read_store(options.documents)
         vectors, parents = child_vectors(
             options.documents, passages, load_model(MODEL), MODEL
         )
-        load_dotenv(find_dotenv(usecwd=True))
         try:
-            # The block commits at its end, so other connections see the
-            # old rows or the new ones, never half of them.
             with psycopg.connect(database_url()) as connection:
-                create_tables(connection)
-                save_passages(connection, passages)
-                save_children(connection, vectors, parents, passages)
+                # Built beside the live tables and committed: searches
+                # cannot see them yet, and a failed switch leaves them
+                # ready for the next run.
+                build_next(connection, passages, vectors, parents)
+                connection.commit()
+                switch_tables(connection)
                 sources = count_by_source(connection)
+        except psycopg.errors.LockNotAvailable:
+            # Before OperationalError: a lock timeout is one of its kinds.
+            sys.exit(
+                "docqa: searches kept the tables busy, so nothing was "
+                "switched; run docqa db again"
+            )
         except psycopg.OperationalError as error:
             sys.exit(f"docqa: cannot reach the database: {error}")
         for source, count in sources:
             print(f"{source:<26} {count:>3}")
         print(f"saved {len(passages)} passages in PostgreSQL")
         print(f"saved {len(vectors)} child vectors in PostgreSQL")
+        print("switched: searches read the new tables; the old ones are kept")
         return
 
     passages = read_store(options.documents)
