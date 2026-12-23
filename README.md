@@ -1221,6 +1221,61 @@ staff handbook, the supplier's price list, which says its prices still
 hold, and `lamp-shades.md`, which has no date. Checking the 10 passages
 takes about 1.5 seconds a question on an M2 Pro.
 
+## Follow-up questions: `--history` and `docqa followups`
+
+```bash
+uv run docqa ask "How long do I have to return a mug?" --rerank --local \
+  --history chat.json
+uv run docqa ask "And a teapot?" --rerank --local --history chat.json
+uv run docqa followups ../evals/followups.json --local --questions
+```
+
+In a chat, people ask "And a teapot?" after "How long do I have to return
+a mug?". On its own, that follow-up finds the care pages for teapots, not
+the returns policy. With `--history`, `ask` and `search` read the
+conversation from a chat file (a list of messages, each with a `role`,
+`user` or `assistant`, and its `content`). Before the search, a local
+model (`REWRITER`, Qwen3 1.7B) reads the last `TURNS` (3) turns as chat
+messages, then the new question, then one more message: "Write my last
+question again as one complete question...". DocQA searches the question
+it writes, prints it as `searched:` and sends the answer model that
+question and the passages, not the conversation (`standalone` in
+`src/docqa/followup.py`). `ask` then adds the turn to the chat file: the
+customer's own words and the answer. A file that does not exist yet is an
+empty conversation. `--history` with `--tool` or `--change` is refused.
+
+A rewrite must keep at least `KEEP` (half) of the question's own words,
+stop words left out (`keeps_words`). One rewrite turned the new question
+"Can I return an item I bought in the sale?" into "How long does delivery
+take to Spain?", the topic before it, and kept none of its words; such a
+rewrite gives way to the question as it was typed.
+
+`evals/followups.json` holds 24 conversations written for the course: 18
+end in a follow-up, 6 in a new question on another topic. `docqa
+followups` searches each last question three ways, with the reranker, and
+answers from the first 3 passages: the question alone, the customer's
+earlier questions joined to it one per line, and the standalone question.
+The rewrites are saved in `documents/.docqa/followups/`.
+
+On 23 December 2026, with Qwen3 1.7B:
+
+| File (questions)       | Way        | Found | Right | Better / worse | Chance |
+| ---------------------- | ---------- | ----- | ----- | -------------- | ------ |
+| follow-up (18)         | alone      | 13    | 7     | -              | -      |
+|                        | joined     | 15    | 12    | 6 / 1          | 0.12   |
+|                        | standalone | 16    | 14    | 7 / 0          | 0.02   |
+| new topic (6)          | alone      | 6     | 6     | -              | -      |
+|                        | joined     | 5     | 5     | 0 / 1          | 1.00   |
+|                        | standalone | 6     | 6     | 0 / 0          | 1.00   |
+
+Before the check on words, the standalone row lost the sale question
+too (5 of 6). Joining the conversation helps a follow-up, and pulls a new
+question back to the old topic. Two follow-ups came back unchanged ("Can
+I heat it on the stove?", "Is delivery free if I spend 70 euros?"). An
+instruction that said "If the next question already stands alone, copy it
+unchanged", with the conversation as lines of one message, came back with
+all 24 questions unchanged. A rewrite takes under a second on an M2 Pro.
+
 ## Checks
 
 ```bash

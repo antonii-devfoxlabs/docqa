@@ -1,0 +1,583 @@
+[
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How long do I have to return a mug?"
+   },
+   {
+    "role": "assistant",
+    "content": "You can return an unused mug within 60 days of delivery, in its original box. [1]"
+   }
+  ],
+  "question": "And a teapot?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "returns-policy.md",
+    "heading": "Unused items"
+   }
+  ],
+  "must": [
+   "60 days"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How long do I have to return a mug?"
+   },
+   {
+    "role": "assistant",
+    "content": "You can return an unused mug within 60 days of delivery, in its original box. [1]"
+   },
+   {
+    "role": "user",
+    "content": "And a teapot?"
+   },
+   {
+    "role": "assistant",
+    "content": "A teapot too: you can return it unused within 60 days of delivery. [1]"
+   }
+  ],
+  "question": "And if it is from the sale?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "returns-policy.md",
+    "heading": "Sale items"
+   }
+  ],
+  "must": [
+   "30 days"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "What does delivery cost in Portugal?"
+   },
+   {
+    "role": "assistant",
+    "content": "Delivery in Portugal costs 4.90 euros. [1]"
+   }
+  ],
+  "question": "And to Germany?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "shipping.html",
+    "heading": "Delivery charges"
+   },
+   {
+    "source": "help-faq.md",
+    "heading": "What does delivery cost?"
+   }
+  ],
+  "must": [
+   "8\\.90"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How long does delivery take to Spain?"
+   },
+   {
+    "role": "assistant",
+    "content": "Delivery to Spain takes 2 to 4 working days. [1]"
+   }
+  ],
+  "question": "And to Norway?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "shipping.html",
+    "heading": "Delivery times"
+   }
+  ],
+  "must": [
+   "3 to 6"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How much does the Harbour Small teapot cost?"
+   },
+   {
+    "role": "assistant",
+    "content": "Harbour Small costs 34 euros. [1]"
+   }
+  ],
+  "question": "And the large one?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "harbour-range.md",
+    "heading": "Prices"
+   }
+  ],
+  "must": [
+   "46"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How much tea does Harbour Large hold?"
+   },
+   {
+    "role": "assistant",
+    "content": "Harbour Large holds 1.2 litres, enough for four to five cups. [1]"
+   }
+  ],
+  "question": "How heavy is it?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "harbour-range.md",
+    "heading": "Sizes and weights"
+   }
+  ],
+  "must": [
+   "1\\.1 kilo"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "Is the Harbour Small teapot safe in the dishwasher?"
+   },
+   {
+    "role": "assistant",
+    "content": "Yes, its glaze and its steel strainer are both safe in the dishwasher. [1]"
+   }
+  ],
+  "question": "Can I heat it on the stove?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "harbour-range.md",
+    "heading": "Care"
+   },
+   {
+    "source": "product-care.md",
+    "heading": "Heat"
+   }
+  ],
+  "must": [
+   "\\bno\\b|\\bnot\\b|n't|never"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "When is the chat open?"
+   },
+   {
+    "role": "assistant",
+    "content": "The chat is open from 9:00 to 18:00, Monday to Friday, Lisbon time. [1]"
+   }
+  ],
+  "question": "And the phone line?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "contact-and-hours.md",
+    "heading": "Phone"
+   }
+  ],
+  "must": [
+   "10:00",
+   "16:00"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "Can my parcel go to a pickup point?"
+   },
+   {
+    "role": "assistant",
+    "content": "Yes: in Portugal, Spain and France you can choose a pickup point, which holds the parcel for 7 days. [1]"
+   }
+  ],
+  "question": "Does that cost extra?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "shipping.html",
+    "heading": "Delivery to a pickup point"
+   }
+  ],
+  "must": [
+   "same"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "My order arrived broken. What do I do?"
+   },
+   {
+    "role": "assistant",
+    "content": "Take a photo of the item and of the box, and write to support within 14 days of delivery. [1]"
+   }
+  ],
+  "question": "And if it is the wrong item?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "order-problems.md",
+    "heading": "The wrong item arrived"
+   },
+   {
+    "source": "returns-policy.md",
+    "heading": "Wrong items"
+   }
+  ],
+  "must": [
+   "label"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "Which colours do your linen lamp shades come in?"
+   },
+   {
+    "role": "assistant",
+    "content": "Linen shades come in natural, white, sage green and charcoal. [1]"
+   }
+  ],
+  "question": "Can I use them outside?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "lamp-shades.md",
+    "heading": "Outdoor use"
+   }
+  ],
+  "must": [
+   "inside|indoor"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How do I get tea stains out of a teapot?"
+   },
+   {
+    "role": "assistant",
+    "content": "Fill it with warm water and two spoons of baking soda, leave it for an hour, then rinse it. [1]"
+   }
+  ],
+  "question": "Can I use bleach instead?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "product-care.md",
+    "heading": "Tea stains"
+   }
+  ],
+  "must": [
+   "\\bno\\b|\\bnot\\b|n't|never"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "Do you deliver to Switzerland?"
+   },
+   {
+    "role": "assistant",
+    "content": "Yes, the shop delivers to Switzerland. [1]"
+   }
+  ],
+  "question": "Is delivery free if I spend 70 euros?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "shipping.html",
+    "heading": "Delivery charges"
+   }
+  ],
+  "must": [
+   "8\\.90"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How many cups does Harbour Small make?"
+   },
+   {
+    "role": "assistant",
+    "content": "Harbour Small holds 0.6 litres, enough for two cups. [1]"
+   }
+  ],
+  "question": "Does it take tea bags?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "harbour-range.md",
+    "heading": "Tea leaves and tea bags"
+   }
+  ],
+  "must": [
+   "strainer"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How long does a gift card last?"
+   },
+   {
+    "role": "assistant",
+    "content": "A gift card lasts three years from the day it was bought. [1]"
+   }
+  ],
+  "question": "Can I get my money back for one?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "gift-cards.md",
+    "heading": "Lost codes and refunds"
+   },
+   {
+    "source": "returns-policy.md",
+    "heading": "Items that cannot be returned"
+   }
+  ],
+  "must": [
+   "cannot|can't|\\bnot\\b"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How do I return something I bought as a guest?"
+   },
+   {
+    "role": "assistant",
+    "content": "Write to support with your order number, and the shop sends you a return form by email. [1]"
+   }
+  ],
+  "question": "Who pays the postage?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "returns-policy.md",
+    "heading": "Return postage"
+   }
+  ],
+  "must": [
+   "you pay"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "Can I return just one mug from my order?"
+   },
+   {
+    "role": "assistant",
+    "content": "Yes: you can return one item and keep the rest, and the refund covers that item only. [1]"
+   }
+  ],
+  "question": "Do I get the delivery charge back then?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "returns-policy.md",
+    "heading": "Returning part of an order"
+   }
+  ],
+  "must": [
+   "whole order"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How long does delivery take to the United Kingdom?"
+   },
+   {
+    "role": "assistant",
+    "content": "Delivery to the United Kingdom takes 3 to 6 working days. [1]"
+   }
+  ],
+  "question": "Will I pay anything when it arrives?",
+  "kind": "follow-up",
+  "passages": [
+   {
+    "source": "shipping.html",
+    "heading": "Customs"
+   }
+  ],
+  "must": [
+   "customs"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How long do I have to return a mug?"
+   },
+   {
+    "role": "assistant",
+    "content": "You can return an unused mug within 60 days of delivery, in its original box. [1]"
+   }
+  ],
+  "question": "How much does Harbour Large cost?",
+  "kind": "new topic",
+  "passages": [
+   {
+    "source": "harbour-range.md",
+    "heading": "Prices"
+   }
+  ],
+  "must": [
+   "46"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How long does a gift card last?"
+   },
+   {
+    "role": "assistant",
+    "content": "A gift card lasts three years from the day it was bought. [1]"
+   }
+  ],
+  "question": "How long does delivery take to Norway?",
+  "kind": "new topic",
+  "passages": [
+   {
+    "source": "shipping.html",
+    "heading": "Delivery times"
+   }
+  ],
+  "must": [
+   "3 to 6"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "Is the Harbour Small teapot safe in the dishwasher?"
+   },
+   {
+    "role": "assistant",
+    "content": "Yes, its glaze and its steel strainer are both safe in the dishwasher. [1]"
+   }
+  ],
+  "question": "How do I start a return?",
+  "kind": "new topic",
+  "passages": [
+   {
+    "source": "returns-policy.md",
+    "heading": "How to start a return"
+   }
+  ],
+  "must": [
+   "return form"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "When is the chat open?"
+   },
+   {
+    "role": "assistant",
+    "content": "The chat is open from 9:00 to 18:00, Monday to Friday, Lisbon time. [1]"
+   }
+  ],
+  "question": "What bulbs can I use in a lamp shade?",
+  "kind": "new topic",
+  "passages": [
+   {
+    "source": "lamp-shades.md",
+    "heading": "Bulbs"
+   }
+  ],
+  "must": [
+   "10 watts|10 W\\b|10-watt"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "Which colours do your linen lamp shades come in?"
+   },
+   {
+    "role": "assistant",
+    "content": "Linen shades come in natural, white, sage green and charcoal. [1]"
+   }
+  ],
+  "question": "What does delivery cost in Portugal?",
+  "kind": "new topic",
+  "passages": [
+   {
+    "source": "shipping.html",
+    "heading": "Delivery charges"
+   },
+   {
+    "source": "help-faq.md",
+    "heading": "What does delivery cost?"
+   }
+  ],
+  "must": [
+   "4\\.90"
+  ]
+ },
+ {
+  "history": [
+   {
+    "role": "user",
+    "content": "How long does delivery take to Spain?"
+   },
+   {
+    "role": "assistant",
+    "content": "Delivery to Spain takes 2 to 4 working days. [1]"
+   }
+  ],
+  "question": "Can I return an item I bought in the sale?",
+  "kind": "new topic",
+  "passages": [
+   {
+    "source": "returns-policy.md",
+    "heading": "Sale items"
+   }
+  ],
+  "must": [
+   "30 days"
+  ]
+ }
+]

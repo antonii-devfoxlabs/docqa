@@ -77,10 +77,18 @@ def reply(
     is given, without spaces around it, at most max_tokens long. Greedy
     decoding: the model always takes its likeliest next token, so on one
     computer the same prompt gives the same answer."""
-    tokenizer, model = generator
     messages = [{"role": "user", "content": prompt}]
     if system:
         messages.insert(0, {"role": "system", "content": system})
+    return reply_to(generator, messages, max_tokens)
+
+
+def reply_to(
+    generator: Generator, messages: list[dict[str, str]], max_tokens: int
+) -> str:
+    """The model's next message after a conversation, each message with a
+    role and its text, as reply writes it."""
+    tokenizer, model = generator
     # Qwen3 thinks before it answers unless told not to; DocQA asks for
     # short answers that need no thinking.
     text = tokenizer.apply_chat_template(
