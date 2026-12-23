@@ -1,5 +1,6 @@
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -12,6 +13,7 @@ from test_generate import fake_client
 from docqa import embed as embed_module
 from docqa.cli import main
 from docqa.generate import QUOTED_INSTRUCTION
+from docqa.search import words
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
 SAMPLES = Path(__file__).parents[2] / "samples"
@@ -3142,3 +3144,300 @@ def test_conflicts_needs_a_key_or_local(
     assert str(stopped.value).startswith(
         "docqa: ANTHROPIC_API_KEY is not set"
     )
+
+
+def test_ask_with_history_searches_the_standalone_question(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+    followup_calls: list[list[dict[str, str]]],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    asked: list[str] = []
+
+    def answer(
+        generator: object,
+        question: str,
+        passages: list[Any],
+        instruction: str = "",
+    ) -> str:
+        asked.append(question)
+        return f"Answer {len(asked)}. [1]"
+
+    monkeypatch.setattr("docqa.cli.generate_local", answer)
+    chat = tmp_path / "chat.json"
+    first = "How long do I have to return a mug?"
+    arguments = ["--local", "--history", str(chat)]
+    run(monkeypatch, "ask", first, *arguments, "--documents", str(documents))
+    output = capsys.readouterr()
+    # The first question has no conversation before it: nothing to rewrite.
+    assert output.err == ""
+    assert followup_calls == []
+    run(
+        monkeypatch,
+        "ask",
+        "And a teapot?",
+        *arguments,
+        "--documents",
+        str(documents),
+    )
+    output = capsys.readouterr()
+    standalone = f"And a teapot? (about: {first})"
+    assert output.err == f"searched: {standalone}\n"
+    assert output.out.startswith("Answer 2. [1]\n")
+    assert asked == [first, standalone]
+    # The file keeps the customer's own words, not the rewritten question.
+    assert json.loads(chat.read_text()) == [
+        {"role": "user", "content": first},
+        {"role": "assistant", "content": "Answer 1. [1]"},
+        {"role": "user", "content": "And a teapot?"},
+        {"role": "assistant", "content": "Answer 2. [1]"},
+    ]
+
+
+def test_search_with_history_adds_nothing_to_the_file(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    chat = tmp_path / "chat.json"
+    history = [
+        {"role": "user", "content": "How long do I have to return a mug?"},
+        {"role": "assistant", "content": "Within 60 days. [1]"},
+    ]
+    chat.write_text(json.dumps(history))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "search",
+        "And a teapot?",
+        "--history",
+        str(chat),
+        "--documents",
+        str(documents),
+    )
+    output = capsys.readouterr()
+    standalone = output.err.removeprefix("searched: ").removesuffix("\n")
+    assert standalone.startswith("And a teapot? (about: ")
+    assert json.loads(chat.read_text()) == history
+    # It found what the standalone question finds on its own.
+    run(monkeypatch, "search", standalone, "--documents", str(documents))
+    assert capsys.readouterr().out == output.out
+
+
+def test_ask_with_history_and_check_saves_the_checked_answer(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    monkeypatch.setattr(
+        "docqa.cli.generate_local",
+        lambda generator, question, passages, instruction="": (
+            "Mugs are made of gold. [1]"
+        ),
+    )
+    chat = tmp_path / "chat.json"
+    run(
+        monkeypatch,
+        "ask",
+        "How long do I have to return a mug?",
+        "--local",
+        "--check",
+        "--history",
+        str(chat),
+        "--documents",
+        str(documents),
+    )
+    saved = json.loads(chat.read_text())
+    # The claim has no words in its passage, so the check drops it, and
+    # the customer saw the way out: that is what the file keeps.
+    assert saved[1] == {"role": "assistant", "content": "I don't know."}
+
+
+def test_history_refuses_the_tool_and_change(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for option in (["--tool", "first"], ["--change", "rewrite"]):
+        with pytest.raises(SystemExit):
+            run(
+                monkeypatch,
+                "ask",
+                "And a teapot?",
+                "--history",
+                "c.json",
+                *option,
+                "--documents",
+                "x",
+            )
+        assert "--history rewrites the question before the search" in (
+            capsys.readouterr().err
+        )
+
+
+def test_history_that_is_not_a_chat_file_stops(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    chat = tmp_path / "chat.json"
+    chat.write_text('{"question": "And a teapot?"}')
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "search",
+            "And a teapot?",
+            "--history",
+            str(chat),
+            "--documents",
+            str(documents),
+        )
+    assert stopped.value.code == (
+        f"docqa: cannot read {chat}: {chat} is not a list of messages"
+    )
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_followups_counts_each_way_for_each_kind(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    given: list[str] = []
+
+    def reply(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        given.append(prompt.rsplit("Question: ", 1)[1])
+        if "within 60 days of delivery" in prompt:
+            return "Within 60 days. [1]"
+        return "I don't know."
+
+    def rewrite(
+        generator: object, messages: list[dict[str, str]], max_tokens: int
+    ) -> str:
+        question = messages[-2]["content"]
+        if question == "And a teapot?":
+            return "How long do I have to return unused items, a teapot too?"
+        return question
+
+    def search_for(
+        meaning: object,
+        reranker: FakeReranker,
+        passages: list[Any],
+        allowed: set[int],
+    ) -> Callable[[str], list[tuple[int, float]]]:
+        # Every allowed passage, sorted by the share of its heading's words
+        # that the text holds: the fake model's random vectors would pick
+        # E5's 30 by chance.
+        def search(text: str) -> list[tuple[int, float]]:
+            asked = words(text)
+            ranked = [
+                (number, len(asked & words(heading)) / len(words(heading)))
+                for number in sorted(allowed)
+                if (heading := passages[number - 1].heading)
+            ]
+            return sorted(ranked, key=lambda pair: -pair[1])
+
+        return search
+
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", reply)
+    monkeypatch.setattr("docqa.followup.reply_to", rewrite)
+    monkeypatch.setattr("docqa.compare.reranked_search", search_for)
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    unused = {"source": "returns-policy.md", "heading": "Unused items"}
+    mug = [
+        {"role": "user", "content": "How long do I have to return a mug?"},
+        {"role": "assistant", "content": "Within 60 days. [1]"},
+    ]
+    cases = tmp_path / "followups.json"
+    cases.write_text(
+        json.dumps(
+            [
+                {
+                    "history": mug,
+                    "question": "And a teapot?",
+                    "kind": "follow-up",
+                    "passages": [unused],
+                    "must": ["60 days"],
+                },
+                {
+                    "history": mug,
+                    "question": "How long can I return unused items?",
+                    "kind": "new topic",
+                    "passages": [unused],
+                    "must": ["60 days"],
+                },
+            ]
+        )
+    )
+    arguments = ["followups", str(cases), "--local", "--questions"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:7] == [
+        "followups.json:",
+        "  And a teapot?",
+        "    joined: How long do I have to return a mug? / And a teapot?",
+        "    standalone: How long do I have to return unused items, a"
+        " teapot too?",
+        "  How long can I return unused items?",
+        "    joined: How long do I have to return a mug? / How long can I"
+        " return unused items?",
+        "    standalone: How long can I return unused items?",
+    ]
+    tables = "\n".join(lines[8:]).split("\n\n")
+    assert tables[0].startswith("followups.json, follow-up (1)  found")
+    follow_up = [line.rsplit(maxsplit=6) for line in tables[0].splitlines()]
+    assert follow_up[1:] == [
+        ["alone", "0", "0", "-", "-", "-", "1"],
+        ["joined", "0", "0", "0", "0", "1.00", "1"],
+        ["standalone", "1", "1", "1", "0", "1.00", "0"],
+    ]
+    assert tables[1].startswith("followups.json, new topic (1)  found")
+    new_topic = [line.rsplit(maxsplit=6) for line in tables[1].splitlines()]
+    assert [row[1:3] for row in new_topic[1:]] == [["1", "1"]] * 3
+    # Each row's model reads the text that row searched for.
+    assert given[0] == "And a teapot?"
+    assert given[2] == "How long do I have to return a mug?\nAnd a teapot?"
+    assert tables[-1].splitlines() == [
+        "standalone questions by Qwen/Qwen3-1.7B, from the last 3 turns",
+        "wrote 2 standalone questions",
+        "answered by Qwen/Qwen3-1.7B from the first 3 passages",
+        "found: a labelled passage in the first 3; better and worse than",
+        "the question alone",
+    ]
+
+
+def test_followups_needs_patterns(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "followups.json"
+    item = {
+        "question": "And a teapot?",
+        "kind": "follow-up",
+        "passages": [
+            {"source": "returns-policy.md", "heading": "Unused items"}
+        ],
+        "must": [],
+    }
+    cases.write_text(json.dumps([item]))
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "followups",
+            str(cases),
+            "--local",
+            "--documents",
+            str(documents),
+        )
+    assert stopped.value.code == f"docqa: a case in {cases} has no patterns"

@@ -61,6 +61,7 @@ from docqa.evaluate import (
     search_found,
     verdict,
 )
+from docqa.followup import TURNS, read_history, save_turn
 from docqa.generate import (
     INSTRUCTION,
     LOCAL_MODEL,
@@ -1188,6 +1189,140 @@ def print_conflicts(options: argparse.Namespace) -> None:
     print(f"better and worse than ask; clashes by {NLI} at {CLASH:g} or more")
 
 
+def print_followups(options: argparse.Namespace) -> None:
+    """Search and answer every case of each file three ways, and print a
+    table per kind of case, a row each: the question alone, as typed;
+    the customer's earlier questions joined to it; and the standalone
+    question the model wrote from the conversation. Each row counts the
+    cases whose labelled passage is in the first 3, the right answers,
+    the cases right where the question alone was wrong and wrong where it
+    was right, with the chance of that split, and the "I don't know"
+    answers."""
+    from docqa.answers import Answerer, build_messages, declined
+    from docqa.compare import allowed_by_reader, meaning_index
+    from docqa.compare import reranked_search as search_for
+    from docqa.followup import joined, standalone_questions
+
+    files = [(path, read_cases(path)) for path in options.files]
+    passages = read_store(options.documents)
+    allowed = allowed_by_reader(passages)
+    for path, cases in files:
+        for case in cases:
+            if case.reader not in allowed:
+                sys.exit(f"docqa: no reader called {case.reader}")
+            if not case.must:
+                sys.exit(f"docqa: a case in {path} has no patterns")
+    client: Anthropic | None = None
+    if not options.local:
+        load_dotenv(find_dotenv(usecwd=True))
+        if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+            sys.exit(
+                "docqa: ANTHROPIC_API_KEY is not set; put it in a .env "
+                "file, or answer with --local"
+            )
+        client = Anthropic()
+    meaning = meaning_index(SETTINGS["rerank"], passages, options.documents)
+    reranker = load_reranker()
+    answerer = Answerer(options.documents)
+    names = ["alone", "joined", "standalone"]
+    written = 0
+    try:
+        for path, cases in files:
+            rewritten, count = standalone_questions(
+                options.documents,
+                [(case.history, case.question) for case in cases],
+            )
+            written += count
+            texts = {
+                "alone": [case.question for case in cases],
+                "joined": [
+                    joined(case.history, case.question) for case in cases
+                ],
+                "standalone": rewritten,
+            }
+            if options.questions:
+                print(f"{path.name}:")
+                for index, case in enumerate(cases):
+                    print(f"  {case.question}")
+                    for name in names[1:]:
+                        text = " / ".join(texts[name][index].splitlines())
+                        print(f"    {name}: {text}")
+                print()
+            kinds = list(dict.fromkeys(case.kind for case in cases))
+            results: dict[str, list[tuple[bool, bool, bool]]] = {}
+            for name in names:
+                results[name] = []
+                for case, text in zip(cases, texts[name], strict=True):
+                    # Both E5 and the reranker read the same text: the
+                    # follow-up alone is not the customer's whole question.
+                    found = [
+                        passages[number - 1]
+                        for number, _ in search_for(
+                            meaning, reranker, passages, allowed[case.reader]
+                        )(text)[:FOUND_TOP]
+                    ]
+                    system, message = build_messages("docqa", text, found)
+                    answer = (
+                        ask_model(client, message, 1000, system)
+                        if client is not None
+                        else answerer.answer(system, message)
+                    )
+                    if options.answers:
+                        print(f"{path.name}, {name}: {case.question}")
+                        print(f"    {' '.join(answer.split())}")
+                    results[name].append(
+                        (
+                            search_found(case, found),
+                            right(answer, case),
+                            declined(answer),
+                        )
+                    )
+            if options.answers:
+                print()
+            for kind in kinds:
+                places = [
+                    index
+                    for index, case in enumerate(cases)
+                    if case.kind == kind
+                ]
+                baseline = [results["alone"][index][1] for index in places]
+                rows = []
+                for name in names:
+                    picked = [results[name][index] for index in places]
+                    good = [is_right for _, is_right, _ in picked]
+                    compared = list(zip(baseline, good, strict=True))
+                    better = sum(new and not old for old, new in compared)
+                    worse = sum(old and not new for old, new in compared)
+                    rows.append(
+                        [
+                            name,
+                            str(sum(found for found, _, _ in picked)),
+                            str(sum(good)),
+                            str(better),
+                            str(worse),
+                            f"{sign_test(better, worse):.2f}",
+                            str(sum(said for _, _, said in picked)),
+                        ]
+                    )
+                # The question alone is the row the others are compared
+                # with.
+                rows[0][3:6] = ["-", "-", "-"]
+                title = f"{path.name}, {kind} ({len(places)})"
+                heads = [title, "found", "right", "better", "worse"]
+                print_table([*heads, "chance", "I don't know"], rows)
+                print()
+    finally:
+        answerer.save()
+    model = "Claude" if client is not None else CHOOSER
+    print(f"standalone questions by {REWRITER}, from the last {TURNS} turns")
+    if written:
+        word = "question" if written == 1 else "questions"
+        print(f"wrote {written} standalone {word}")
+    print(f"answered by {model} from the first {FOUND_TOP} passages")
+    print("found: a labelled passage in the first 3; better and worse than")
+    print("the question alone")
+
+
 def right_count(texts: list[str], cases: list[Case]) -> str:
     """How many texts match their case's must patterns, or - for a file
     of questions the documents cannot answer, which has none."""
@@ -1838,6 +1973,14 @@ def main() -> None:
             help="only passages from this file; give it again for more",
         )
         command.add_argument("--model", help=model_help)
+        command.add_argument(
+            "--history",
+            type=Path,
+            help=f"a chat file: let {REWRITER} rewrite the question from "
+            f"the last {TURNS} turns in it, so that it stands alone, then "
+            "search for that; ask adds the question and its answer to the "
+            "file",
+        )
         if name == "search":
             command.add_argument(
                 "--top",
@@ -2184,6 +2327,39 @@ def main() -> None:
         "at a time",
     )
     conflicts_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    followups_command = commands.add_parser(
+        "followups",
+        help="search and answer the follow-up questions in the files "
+        "alone, joined to the earlier questions, and rewritten to stand "
+        "alone",
+    )
+    followups_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="JSON files of cases, each with the conversation before it",
+    )
+    followups_command.add_argument(
+        "--local",
+        action="store_true",
+        help=f"answer with {CHOOSER} on this computer, not Claude",
+    )
+    followups_command.add_argument(
+        "--questions",
+        action="store_true",
+        help="print what each row searched for, a case at a time",
+    )
+    followups_command.add_argument(
+        "--answers",
+        action="store_true",
+        help="print every case's answer in every row",
+    )
+    followups_command.add_argument(
         "--documents",
         type=Path,
         default=Path("../documents"),
@@ -2616,6 +2792,10 @@ def main() -> None:
         print_conflicts(options)
         return
 
+    if options.command == "followups":
+        print_followups(options)
+        return
+
     if options.command == "cutoffs":
         print_cutoffs(options)
         return
@@ -2685,7 +2865,28 @@ def main() -> None:
             "--route chooses the files itself, among the passages DocQA "
             "searches here: leave out --source and --database"
         )
+    if options.history and (options.tool or options.change):
+        parser.error(
+            "--history rewrites the question before the search; leave out "
+            "--tool and --change"
+        )
     passages = read_store(options.documents)
+    # The customer's own words, as typed: the chat file keeps these, and
+    # the search gets the standalone question.
+    typed = options.question
+    history = []
+    if options.history:
+        try:
+            history = read_history(options.history)
+        except (OSError, ValueError) as error:
+            sys.exit(f"docqa: cannot read {options.history}: {error}")
+        if history:
+            from docqa.followup import standalone_questions
+
+            [options.question], _ = standalone_questions(
+                options.documents, [(history, typed)]
+            )
+            print(f"searched: {options.question}", file=sys.stderr)
     groups = READERS[options.reader]
     sources = options.source
     if sources:
@@ -2815,15 +3016,18 @@ def main() -> None:
     # --decline needs --rerank, so the reranker and its best score are
     # set above.
     if decline and reranker is not None:
-        print_declined(options, passages, found, reranker, best)
+        shown = print_declined(options, passages, found, reranker, best)
+        remember(options, history, typed, shown)
         return
     if options.cut and not found:
         # Even the best passage scored below the floor: nothing the
         # documents hold answers the question, so no model is asked.
-        print(
+        shown = (
             f"No passage scored {FLOOR:g} or more: nothing in the "
             "documents answers this question."
         )
+        print(shown)
+        remember(options, history, typed, shown)
         return
     if options.command == "search":
         for number, closeness in found:
@@ -2836,12 +3040,26 @@ def main() -> None:
 
     context = arranged(options, passages, found, reranker)
     if options.command == "ask" and options.check:
-        print_checked(options, context)
+        shown = print_checked(options, context)
+        remember(options, history, typed, shown)
         return
     answer = answerer(options.local)(options.question, context)
     print(answer)
     print()
     print("Sources:", ", ".join(cited_sources(answer, context)) or "none")
+    remember(options, history, typed, answer)
+
+
+def remember(
+    options: argparse.Namespace,
+    history: list[dict[str, str]],
+    typed: str,
+    shown: str,
+) -> None:
+    """ask --history: add the customer's own words and the reply they saw
+    to the chat file. search answers nothing, so it adds nothing."""
+    if options.command == "ask" and options.history:
+        save_turn(options.history, history, typed, shown)
 
 
 def checked_answer(
@@ -2866,15 +3084,14 @@ def checked_answer(
     return checked.shown
 
 
-def print_checked(
-    options: argparse.Namespace, context: list[Passage]
-) -> None:
+def print_checked(options: argparse.Namespace, context: list[Passage]) -> str:
     """Print each claim's verdict, then the checked answer and its
-    sources."""
+    sources, and return the checked answer."""
     shown = checked_answer(options, context)
     print(shown)
     print()
     print("Sources:", ", ".join(cited_sources(shown, context)) or "none")
+    return shown
 
 
 def print_declined(
@@ -2883,10 +3100,11 @@ def print_declined(
     found: list[tuple[int, str]],
     reranker: CrossEncoder,
     best: float,
-) -> None:
+) -> str:
     """Answer as ask does, or not at all when nothing scored the floor,
     and print the reply --decline gives: its kind and why when it is not
-    an answer, the reply, then the files it read or cites."""
+    an answer, the reply, then the files it read or cites. Return the
+    reply."""
     from docqa.declines import (
         ANSWERED,
         NO_ANSWER,
@@ -2919,15 +3137,16 @@ def print_declined(
         print(f"{replied.kind}: {why[replied.kind]}")
     print(replied.text)
     if replied.kind == NOTHING_FOUND:
-        return
+        return replied.text
     print()
     if replied.kind == NO_ANSWER:
         files = list(dict.fromkeys(passage.source for passage in context))
         print("Read:", ", ".join(files))
-        return
+        return replied.text
     print(
         "Sources:", ", ".join(cited_sources(replied.text, context)) or "none"
     )
+    return replied.text
 
 
 def scores_of(

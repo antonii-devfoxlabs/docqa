@@ -48,7 +48,9 @@ class Case:
     """One question, its kind, who asks it, the passages that answer it,
     and the patterns a right answer matches, every one. old holds the
     patterns of an answer taken from an out-of-date page, when the
-    documents hold one."""
+    documents hold one. history holds the conversation before a
+    follow-up question, as chat.json holds it: none for a question
+    asked on its own."""
 
     question: str
     kind: str
@@ -56,13 +58,14 @@ class Case:
     passages: list[Label]
     must: list[str]
     old: list[str] = field(default_factory=list)
+    history: list[dict[str, str]] = field(default_factory=list)
 
 
 def load_cases(path: Path) -> list[Case]:
     """The cases in a JSON file. Each names its question, its kind, the
     passages that answer it and its patterns; its reader is customer
-    unless it names another, and its old patterns are none unless it
-    has some."""
+    unless it names another, and its old patterns and the conversation
+    before it are none unless it has them."""
     cases = []
     for item in json.loads(path.read_text(encoding="utf-8")):
         cases.append(
@@ -80,6 +83,7 @@ def load_cases(path: Path) -> list[Case]:
                 ],
                 must=item["must"],
                 old=item.get("old", []),
+                history=item.get("history", []),
             )
         )
     return cases

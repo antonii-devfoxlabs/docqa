@@ -7,7 +7,16 @@ import pytest
 from helpers import FakeReranker
 from sentence_transformers import CrossEncoder
 
-from docqa import cli, context, decompose, ingest, rewrite, route, tool
+from docqa import (
+    cli,
+    context,
+    decompose,
+    followup,
+    ingest,
+    rewrite,
+    route,
+    tool,
+)
 from docqa import rerank as rerank_module
 
 REPOSITORY = Path(__file__).parents[2]
@@ -90,6 +99,33 @@ def writer_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     monkeypatch.setattr(rewrite, "load_rewriter", lambda name="": None)
     monkeypatch.setattr(rewrite, "write", write)
     return calls
+
+
+@pytest.fixture(autouse=True)
+def followup_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[list[dict[str, str]]]:
+    """A follow-up is rewritten by a generator model. In the tests, no
+    model is loaded: the reply is the next question, then "about" and the
+    customer's last question before it. Every conversation sent is
+    kept."""
+    sent: list[list[dict[str, str]]] = []
+
+    def reply_to(
+        generator: object, messages: list[dict[str, str]], max_tokens: int
+    ) -> str:
+        sent.append(messages)
+        question = messages[-2]["content"]
+        asked = [
+            message["content"]
+            for message in messages[:-2]
+            if message["role"] == "user"
+        ]
+        return f"{question} (about: {asked[-1]})"
+
+    monkeypatch.setattr(followup, "load_rewriter", lambda name="": None)
+    monkeypatch.setattr(followup, "reply_to", reply_to)
+    return sent
 
 
 @pytest.fixture(autouse=True)
