@@ -924,6 +924,7 @@ def print_judge(options: argparse.Namespace) -> None:
         Material,
         criteria_for,
         judge_answer,
+        reason_for,
         scores_by_grade,
         tally,
     )
@@ -998,6 +999,10 @@ def print_judge(options: argparse.Namespace) -> None:
             print()
             print_scale(gradings, judged, scores_by_grade)
         if options.differ:
+            replies_of = {
+                grading.question: judgements
+                for grading, judgements in zip(gradings, judged, strict=True)
+            }
             for counted in found:
                 for heading, questions in (
                     ("only the judge says yes", counted.only_judge_yes),
@@ -1008,6 +1013,11 @@ def print_judge(options: argparse.Namespace) -> None:
                         print(f"  {counted.criterion}, {heading}:")
                         for question in questions:
                             print(f"    {question}")
+                            reason = reason_for(
+                                replies_of[question], counted.criterion
+                            )
+                            if reason:
+                                print(f"      judge: {reason}")
         print()
     new = 0 if options.hosted else replies.written
     print(
