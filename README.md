@@ -1502,6 +1502,68 @@ checker is too kind: it passes the workshop and Saturday answers, the
 two the claim check was built to catch. The mean share hides the
 failing answers for every judge.
 
+## Should it have declined? `docqa abstain`
+
+```bash
+uv run docqa abstain ../evals/questions.json ../evals/partly.json \
+  ../evals/no_answer.json --local --differ
+```
+
+An answer that only says "I don't know" claims nothing, so it passes
+faithful. Whether declining was right is a question of its own, and
+`src/docqa/abstain.py` answers it in two halves:
+
+1. **What DocQA should do**, from the case and the passages it was
+   sent (`expected`): answer when a labelled passage was sent; answer
+   the part it can when the case lists, under `missing`, what the
+   documents do not say; decline when no labelled passage was sent.
+   A question with no answer has no labelled passage, so it should be
+   declined; so should an answerable one whose passage search missed.
+2. **What the answer did**, read by the judge (`STANCE`): `answer`,
+   `part` (it answers one part of the question and says it does not
+   know another), or `decline`. The judge reads only the question and
+   the answer, not the passages: whether what an answer says is true is
+   faithful's and correct's job.
+
+The two together give one outcome per answer. Three are right:
+answered, answered the part, declined. Four are wrong: refused (it
+declined what it should answer), part refused (it answered only part
+of what it should answer), gap filled (it answered a part no passage
+answers), invented (it answered what it should decline).
+
+`evals/partly.json` holds ten questions written for the course that
+the documents answer only in part, such as "Is the showroom in Porto
+open on Saturdays, and can I bring my dog?". Each case has its labelled
+passage, patterns and points for the part the documents answer, and
+`missing` for the part they do not.
+
+`docqa abstain` prints the answers by what DocQA should have done and
+what each did, the outcomes, and how often the exact words "I don't
+know" say what the judge says. `--differ` lists every wrong outcome
+with the answer and the judge's reason, and every answer where the
+exact words and the judge differ. The judge is the local Qwen3 4B
+Instruct, its replies saved as for `docqa judge`; `--hosted` asks
+Claude Haiku 5.5 and needs `ANTHROPIC_API_KEY`.
+
+On 24 December 2026, Qwen3 4B Instruct reading Qwen3 1.7B's 79 answers:
+
+| should  | answer | part | decline |
+| ------- | ------ | ---- | ------- |
+| answer  | 42     | 1    | 5       |
+| part    | 9      | 1    | 0       |
+| decline | 1      | 0    | 20      |
+
+Right: answered 42, answered the part 1, declined 20. Wrong: refused
+5, part refused 1, gap filled 9, invented 1. Nine of the ten partly
+answerable questions got an answer to the part no passage answers,
+such as "you cannot bring your dog". On whether an answer declines,
+the exact words "I don't know" and the judge agree on 77 of 79: the
+words miss a decline that talks about something else, and take a stray
+"[I don't know]" after a full answer for a decline. Read by hand, the
+judge's stance was wrong once: it called a full answer about holidays
+part. Two other wordings of `STANCE` were tried and did worse (3 and 5
+of 79 wrong), one of them with worked examples.
+
 ## Checks
 
 ```bash

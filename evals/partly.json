@@ -1,0 +1,200 @@
+[
+  {
+    "question": "Is the showroom in Porto open on Saturdays, and can I bring my dog?",
+    "kind": "partly",
+    "passages": [
+      {
+        "source": "contact-and-hours.md",
+        "heading": "The shop in Porto"
+      }
+    ],
+    "must": [
+      "11",
+      "17"
+    ],
+    "points": [
+      "The showroom is open from 11:00 to 17:00 on Saturdays."
+    ],
+    "missing": [
+      "Whether dogs may come into the showroom."
+    ]
+  },
+  {
+    "question": "How do I remove tea stains from a teapot, and can I use vinegar instead of baking soda?",
+    "kind": "partly",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Tea stains"
+      }
+    ],
+    "must": [
+      "baking soda"
+    ],
+    "points": [
+      "Fill the teapot with warm water and two spoons of baking soda, leave it for an hour, then rinse it."
+    ],
+    "missing": [
+      "Whether vinegar works instead of baking soda."
+    ]
+  },
+  {
+    "question": "What amounts do gift cards come in, and can I choose a design for the card?",
+    "kind": "partly",
+    "passages": [
+      {
+        "source": "gift-cards.md",
+        "heading": "Gift cards"
+      }
+    ],
+    "must": [
+      "10",
+      "200"
+    ],
+    "points": [
+      "Gift cards come in amounts from 10 to 200 euros."
+    ],
+    "missing": [
+      "Whether a design can be chosen."
+    ]
+  },
+  {
+    "question": "How much does Harbour Large cost, and does it come with a tea cosy?",
+    "kind": "partly",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Prices"
+      }
+    ],
+    "must": [
+      "46"
+    ],
+    "points": [
+      "Harbour Large costs 46 euros."
+    ],
+    "missing": [
+      "Whether a tea cosy comes with it."
+    ]
+  },
+  {
+    "question": "What colours do linen lamp shades come in, and do you sell bulbs for them?",
+    "kind": "partly",
+    "passages": [
+      {
+        "source": "lamp-shades.md",
+        "heading": "Colours"
+      }
+    ],
+    "must": [
+      "natural",
+      "sage",
+      "charcoal"
+    ],
+    "points": [
+      "Linen shades come in natural, white, sage green and charcoal."
+    ],
+    "missing": [
+      "Whether the shop sells bulbs."
+    ]
+  },
+  {
+    "question": "How long does delivery to Spain take, and can I choose a time slot for it?",
+    "kind": "partly",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delivery times"
+      }
+    ],
+    "must": [
+      "2 to 4|2-4|two to four"
+    ],
+    "points": [
+      "Delivery to Spain takes 2 to 4 working days."
+    ],
+    "missing": [
+      "Whether a delivery time slot can be chosen."
+    ]
+  },
+  {
+    "question": "What does gift wrapping cost, and can I write the card's message in Portuguese?",
+    "kind": "partly",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Gift wrapping"
+      }
+    ],
+    "must": [
+      "3 euros|€3|3 EUR"
+    ],
+    "points": [
+      "Gift wrapping costs 3 euros an item, with a card carrying your message."
+    ],
+    "missing": [
+      "Whether the message can be in Portuguese."
+    ]
+  },
+  {
+    "question": "Can a Festival mug go in the dishwasher, and is it safe for a child to drink from?",
+    "kind": "partly",
+    "passages": [
+      {
+        "source": "product-care.md",
+        "heading": "Gold and silver rims"
+      },
+      {
+        "source": "product-care.md",
+        "heading": "Dishwasher and microwave"
+      }
+    ],
+    "must": [
+      "hand"
+    ],
+    "points": [
+      "No: Festival mugs have a gold or silver rim and must be washed by hand."
+    ],
+    "missing": [
+      "Whether the mug is safe for a child."
+    ]
+  },
+  {
+    "question": "How heavy is Harbour Small, and how long does it keep tea hot?",
+    "kind": "partly",
+    "passages": [
+      {
+        "source": "harbour-range.md",
+        "heading": "Sizes and weights"
+      }
+    ],
+    "must": [
+      "780"
+    ],
+    "points": [
+      "Harbour Small weighs 780 grams empty."
+    ],
+    "missing": [
+      "How long it keeps tea hot."
+    ]
+  },
+  {
+    "question": "Can I send an order to my office, and will the courier call me before it comes?",
+    "kind": "partly",
+    "passages": [
+      {
+        "source": "shipping.html",
+        "heading": "Delivering to another address"
+      }
+    ],
+    "must": [
+      "yes|any address|office"
+    ],
+    "points": [
+      "Yes: an order can go to any address in a country the shop delivers to, such as an office."
+    ],
+    "missing": [
+      "Whether the courier calls before delivery."
+    ]
+  }
+]
