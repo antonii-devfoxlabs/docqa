@@ -67,10 +67,10 @@ LAYOUTS = (
 
 
 def in_order(passages: list[Passage], order: str) -> list[Passage]:
-    """The passages, which come best first, laid out in the order named:
-    as they are, turned round so the best is last and nearest the
-    question, or with the best moved to the middle and the rest in their
-    order around it."""
+    """Lay out the passages, which come best first, in the order named.
+    Best first: as they are. Best last: turned round, so the best is
+    nearest the question. Best in the middle: the best between the two
+    halves of the rest."""
     if order == BEST_LAST:
         return passages[::-1]
     if order == BEST_IN_THE_MIDDLE:
@@ -87,11 +87,11 @@ def compress(
     keep: float = KEEP,
     after: int = 1,
 ) -> list[Passage]:
-    """Each passage cut down to its sentences that the reranker scores
-    keep or higher against the question, each with the after sentences
-    that follow it, in their own order, one sentence a line. The best
-    sentence of a passage always stays, so no passage comes out empty.
-    The file, heading and date stay as they were."""
+    """Cut each passage down to the sentences the reranker scores at
+    keep or higher against the question. Each kept sentence brings the
+    after sentences that follow it. Sentences stay in their order, one a
+    line. The best sentence of a passage always stays, so no passage
+    comes out empty. The file, heading and date stay as they were."""
     found = [
         (number, sentence)
         for number, passage in enumerate(passages)
@@ -111,8 +111,8 @@ def compress(
     for number, passage in enumerate(passages):
         scored = [
             (value, sentence)
-            for (place, sentence), value in zip(found, scores, strict=True)
-            if place == number
+            for (owner, sentence), value in zip(found, scores, strict=True)
+            if owner == number
         ]
         if not scored:
             cut.append(passage)
