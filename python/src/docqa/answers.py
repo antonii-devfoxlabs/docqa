@@ -42,6 +42,14 @@ STRICT = (
     + INSTRUCTION.removeprefix("Answer the question from the passages below.")
 )
 
+# The way out for a question the passages answer only in part: answer
+# that part and decline the rest, instead of all or nothing.
+PARTS = (
+    " If the passages answer only part of the question, answer that part,"
+    " then write exactly: I don't know about the rest. If they answer no"
+    " part of it, write exactly: I don't know."
+)
+
 # INSTRUCTION's words for a system prompt: there, nothing is "below".
 SYSTEM = INSTRUCTION.replace(
     "from the passages below", "from the passages in the message"
@@ -53,6 +61,7 @@ PROMPTS = {
     "none": "the passages and the question, no rules",
     "docqa": "DocQA's instruction, above the passages",
     "no-way-out": "DocQA's instruction without its way out",
+    "parts": "DocQA's instruction, with a way out for each part",
     "strict": "rules that allow no conclusion",
     "system": "DocQA's instruction as the system prompt",
     "tool": "the tool loop of --tool first, rules after the passages",
@@ -76,6 +85,7 @@ def build_messages(
         "none": "",
         "docqa": INSTRUCTION,
         "no-way-out": INSTRUCTION.replace(WAY_OUT, ""),
+        "parts": INSTRUCTION.replace(WAY_OUT, PARTS),
         "strict": STRICT,
         "quotes": QUOTED_INSTRUCTION,
         "quotes-first": QUOTES_FIRST,
