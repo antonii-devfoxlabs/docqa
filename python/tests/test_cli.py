@@ -3803,3 +3803,129 @@ def test_judge_hosted_asks_claude_and_needs_a_key(
         "judged by claude-haiku-5-5 on the answers of Qwen/Qwen3-1.7B; "
         "8 judgements, 0 new\n"
     )
+
+
+def faithful_reply(
+    generator: object, prompt: str, max_tokens: int, system: str = ""
+) -> str:
+    """A stand-in checker: one claim for the mug question, none for the
+    other, and every claim not stated; the judge's faithful grade is
+    yes, and DocQA's own prompts are answered as answered does."""
+    if prompt.startswith("List the claims"):
+        if "unused mug" in prompt:
+            return "- The shop takes returns for 60 days."
+        return "- none"
+    if prompt.startswith("Is the claim supported"):
+        return (
+            "Reason: no passage gives a number of days.\nVerdict: not stated"
+        )
+    return judge_reply(generator, prompt, max_tokens, system)
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_faithful_checks_claim_by_claim_against_the_grades(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    asked: list[str] = []
+
+    def reply(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        asked.append(prompt)
+        return faithful_reply(generator, prompt, max_tokens, system)
+
+    monkeypatch.setattr("docqa.answers.reply", reply)
+    capsys.readouterr()
+    run(monkeypatch, "faithful", *arguments, "--differ")
+    assert capsys.readouterr().out.splitlines() == [
+        "faithful        person  judge  same  only judge yes  only judge no"
+        "  no grade",
+        "whole answer         2      2     2               0              0"
+        "         0",
+        "claim by claim       2      1     1               0              1"
+        "         0",
+        "",
+        "claims  supported  contradicted  not stated  no verdict",
+        "1               0             0           1           0",
+        "",
+        "mean share of supported claims: 0.00 over 1 answers with claims",
+        "answers with a claim not supported: 1 of 2",
+        "",
+        "claim by claim, only the judge says no:",
+        "  How many days do I have to return an unused mug?",
+        "    not stated: The shop takes returns for 60 days.",
+        "      checker: no passage gives a number of days.",
+        "",
+        "checked by Qwen/Qwen3-4B-Instruct-2507 on the answers of "
+        "Qwen/Qwen3-1.7B; 5 calls, 5 new",
+    ]
+    # Two calls per answer (the judge's whole grade and the split), one
+    # per claim; a second run reads them all back.
+    assert len(asked) == 5
+    run(monkeypatch, "faithful", *arguments)
+    assert capsys.readouterr().out.endswith("5 calls, 0 new\n")
+    assert len(asked) == 5
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_faithful_hosted_asks_claude_and_needs_a_key(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    monkeypatch.setattr("docqa.cli.load_dotenv", lambda *args: None)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "faithful", *arguments, "--hosted")
+    assert str(stopped.value).startswith(
+        "docqa: ANTHROPIC_API_KEY is not set"
+    )
+    sent: list[dict[str, Any]] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        sent.append(body)
+        prompt = body["messages"][0]["content"]
+        text = faithful_reply(None, prompt, body["max_tokens"])
+        return httpx2.Response(
+            200,
+            json={
+                "id": "msg_faithful",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-haiku-5-5",
+                "content": [{"type": "text", "text": text}],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 300, "output_tokens": 12},
+            },
+        )
+
+    client = Anthropic(
+        api_key="sk-ant-api03-a-test-key-Ab12",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
+        max_retries=0,
+    )
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+    monkeypatch.setattr("docqa.cli.Anthropic", lambda: client)
+    capsys.readouterr()
+    run(monkeypatch, "faithful", *arguments, "--hosted")
+    out = capsys.readouterr().out
+    assert len(sent) == 5
+    assert sent[0]["model"] == "claude-haiku-5-5"
+    systems = {body["system"][:30] for body in sent}
+    assert systems == {
+        "You grade answers that DocQA, ",
+        "You check answers that DocQA, ",
+    }
+    assert "claim by claim       2      1     1" in out
+    assert out.endswith(
+        "checked by claude-haiku-5-5 on the answers of Qwen/Qwen3-1.7B; "
+        "5 calls, 0 new\n"
+    )
