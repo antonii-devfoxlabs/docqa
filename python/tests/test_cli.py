@@ -2734,3 +2734,182 @@ def test_declines_counts_each_kind_of_reply_on_both_sides(
         ["1", "1"],
         ["1", "1"],
     ]
+
+
+def count_words(name: str = "") -> Any:
+    """A stand-in for Qwen3's tokenizer: one token a word."""
+    return lambda text: len(text.split())
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_layouts_answers_under_every_layout_and_compares_with_docqas(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    given: list[str] = []
+
+    def reply(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        given.append(prompt)
+        # Right only when the passage that holds 60 days comes first.
+        first = prompt.split("[2] ", 1)[0]
+        if "60 days" in first:
+            return "Within 60 days. [1]"
+        return "I don't know."
+
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", reply)
+    monkeypatch.setattr("docqa.arrange.token_counter", count_words)
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    items = json.loads(cases.read_text())
+    items[0]["must"] = ["60 days"]
+    items[1]["must"] = ["complaints@"]
+    cases.write_text(json.dumps(items))
+    arguments = ["layouts", str(cases), "--local"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split() == [
+        "cases.json",
+        "tokens",
+        "right",
+        "better",
+        "worse",
+        "chance",
+        "I",
+        "don't",
+        "know",
+    ]
+    names = [line.rsplit(maxsplit=6)[0] for line in lines[1:12]]
+    assert names == [
+        "3, best first",
+        "3, best last",
+        "10, best first",
+        "10, best in the middle",
+        "10, best last",
+        "30, best first",
+        "30, best in the middle",
+        "30, best last",
+        "3, compressed",
+        "10, compressed",
+        "30, compressed",
+    ]
+    first = lines[1].rsplit(maxsplit=6)[1:]
+    last = lines[2].rsplit(maxsplit=6)[1:]
+    # DocQA's own row compares with nothing; turned round, the 60 days
+    # passage is no longer first, so the one right answer is lost.
+    assert first[1:] == ["1", "-", "-", "-", "1"]
+    assert last[1:] == ["0", "0", "1", "1.00", "2"]
+    assert int(lines[3].split()[3]) > int(first[0])
+    assert lines[-2:] == [
+        "answered by Qwen/Qwen3-1.7B from the passages --rerank finds",
+        "better and worse than 3, best first; tokens by Qwen/Qwen3-1.7B's "
+        "tokenizer",
+    ]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_layouts_with_claude_sends_every_layout(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    questions = tmp_path / "no_answer.json"
+    questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    monkeypatch.setattr("docqa.arrange.token_counter", count_words)
+    run(monkeypatch, "layouts", str(questions), "--documents", str(documents))
+    assert len(sent) == 11
+    assert sent[0]["messages"][0]["content"].startswith(
+        "Answer the question from the passages below."
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1].split()[-5:] == ["-", "-", "-", "-", "0"]
+    assert lines[-2] == "answered by Claude from the passages --rerank finds"
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_ask_order_last_gives_the_model_the_best_passage_last(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    monkeypatch.chdir(tmp_path)
+    given: list[list[Any]] = []
+
+    def answer(
+        generator: object,
+        question: str,
+        passages: list[Any],
+        instruction: str = "",
+    ) -> str:
+        given.append(passages)
+        return "Three years. [3]"
+
+    monkeypatch.setattr("docqa.cli.generate_local", answer)
+    monkeypatch.setattr(
+        "docqa.context.load_generator", lambda name="", dtype="": None
+    )
+    question = "How long does a gift card last?"
+    for order in ("first", "last"):
+        arguments = ["ask", question, "--local", "--rerank", "--order", order]
+        run(monkeypatch, *arguments, "--documents", str(documents))
+    assert len(given[0]) == 3
+    assert given[1] == given[0][::-1]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_ask_compress_gives_the_model_only_the_sentences_kept(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    monkeypatch.chdir(tmp_path)
+    given: list[list[Any]] = []
+
+    def answer(
+        generator: object,
+        question: str,
+        passages: list[Any],
+        instruction: str = "",
+    ) -> str:
+        given.append(passages)
+        return "Three years. [1]"
+
+    monkeypatch.setattr("docqa.cli.generate_local", answer)
+    monkeypatch.setattr(
+        "docqa.context.load_generator", lambda name="", dtype="": None
+    )
+    question = "How long does a gift card last?"
+    arguments = ["ask", question, "--local", "--rerank"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    run(monkeypatch, *arguments, "--compress", "--documents", str(documents))
+    whole, cut = given
+    assert [p.source for p in cut] == [p.source for p in whole]
+    assert sum(len(p.text) for p in cut) < sum(len(p.text) for p in whole)
+    assert all(line in whole[0].text for line in cut[0].text.splitlines())
+
+
+def test_compress_needs_the_reranker(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "ask", "mugs", "--compress", "--documents", "x")
+    assert "--compress reads the reranker's scores" in capsys.readouterr().err
