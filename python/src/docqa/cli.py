@@ -12,6 +12,7 @@ import psycopg
 from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
 
+from docqa.abstain import Abstention
 from docqa.answers import PROMPTS, Answerer
 from docqa.arrange import KEEP, LAYOUTS, ORDERS, compress, in_order
 from docqa.compare import (
@@ -1174,6 +1175,90 @@ def print_faithful(options: argparse.Namespace) -> None:
         f"checked by {judge_name} on the answers of {model}; "
         f"{calls} calls, {new} new"
     )
+
+
+def print_abstain(options: argparse.Namespace) -> None:
+    """Answer every question in the files with the prompt, from the
+    three passages --rerank finds, have a model read whether each answer
+    answers, answers part or declines, and print the answers by what
+    DocQA should have done and what each did, the outcomes, and how
+    often the exact words "I don't know" say what the judge says."""
+    from docqa.abstain import (
+        BEHAVIOURS,
+        DECLINE,
+        RIGHT,
+        WRONG,
+        judge_abstention,
+        table,
+    )
+    from docqa.answers import declined
+
+    results, model = answer_files(options, [options.prompt])
+    ask, judge_name, replies = judge_asker(options)
+    judged: list[Abstention] = []
+    for result in results:
+        for case, answer, given in zip(
+            result.cases, result.answers, result.given, strict=True
+        ):
+            judged.append(judge_abstention(case, answer, given, ask))
+            if replies:
+                replies.save()
+    counts = table(judged)
+    print_table(
+        ["should", *BEHAVIOURS, "no stance"],
+        [
+            [should, *(str(count) for count in counts[should].values())]
+            for should in BEHAVIOURS
+        ],
+    )
+    outcomes = [item.outcome for item in judged]
+    print()
+    for label, names in (("right", RIGHT), ("wrong", WRONG)):
+        found = ", ".join(f"{name} {outcomes.count(name)}" for name in names)
+        print(f"{label}: {found}")
+    words = [declined(item.answer) for item in judged]
+    judge = [item.stance == DECLINE for item in judged]
+    same = sum(said == read for said, read in zip(words, judge, strict=True))
+    print(
+        f'"I don\'t know" in the exact words and the judge\'s "decline": '
+        f"same on {same} of {len(judged)}"
+    )
+    if options.differ:
+        for name in (*WRONG, None):
+            listed = [item for item in judged if item.outcome == name]
+            if not listed:
+                continue
+            print()
+            print(f"{name or 'no stance'}:")
+            for item in listed:
+                print_abstention(item)
+        differ = [
+            item
+            for item, said, read in zip(judged, words, judge, strict=True)
+            if said != read
+        ]
+        if differ:
+            print()
+            print("the exact words and the judge differ:")
+            for item in differ:
+                print_abstention(item)
+    print()
+    new = replies.written if replies else 0
+    print(
+        f"judged by {judge_name} on the answers of {model}; "
+        f"{len(judged)} calls, {new} new"
+    )
+
+
+def print_abstention(item: Abstention) -> None:
+    """One answer under --differ: its question, what it should have done
+    and what it did, the answer, and the judge's reason."""
+    from docqa.judge import read_reason
+
+    print(f"  {item.question}")
+    print(f"    should {item.expected}, did {item.stance or '?'}")
+    print(f"    answer: {' '.join(item.answer.split())}")
+    print(f"    judge: {read_reason(item.reply)}")
 
 
 def print_scale(
@@ -2744,6 +2829,47 @@ def main() -> None:
         action="store_true",
         help="list the questions where a check and the grades differ",
     )
+    abstain_command = commands.add_parser(
+        "abstain",
+        help="have a model read whether each answer answers or declines, "
+        "and count the answers by what DocQA should have done",
+    )
+    abstain_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="JSON files of questions: cases with patterns, cases with "
+        "missing parts, and questions with no answer",
+    )
+    abstain_command.add_argument(
+        "--prompt",
+        choices=[name for name in PROMPTS if name != "tool"],
+        default="docqa",
+        help="the prompt to answer with (default: docqa)",
+    )
+    abstain_command.add_argument(
+        "--local",
+        action="store_true",
+        help=f"answer with {CHOOSER} on this computer, not Claude",
+    )
+    abstain_command.add_argument(
+        "--hosted",
+        action="store_true",
+        help=f"ask {HOSTED_MODEL} through Anthropic's API, not "
+        f"{JUDGE} on this computer",
+    )
+    abstain_command.add_argument(
+        "--differ",
+        action="store_true",
+        help="list every wrong outcome, and every answer where the exact "
+        "words and the judge differ",
+    )
+    abstain_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
     citations_command = commands.add_parser(
         "citations",
         help="answer the questions in the files, check every claim's "
@@ -3324,6 +3450,9 @@ def main() -> None:
 
     if options.command == "faithful":
         print_faithful(options)
+        return
+    if options.command == "abstain":
+        print_abstain(options)
         return
 
     if options.command == "citations":
