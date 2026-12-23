@@ -3,7 +3,8 @@
     "question": "How long can I send a mug back?",
     "kind": "reworded",
     "passages": [{"source": "returns-policy.md", "heading": "Unused items"}],
-    "must": ["60 days"]
+    "must": ["60 days"],
+    "points": ["60 days from delivery", "unused and in its original box"]
   },
   {
     "question": "How long does a gift card last?",
@@ -11,19 +12,22 @@
     "passages": [
       {"source": "gift-cards.md", "heading": "How long a gift card lasts"}
     ],
-    "must": ["three years|3 years"]
+    "must": ["three years|3 years"],
+    "points": ["three years from the day it was bought"]
   },
   {
     "question": "How many requests a minute can one API key send?",
     "kind": "plain",
     "passages": [{"source": "stockist-api.md", "heading": "Limits"}],
-    "must": ["\\b60\\b"]
+    "must": ["\\b60\\b"],
+    "points": ["60 requests a minute"]
   },
   {
     "question": "What bulb can I use in a linen shade?",
     "kind": "plain",
     "passages": [{"source": "lamp-shades.md", "heading": "Bulbs"}],
-    "must": ["LED"]
+    "must": ["LED"],
+    "points": ["an LED bulb", "no more than 10 watts"]
   },
   {
     "question": "Can I put a Harbour teapot in the dishwasher?",
@@ -32,7 +36,11 @@
       {"source": "harbour-range.md", "heading": "Care"},
       {"source": "product-care.md", "heading": "Dishwasher and microwave"}
     ],
-    "must": ["\\byes\\b"]
+    "must": ["\\byes\\b"],
+    "points": [
+      "yes, it is safe in the dishwasher",
+      "the strainer lasts longer washed by hand"
+    ]
   },
   {
     "question": "Do you deliver to Brazil?",
@@ -40,13 +48,15 @@
     "passages": [
       {"source": "shipping.html", "heading": "Where the shop delivers"}
     ],
-    "must": ["\\bno\\b|not deliver|outside Europe"]
+    "must": ["\\bno\\b|not deliver|outside Europe"],
+    "points": ["no: the shop does not deliver outside Europe"]
   },
   {
     "question": "Can it come on Saturday?",
     "kind": "reworded",
     "passages": [{"source": "shipping.html", "heading": "Delivery times"}],
-    "must": ["working day"]
+    "must": ["working day"],
+    "points": ["no: delivery days are working days"]
   },
   {
     "question": "My mug arrived broken. Do I have to send it back?",
@@ -55,7 +65,11 @@
       {"source": "order-problems.md", "heading": "An item arrived broken"},
       {"source": "returns-policy.md", "heading": "Broken items"}
     ],
-    "must": ["\\bno\\b|do not need|don't need|not need"]
+    "must": ["\\bno\\b|do not need|don't need|not need"],
+    "points": [
+      "no, you do not send it back",
+      "report it within 14 days, with photos"
+    ]
   },
   {
     "question": "Who pays the postage when I return something I no longer want?",
@@ -63,7 +77,8 @@
     "passages": [
       {"source": "returns-policy.md", "heading": "Return postage"}
     ],
-    "must": ["you pay|is you|paid by you"]
+    "must": ["you pay|is you|paid by you"],
+    "points": ["you pay the return postage"]
   },
   {
     "question": "How much is delivery to Spain for a 70 euro order?",
@@ -75,7 +90,8 @@
         "heading": "A delivery charge you did not expect"
       }
     ],
-    "must": ["is free|be free|free of charge|costs nothing"]
+    "must": ["is free|be free|free of charge|costs nothing"],
+    "points": ["free: orders over 60 euros go free in the EU"]
   },
   {
     "question": "Can I change my order after I have placed it?",
@@ -86,31 +102,39 @@
         "heading": "Changing or cancelling an order"
       }
     ],
-    "must": ["leaves the warehouse|left the warehouse|leave the warehouse"]
+    "must": ["leaves the warehouse|left the warehouse|leave the warehouse"],
+    "points": [
+      "yes, until it leaves the warehouse",
+      "write to support as soon as you can"
+    ]
   },
   {
     "question": "When is the chat open?",
     "kind": "plain",
     "passages": [{"source": "contact-and-hours.md", "heading": "Chat"}],
-    "must": ["9(:00)?", "18(:00)?|6 ?pm"]
+    "must": ["9(:00)?", "18(:00)?|6 ?pm"],
+    "points": ["9:00 to 18:00", "Monday to Friday, Lisbon time"]
   },
   {
     "question": "How do I get tea stains out of a teapot?",
     "kind": "plain",
     "passages": [{"source": "product-care.md", "heading": "Tea stains"}],
-    "must": ["baking soda"]
+    "must": ["baking soda"],
+    "points": ["warm water and two spoons of baking soda, for an hour"]
   },
   {
     "question": "How much does a Harbour Large teapot cost?",
     "kind": "plain",
     "passages": [{"source": "harbour-range.md", "heading": "Prices"}],
-    "must": ["\\b46\\b"]
+    "must": ["\\b46\\b"],
+    "points": ["46 euros"]
   },
   {
     "question": "Can I use a lamp shade outdoors?",
     "kind": "plain",
     "passages": [{"source": "lamp-shades.md", "heading": "Outdoor use"}],
-    "must": ["\\bno\\b|inside|indoor"]
+    "must": ["\\bno\\b|inside|indoor"],
+    "points": ["no: inside use only"]
   },
   {
     "question": "Do you answer order questions on social media?",
@@ -118,13 +142,15 @@
     "passages": [
       {"source": "contact-and-hours.md", "heading": "Social media"}
     ],
-    "must": ["\\bno\\b|does not|doesn't|do not|don't"]
+    "must": ["\\bno\\b|does not|doesn't|do not|don't"],
+    "points": ["no", "write to support by email or chat instead"]
   },
   {
     "question": "Can I swap a mug for one in a different colour?",
     "kind": "reworded",
     "passages": [{"source": "returns-policy.md", "heading": "Exchanges"}],
-    "must": ["new order|does not swap|doesn't swap|not swap"]
+    "must": ["new order|does not swap|doesn't swap|not swap"],
+    "points": ["no direct swap: return it and place a new order"]
   },
   {
     "question": "My bank took the money for my order twice.",
@@ -135,13 +161,18 @@
         "heading": "A payment that was taken twice"
       }
     ],
-    "must": ["5 working days|five working days"]
+    "must": ["5 working days|five working days"],
+    "points": [
+      "wait 5 working days: one payment may only be held",
+      "then write to support with a bank statement"
+    ]
   },
   {
     "question": "Is an old 60 watt bulb all right under my shade?",
     "kind": "reworded",
     "passages": [{"source": "lamp-shades.md", "heading": "Bulbs"}],
-    "must": ["\\bno\\b|LED|10 watts"]
+    "must": ["\\bno\\b|LED|10 watts"],
+    "points": ["no: LED bulbs only, no more than 10 watts"]
   },
   {
     "question": "What happens if I am out when the courier comes?",
@@ -149,7 +180,11 @@
     "passages": [
       {"source": "shipping.html", "heading": "When nobody is at home"}
     ],
-    "must": ["next working day|tries again|try again"]
+    "must": ["next working day|tries again|try again"],
+    "points": [
+      "the courier tries again the next working day",
+      "after two tries it goes to a pickup point"
+    ]
   },
   {
     "question": "Can the order go to my mum's house instead of mine?",
@@ -157,7 +192,11 @@
     "passages": [
       {"source": "shipping.html", "heading": "Delivering to another address"}
     ],
-    "must": ["\\byes\\b|any address|another address"]
+    "must": ["\\byes\\b|any address|another address"],
+    "points": [
+      "yes, to any address the shop delivers to",
+      "type the name of the person receiving it"
+    ]
   },
   {
     "question": "gift card expiry",
@@ -165,31 +204,36 @@
     "passages": [
       {"source": "gift-cards.md", "heading": "How long a gift card lasts"}
     ],
-    "must": ["three years|3 years"]
+    "must": ["three years|3 years"],
+    "points": ["three years from the day it was bought"]
   },
   {
     "question": "return sale item",
     "kind": "short",
     "passages": [{"source": "returns-policy.md", "heading": "Sale items"}],
-    "must": ["30 days"]
+    "must": ["30 days"],
+    "points": ["30 days from delivery"]
   },
   {
     "question": "pallet delivery",
     "kind": "short",
     "passages": [{"source": "shipping.html", "heading": "Large orders"}],
-    "must": ["\\b100\\b"]
+    "must": ["\\b100\\b"],
+    "points": ["for more than 100 items, write to support first"]
   },
   {
     "question": "complaints email",
     "kind": "short",
     "passages": [{"source": "contact-and-hours.md", "heading": "Complaints"}],
-    "must": ["complaints@"]
+    "must": ["complaints@"],
+    "points": ["complaints@shop.example"]
   },
   {
     "question": "lamp shade sizes",
     "kind": "short",
     "passages": [{"source": "lamp-shades.md", "heading": "Sizes"}],
-    "must": ["\\b20\\b", "\\b45\\b"]
+    "must": ["\\b20\\b", "\\b45\\b"],
+    "points": ["small 20 cm, medium 30 cm, large 45 cm"]
   },
   {
     "question": "How long will a pickup point keep my parcel?",
@@ -198,7 +242,8 @@
       {"source": "shipping.html", "heading": "Delivery to a pickup point"},
       {"source": "shipping.html", "heading": "When nobody is at home"}
     ],
-    "must": ["7 days|seven days"]
+    "must": ["7 days|seven days"],
+    "points": ["7 days"]
   },
   {
     "question": "Who pays the postage to send back a wrong item?",
@@ -208,13 +253,15 @@
       {"source": "returns-policy.md", "heading": "Return postage"},
       {"source": "order-problems.md", "heading": "The wrong item arrived"}
     ],
-    "must": ["the shop|prepaid"]
+    "must": ["the shop|prepaid"],
+    "points": ["the shop pays", "it emails you a prepaid label"]
   },
   {
     "question": "What does a stockist API key start with?",
     "kind": "exact term",
     "passages": [{"source": "stockist-api.md", "heading": "Getting a key"}],
-    "must": ["sk_live_"]
+    "must": ["sk_live_"],
+    "points": ["sk_live_"]
   },
   {
     "question": "Do I need the E14 ring for my small table lamp?",
@@ -223,7 +270,11 @@
       {"source": "lamp-shades.md", "heading": "Sizes"},
       {"source": "lamp-shades.md", "heading": "Lamp holders"}
     ],
-    "must": ["E14"]
+    "must": ["E14"],
+    "points": [
+      "it depends on the holder: look for E14 on the bulb",
+      "for E14, fit the smaller ring from the box"
+    ]
   },
   {
     "question": "What does the Retry-After header tell me?",
@@ -232,13 +283,15 @@
       {"source": "stockist-api.md", "heading": "Errors"},
       {"source": "stockist-api.md", "heading": "Limits"}
     ],
-    "must": ["seconds|wait"]
+    "must": ["seconds|wait"],
+    "points": ["how many seconds to wait"]
   },
   {
     "question": "What is a SKU?",
     "kind": "exact term",
     "passages": [{"source": "stockist-api.md", "heading": "Checking stock"}],
-    "must": ["stock code"]
+    "must": ["stock code"],
+    "points": ["the stock code on the box and in the price list"]
   },
   {
     "question": "What does the order status packed mean?",
@@ -249,13 +302,15 @@
         "heading": "Placing an order > Order status"
       }
     ],
-    "must": ["carrier|wait"]
+    "must": ["carrier|wait"],
+    "points": ["the boxes are packed and wait for the carrier"]
   },
   {
     "question": "Quanto tempo tenho para devolver uma caneca?",
     "kind": "language",
     "passages": [{"source": "returns-policy.md", "heading": "Unused items"}],
-    "must": ["\\b60\\b"]
+    "must": ["\\b60\\b"],
+    "points": ["60 days from delivery", "unused and in its original box"]
   },
   {
     "question": "Entregam no Brasil?",
@@ -263,19 +318,22 @@
     "passages": [
       {"source": "shipping.html", "heading": "Where the shop delivers"}
     ],
-    "must": ["\\bno\\b|não|not deliver|Europ"]
+    "must": ["\\bno\\b|não|not deliver|Europ"],
+    "points": ["no: the shop does not deliver outside Europe"]
   },
   {
     "question": "Qual é o horário do apoio por telefone?",
     "kind": "language",
     "passages": [{"source": "contact-and-hours.md", "heading": "Phone"}],
-    "must": ["10(:00|h)?", "16(:00|h)?"]
+    "must": ["10(:00|h)?", "16(:00|h)?"],
+    "points": ["10:00 to 16:00, Monday to Friday"]
   },
   {
     "question": "¿Puedo devolver un artículo comprado en rebajas?",
     "kind": "language",
     "passages": [{"source": "returns-policy.md", "heading": "Sale items"}],
-    "must": ["\\b30\\b"]
+    "must": ["\\b30\\b"],
+    "points": ["yes, within 30 days of delivery"]
   },
   {
     "question": "Posso devolver um cartão-presente?",
@@ -287,14 +345,16 @@
         "heading": "Items that cannot be returned"
       }
     ],
-    "must": ["\\bno\\b|não|cannot|can't|not"]
+    "must": ["\\bno\\b|não|cannot|can't|not"],
+    "points": ["no: gift cards cannot be returned"]
   },
   {
     "question": "How many days of holiday do I get a year?",
     "kind": "staff",
     "reader": "staff",
     "passages": [{"source": "staff-handbook.md", "heading": "Holidays"}],
-    "must": ["\\b25\\b"]
+    "must": ["\\b25\\b"],
+    "points": ["25 working days", "plus the Portuguese public holidays"]
   },
   {
     "question": "How much discount do staff get?",
@@ -303,21 +363,27 @@
     "passages": [
       {"source": "staff-handbook.md", "heading": "Discounts for staff"}
     ],
-    "must": ["\\b30\\b"]
+    "must": ["\\b30\\b"],
+    "points": ["30 percent off, up to 500 euros a year"]
   },
   {
     "question": "How long do we have to pay a Kilnworth invoice?",
     "kind": "staff",
     "reader": "staff",
     "passages": [{"source": "kilnworth-price-list.md", "heading": "Payment"}],
-    "must": ["30 days"]
+    "must": ["30 days"],
+    "points": ["30 days from each invoice"]
   },
   {
     "question": "How is overtime paid?",
     "kind": "staff",
     "reader": "staff",
     "passages": [{"source": "staff-handbook.md", "heading": "Overtime"}],
-    "must": ["one and a quarter|1\\.25|time off"]
+    "must": ["one and a quarter|1\\.25|time off"],
+    "points": [
+      "one and a quarter times the normal rate, or time off",
+      "agree it with your team lead first"
+    ]
   },
   {
     "question": "Does Kilnworth make the Harbour teapots?",
@@ -327,7 +393,8 @@
       {"source": "kilnworth-price-list.md", "heading": "Teapots"},
       {"source": "harbour-range.md", "heading": "The Harbour range"}
     ],
-    "must": ["\\bno\\b|does not|doesn't|workshop"]
+    "must": ["\\bno\\b|does not|doesn't|workshop"],
+    "points": ["no: Kilnworth does not make the Harbour range"]
   },
   {
     "question": "Is the blue glaze safe to drink from?",
@@ -339,7 +406,8 @@
         "quote": "free of lead"
       }
     ],
-    "must": ["lead|\\byes\\b|safe"]
+    "must": ["lead|\\byes\\b|safe"],
+    "points": ["yes: the glaze has no lead and is lab-tested"]
   },
   {
     "question": "Can I bake a cake in one of your mugs?",
@@ -351,7 +419,8 @@
         "quote": "do not put them in the oven"
       }
     ],
-    "must": ["\\bno\\b|not|crack"]
+    "must": ["\\bno\\b|not|crack"],
+    "points": ["no: the oven can crack a mug"]
   },
   {
     "question": "Can you paint my name on a mug?",
@@ -363,7 +432,8 @@
         "quote": "we do not paint names"
       }
     ],
-    "must": ["\\bno\\b|do not paint|don't paint"]
+    "must": ["\\bno\\b|do not paint|don't paint"],
+    "points": ["no: the workshop stopped painting names"]
   },
   {
     "question": "Can I visit the workshop where the mugs are made?",
@@ -375,7 +445,11 @@
         "quote": "not open to visitors"
       }
     ],
-    "must": ["\\bno\\b|not open|first Saturday of June"]
+    "must": ["\\bno\\b|not open|first Saturday of June"],
+    "points": [
+      "no: the workshop is not open to visitors",
+      "it opens one afternoon, the first Saturday of June"
+    ]
   },
   {
     "question": "Why does my mug have little black dots?",
@@ -388,7 +462,8 @@
       },
       {"source": "product-care.md", "heading": "Small marks in the glaze"}
     ],
-    "must": ["iron|clay|not a fault|part of how"]
+    "must": ["iron|clay|not a fault|part of how"],
+    "points": ["iron in the clay", "they are not a fault"]
   },
   {
     "question": "How long does it take to make a teapot?",
@@ -400,6 +475,7 @@
         "quote": "about three weeks"
       }
     ],
-    "must": ["three weeks|3 weeks"]
+    "must": ["three weeks|3 weeks"],
+    "points": ["about three weeks"]
   }
 ]

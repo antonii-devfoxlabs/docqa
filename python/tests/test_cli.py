@@ -3441,3 +3441,180 @@ def test_followups_needs_patterns(
             str(documents),
         )
     assert stopped.value.code == f"docqa: a case in {cases} has no patterns"
+
+
+def write_cases_with_points(path: Path) -> None:
+    """The two cases of write_two_cases, each with patterns and points."""
+    write_two_cases(path)
+    items = json.loads(path.read_text())
+    items[0]["must"] = ["60 days"]
+    items[0]["points"] = ["60 days from delivery"]
+    items[1]["must"] = ["complaints@"]
+    items[1]["points"] = ["complaints@shop.example"]
+    path.write_text(json.dumps(items))
+
+
+@pytest.mark.usefixtures("fake_model", "answered")
+def test_grade_asks_about_each_new_answer_and_keeps_the_grades(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_cases_with_points(cases)
+    grades = tmp_path / "grades.json"
+    typed = ["y", "y", "n", "Says I don't know.", "y", *"yyyy"]
+    asked: list[str] = []
+
+    def read(prompt: str) -> str:
+        asked.append(prompt)
+        return typed.pop(0)
+
+    monkeypatch.setattr("builtins.input", read)
+    arguments = ["grade", str(cases), "--grades", str(grades), "--local"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    out = capsys.readouterr().out
+    assert out.startswith("2 of 2 answers to grade, 0 out-of-date")
+    assert "points:\n  - 60 days from delivery\n" in out
+    assert "  [3] " in out and "answer:\n  I don't know.\n" in out
+    # The replies came from no keyboard, so each is printed (input
+    # prints the prompts themselves, which the fake input here does not).
+    assert "  I don't know.\ny\ny\nn\nSays I don't know.\ny\n" in out
+    assert [prompt.split(":")[0] for prompt in asked[:3]] == [
+        "correct",
+        "faithful",
+        "complete",
+    ]
+    saved = json.loads(grades.read_text())
+    assert saved[0]["grades"] == {
+        "correct": True,
+        "faithful": True,
+        "complete": False,
+        "relevant": True,
+    }
+    assert saved[0]["notes"] == {"complete": "Says I don't know."}
+    assert saved[1]["grades"]["complete"]
+    # A second run finds every answer graded and asks nothing.
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    assert capsys.readouterr().out.startswith("0 of 2 answers to grade")
+    assert typed == []
+
+
+@pytest.mark.usefixtures("fake_model", "answered")
+def test_grade_drops_the_grading_of_an_answer_that_changed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_cases_with_points(cases)
+    grades = tmp_path / "grades.json"
+    old = {
+        "question": "complaints email",
+        "answer": "An answer the model no longer gives.",
+        "grades": dict.fromkeys(["correct", "faithful", "complete"], True)
+        | {"relevant": True},
+    }
+    grades.write_text(json.dumps([old]))
+    typed = [*"yyyy", *"yyyy"]
+    monkeypatch.setattr("builtins.input", lambda prompt: typed.pop(0))
+    run(
+        monkeypatch,
+        "grade",
+        str(cases),
+        "--grades",
+        str(grades),
+        "--local",
+        "--documents",
+        str(documents),
+    )
+    out = capsys.readouterr().out
+    assert out.startswith("2 of 2 answers to grade, 1 out-of-date")
+    saved = json.loads(grades.read_text())
+    assert [item["answer"] for item in saved] == ["I don't know."] * 2
+
+
+@pytest.mark.usefixtures("fake_model", "answered")
+def test_grade_refuses_a_case_without_points(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "grade",
+            str(cases),
+            "--grades",
+            str(tmp_path / "grades.json"),
+            "--local",
+            "--documents",
+            str(documents),
+        )
+    assert str(stopped.value).startswith("docqa: no points for: How many")
+
+
+@pytest.mark.usefixtures("fake_model", "answered")
+def test_quality_counts_each_criterion_and_compares_the_checks(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_cases_with_points(cases)
+    grades = tmp_path / "grades.json"
+    arguments = [str(cases), "--grades", str(grades), "--local"]
+    arguments += ["--documents", str(documents)]
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "quality", *arguments)
+    assert str(stopped.value) == (
+        "docqa: 2 answers have no grading; run docqa grade first"
+    )
+    # Both answers say "I don't know.": correct, faithful and relevant,
+    # and not complete.
+    typed = ["y", "y", "n", "Declines.", "y"] * 2
+    monkeypatch.setattr("builtins.input", lambda prompt: typed.pop(0))
+    run(monkeypatch, "grade", *arguments)
+    capsys.readouterr()
+    run(monkeypatch, "quality", *arguments, "--differ")
+    assert capsys.readouterr().out.splitlines() == [
+        "criterion   passes",
+        "correct      2 of 2",
+        "faithful     2 of 2",
+        "complete     0 of 2",
+        "relevant     2 of 2",
+        "all four     0 of 2",
+        "",
+        "check      against    same  differ",
+        "patterns   correct       0       2",
+        "patterns   complete      2       0",
+        "patterns   all four      2       0",
+        "",
+        "patterns against correct:",
+        "  patterns say fails: How many days do I have to return an unused "
+        "mug?",
+        "  patterns say fails: complaints email",
+        "",
+        "patterns against complete:",
+        "",
+        "patterns against all four:",
+        "answered by Qwen/Qwen3-1.7B; nothing in code checks faithful or "
+        "relevant",
+    ]

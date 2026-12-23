@@ -1276,6 +1276,63 @@ instruction that said "If the next question already stands alone, copy it
 unchanged", with the conversation as lines of one message, came back with
 all 24 questions unchanged. A rewrite takes under a second on an M2 Pro.
 
+## What a good answer is: `docqa grade` and `docqa quality`
+
+```bash
+uv run docqa grade ../evals/questions.json --local \
+  --grades ../evals/grades.json
+uv run docqa quality ../evals/questions.json --local \
+  --grades ../evals/grades.json --differ
+```
+
+A pattern says whether an answer holds the right words. It cannot say
+whether the rest of the answer is true, whether it came from the passages,
+or whether it says everything the question needs. `src/docqa/quality.py`
+takes a good answer apart into four questions a person answers yes or no,
+each against its own yardstick:
+
+| Criterion | The question                                       | Read against      |
+| --------- | -------------------------------------------------- | ----------------- |
+| correct   | Is every claim true, by the shop's documents?      | the documents     |
+| faithful  | Is every claim stated in the passages DocQA sent?  | the passages sent |
+| complete  | Does it state every point on the case's list?      | the points        |
+| relevant  | Is everything it says about this question?         | the question      |
+
+`CRITERIA` holds an answer DocQA gave that passes each one and one that
+fails it. An answer that says "I don't know" claims nothing: it passes
+correct, faithful and relevant, and fails complete when the passages
+answer the question.
+
+Every case in `evals/questions.json` now has `points`: what a complete
+answer states, in words. `docqa grade` answers each question with the
+`docqa` prompt from the first 3 passages `--rerank` finds, then shows the
+question, its points, the passages sent and the answer, and asks the four
+questions, with a note after each no. It saves each grading at once in the
+`--grades` file, asks only about answers it has no grading for, and drops
+the grading of an answer that has changed. `docqa quality` counts the
+answers that pass each criterion and all four, and compares the patterns
+check with the grades; `--differ` lists the questions where they differ.
+
+On 23 December 2026, Qwen3 1.7B's 49 answers, graded by hand in
+`evals/grades.json`:
+
+| Criterion | Passes | Patterns agree |
+| --------- | ------ | -------------- |
+| correct   | 42     | 40 of 49       |
+| faithful  | 42     | -              |
+| complete  | 34     | 40 of 49       |
+| relevant  | 40     | -              |
+| all four  | 23     | 29 of 49       |
+
+The patterns pass 43 answers; a person passes 23 on all four. The
+patterns pass half answers ("LED bulbs" without "no more than 10 watts"),
+answers that start with the wrong word ("Yes, you can visit the
+workshop" over a passage that says it is not open), and both the old and
+the new chat hours side by side. They fail "I don't know" where it is
+true and incomplete, and "Yes, it can come on Saturday" fails them for the
+right reason by chance: the word they look for is missing. Nothing in code
+checks faithful or relevant yet.
+
 ## Checks
 
 ```bash
