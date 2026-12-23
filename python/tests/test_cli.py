@@ -4022,3 +4022,240 @@ def test_faithful_hosted_asks_claude_and_needs_a_key(
         "checked by claude-haiku-5-5 on the answers of Qwen/Qwen3-1.7B; "
         "5 calls, 0 new\n"
     )
+
+
+def abstain_reply(
+    generator: object, prompt: str, max_tokens: int, system: str = ""
+) -> str:
+    """A stand-in judge of stances: an answer that holds "I don't know"
+    declines, any other answers; DocQA's own prompts are answered as
+    answered does."""
+    if prompt.startswith("Does this answer answer"):
+        if "I don't know" in prompt.split("<answer>")[1]:
+            return "Reason: it says it does not know.\nStance: decline"
+        return "Reason: it gives a number of days.\nStance: answer"
+    if "I don't know" in f"{system}{prompt}":
+        return "I don't know."
+    return "You have 60 days\n[1]."
+
+
+@pytest.mark.usefixtures("fake_model", "fake_reranker")
+def test_abstain_counts_answers_by_what_docqa_should_have_done(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    no_answer = tmp_path / "no_answer.json"
+    no_answer.write_text(json.dumps([{"question": "Do you sell coffee?"}]))
+    asked: list[str] = []
+
+    def reply(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        asked.append(prompt)
+        # The complaints question's passage is not among the three the
+        # stand-in reranker finds, so DocQA should decline it. The mug
+        # question's stance is set apart from its words, so the two
+        # differ once.
+        if prompt.startswith("Does this answer") and "unused mug" in prompt:
+            return (
+                "Reason: it reads the answer, not only its words.\n"
+                "Stance: part"
+            )
+        return abstain_reply(generator, prompt, max_tokens, system)
+
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", reply)
+    arguments = [str(cases), str(no_answer), "--local"]
+    arguments += ["--documents", str(documents)]
+    capsys.readouterr()
+    run(monkeypatch, "abstain", *arguments, "--differ")
+    assert capsys.readouterr().out.splitlines() == [
+        "should   answer  part  decline  no stance",
+        "answer        0     1        0          0",
+        "part          0     0        0          0",
+        "decline       0     0        2          0",
+        "",
+        "right: answered 0, answered the part 0, declined 2",
+        "wrong: refused 0, part refused 1, gap filled 0, invented 0",
+        '"I don\'t know" in the exact words and the judge\'s "decline": '
+        "same on 2 of 3",
+        "",
+        "part refused:",
+        "  How many days do I have to return an unused mug?",
+        "    should answer, did part",
+        "    answer: I don't know.",
+        "    judge: it reads the answer, not only its words.",
+        "",
+        "the exact words and the judge differ:",
+        "  How many days do I have to return an unused mug?",
+        "    should answer, did part",
+        "    answer: I don't know.",
+        "    judge: it reads the answer, not only its words.",
+        "",
+        "judged by Qwen/Qwen3-4B-Instruct-2507 on the answers of "
+        "Qwen/Qwen3-1.7B; 3 calls, 3 new",
+    ]
+    # Three answers and three stances; a second run reads them all back.
+    assert len(asked) == 6
+    run(monkeypatch, "abstain", *arguments)
+    assert capsys.readouterr().out.endswith("3 calls, 0 new\n")
+    assert len(asked) == 6
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_abstain_hosted_asks_claude_and_needs_a_key(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    arguments = [str(cases), "--local", "--documents", str(documents)]
+    monkeypatch.setattr("docqa.cli.load_dotenv", lambda *args: None)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "abstain", *arguments, "--hosted")
+    assert str(stopped.value).startswith(
+        "docqa: ANTHROPIC_API_KEY is not set"
+    )
+    sent: list[dict[str, Any]] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        sent.append(body)
+        prompt = body["messages"][0]["content"]
+        text = abstain_reply(None, prompt, body["max_tokens"])
+        return httpx2.Response(
+            200,
+            json={
+                "id": "msg_abstain",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-haiku-5-5",
+                "content": [{"type": "text", "text": text}],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 120, "output_tokens": 14},
+            },
+        )
+
+    client = Anthropic(
+        api_key="sk-ant-api03-a-test-key-Ab12",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
+        max_retries=0,
+    )
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+    monkeypatch.setattr("docqa.cli.Anthropic", lambda: client)
+    capsys.readouterr()
+    run(monkeypatch, "abstain", *arguments, "--hosted")
+    out = capsys.readouterr().out
+    assert len(sent) == 2
+    assert sent[0]["model"] == "claude-haiku-5-5"
+    assert sent[0]["system"].startswith("You read answers that DocQA, ")
+    assert "answer        0     0        1          0" in out
+    assert out.endswith(
+        "judged by claude-haiku-5-5 on the answers of Qwen/Qwen3-1.7B; "
+        "2 calls, 0 new\n"
+    )
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_abstain_hosted_asks_the_provider_named(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    arguments = [str(cases), "--local", "--documents", str(documents)]
+    monkeypatch.setattr("docqa.cli.load_dotenv", lambda *args: None)
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "abstain",
+            *arguments,
+            "--hosted",
+            "--provider",
+            "openai",
+        )
+    assert str(stopped.value).startswith("docqa: OPENAI_API_KEY is not set")
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setenv("GEMINI_API_KEY", "a-test-key")
+    monkeypatch.setattr("google.genai.Client", lambda: google_client(sent))
+    capsys.readouterr()
+    run(
+        monkeypatch, "abstain", *arguments, "--hosted", "--provider", "google"
+    )
+    out = capsys.readouterr().out
+    # The fake Gemini replies with a grade, not a stance: no stance twice.
+    assert len(sent) == 2
+    assert sent[0]["model"] == "gemini-3.5-flash-lite"
+    assert sent[0]["system_instruction"].startswith("You read answers")
+    assert "answer        0     0        0          1" in out
+    assert out.endswith(
+        "judged by gemini-3.5-flash-lite on the answers of "
+        "Qwen/Qwen3-1.7B; 2 calls, 0 new\n"
+    )
+    sent.clear()
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-a-test-key")
+    monkeypatch.setattr("openai.OpenAI", lambda: openai_client(sent))
+    run(
+        monkeypatch, "abstain", *arguments, "--hosted", "--provider", "openai"
+    )
+    out = capsys.readouterr().out
+    assert len(sent) == 2
+    assert sent[0]["model"] == "gpt-6-luna"
+    assert sent[0]["instructions"].startswith("You read answers")
+    assert out.endswith(
+        "judged by gpt-6-luna on the answers of Qwen/Qwen3-1.7B; "
+        "2 calls, 0 new\n"
+    )
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_abstain_names_another_local_judge(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    arguments = [str(cases), "--local", "--documents", str(documents)]
+    loaded: list[str] = []
+
+    def load(name: str) -> str:
+        loaded.append(name)
+        return name
+
+    monkeypatch.setattr("docqa.answers.load_splitter", load)
+    monkeypatch.setattr("docqa.answers.reply", abstain_reply)
+    capsys.readouterr()
+    run(monkeypatch, "abstain", *arguments, "--judge", "ibm-granite/small")
+    out = capsys.readouterr().out
+    # DocQA's own answers still come from its model; only the judge moves.
+    assert loaded == ["Qwen/Qwen3-1.7B", "ibm-granite/small"]
+    assert out.endswith(
+        "judged by ibm-granite/small on the answers of Qwen/Qwen3-1.7B; "
+        "2 calls, 2 new\n"
+    )
+    saved = documents / ".docqa" / "answers"
+    assert (saved / "ibm-granite--small.json").is_file()
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "abstain", *arguments, "--judge", "x", "--hosted")
+    assert "--judge names a local judge" in str(stopped.value)
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "abstain", *arguments, "--provider", "openai")
+    assert "--provider picks a hosted judge" in str(stopped.value)
