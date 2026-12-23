@@ -1094,7 +1094,9 @@ Without `--check`, the model's refusals score low, so no extract is
 shown, and two right answers are lost: the floor takes "Entregam no
 Brasil?", whose best passage scores 0.0002, and one answer said "I don't
 know" before a right fact. With `--check`, 17 extracts replace answers
-the check dropped, 15 of them right by the patterns. On
+the check dropped, 14 of them right by the patterns; one more right
+answer is a "no answer in the passages" reply whose word "not" matches
+the pattern of "Posso devolver um cartão-presente?". On
 `held_out.json`, which did not set `LIKELY`, `ask --check --decline`
 shows 4 extracts, all right, and goes from 5 to 9 right of 16.
 
