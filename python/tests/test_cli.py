@@ -2569,3 +2569,168 @@ def test_answers_loads_qwen_once_for_every_prompt(
         assert len(loaded) == 1
         for saved in (documents / ".docqa").glob("*/Qwen--*.json"):
             saved.unlink()
+
+
+def test_ask_decline_asks_no_model_when_nothing_scores_the_floor(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    monkeypatch.chdir(tmp_path)
+
+    def no_model(*arguments: object, **options: object) -> str:
+        raise AssertionError("no model should be asked")
+
+    monkeypatch.setattr("docqa.cli.generate_local", no_model)
+    arguments = ["ask", "Zebras quokkas?", "--local", "--rerank", "--decline"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    assert capsys.readouterr().out.splitlines() == [
+        "nothing found: the best passage scores 0.0000, under 0.001; no "
+        "model was asked",
+        "I don't know: nothing in the documents is about this question.",
+    ]
+
+
+def test_ask_decline_names_the_files_read_when_the_passages_lack_it(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    monkeypatch.chdir(tmp_path)
+
+    def answer(
+        generator: object,
+        question: str,
+        passages: list[Any],
+        instruction: str = "",
+    ) -> str:
+        return "I don't know."
+
+    monkeypatch.setattr("docqa.cli.generate_local", answer)
+    # One word of three is in the best passages: the fake reranker scores
+    # them 0.3333, over the floor and under 0.5.
+    arguments = ["ask", "Zebras quokkas teapot?", "--local", "--rerank"]
+    run(monkeypatch, *arguments, "--decline", "--documents", str(documents))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:3] == [
+        "no answer in the passages: the model declined, and the best "
+        "passage scores 0.3333, under 0.5",
+        "I don't know: the passages I found do not answer this question.",
+        "",
+    ]
+    assert lines[3].startswith("Read: ")
+    assert len(lines) == 4
+
+
+def test_ask_decline_shows_the_passages_words_when_the_check_drops_all(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    monkeypatch.chdir(tmp_path)
+
+    def answer(
+        generator: object,
+        question: str,
+        passages: list[Any],
+        instruction: str = "",
+    ) -> str:
+        return 'Gift cards last forever. [1] "never expire"'
+
+    monkeypatch.setattr("docqa.cli.generate_local", answer)
+    question = "How long does a gift card last?"
+    arguments = ["ask", question, "--local", "--rerank", "--check"]
+    run(monkeypatch, *arguments, "--decline", "--documents", str(documents))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:2] == [
+        "quote not in passage: Gift cards last forever.",
+        "",
+    ]
+    assert lines[2] == (
+        "answer not used: the check declined, but the best passage scores "
+        "1.0000"
+    )
+    assert lines[3] == "Passage 1 seems to answer this, in its own words:"
+    assert lines[4].startswith("[1] gift-cards.md, ")
+    assert lines[-2:] == ["", "Sources: gift-cards.md"]
+
+
+def test_decline_needs_the_reranker(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "ask", "mugs", "--decline", "--documents", "x")
+    assert "--decline reads the reranker's scores" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_declines_counts_each_kind_of_reply_on_both_sides(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def reply(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        return "I don't know."
+
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", reply)
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    items = json.loads(cases.read_text())
+    items[0]["must"] = ["60 days"]
+    items[1]["must"] = ["complaints@"]
+    cases.write_text(json.dumps(items))
+    questions = tmp_path / "no_answer.json"
+    questions.write_text(json.dumps([{"question": "Zebras quokkas?"}]))
+    arguments = ["declines", str(cases), str(questions), "--local"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    lines = capsys.readouterr().out.splitlines()
+    rows = [line.rsplit(maxsplit=2) for line in lines]
+    assert lines[0].split() == ["cases.json", "ask", "ask", "--check"]
+    assert rows[1:10] == [
+        ["questions", "2", "2"],
+        ["  answered", "0", "0"],
+        ["  nothing found", "0", "0"],
+        ["  no answer in the passages", "0", "0"],
+        # Both questions have a passage holding every word of them: the
+        # fake reranker scores it 1, so an extract is shown.
+        ["  answer not used", "2", "2"],
+        ["right before", "0", "0"],
+        # The fake reranker counts words: for "complaints email" it picks
+        # a sentence about gift cards sent by email.
+        ["right with --decline", "1", "1"],
+        ["I don't know before", "2", "2"],
+        ["I don't know with --decline", "0", "0"],
+    ]
+    assert lines[11].split() == ["no_answer.json", "ask", "ask", "--check"]
+    assert [row[1:] for row in rows[12:21]] == [
+        ["1", "1"],
+        ["0", "0"],
+        ["1", "1"],
+        ["0", "0"],
+        ["0", "0"],
+        ["-", "-"],
+        ["-", "-"],
+        ["1", "1"],
+        ["1", "1"],
+    ]

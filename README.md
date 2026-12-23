@@ -1040,9 +1040,9 @@ On 23 December 2026, with Qwen3 1.7B, of the 49 questions in
 
 | Prompt         | Right of 49, before / after | "I don't know" of 49, before / after | "I don't know" of 20, after |
 | -------------- | --------------------------- | ------------------------------------ | --------------------------- |
-| `docqa`        | 42 / 19                     | 5 / 29                               | 20                          |
-| `quotes`       | 42 / 14                     | 4 / 28                               | 20                          |
-| `quotes-first` | 45 / 9                      | 3 / 41                               | 20                          |
+| `docqa`        | 42 / 23                     | 5 / 24                               | 19                          |
+| `quotes`       | 42 / 14                     | 4 / 26                               | 20                          |
+| `quotes-first` | 45 / 9                      | 3 / 41                               | 19                          |
 
 The check drops every unsupported claim, and with Qwen3 1.7B it also
 drops most right answers: the model often puts the number before the
@@ -1050,9 +1050,53 @@ fact, copies the heading into the quote, or writes the fact in words of
 its own. With `docqa`, DocQA finds the words itself, and keeps the most
 right answers; but it then passes "Yes, you can visit the workshop" on
 the sentence "The workshop itself is not open to visitors", which
-`quotes` caught. `quotes-first` writes long quotes and answers with no
+`quotes` caught. It also keeps a true sentence about the stockist API as
+the answer to "Can I sell my own mugs through your website?", a question
+no passage answers: the words fit the claim, and the claim answers
+another question. `quotes-first` writes long quotes and answers with no
 numbers, so most of its claims have no source. That is why `docqa ask`
 checks only with `--check`, and asks for quotes when it does.
+
+## Saying "I don't know" the right way
+
+```bash
+uv run docqa ask "How long will a pickup point keep my parcel?" \
+  --rerank --local --check --decline
+uv run docqa declines ../evals/questions.json ../evals/no_answer.json --local
+```
+
+"I don't know" has three causes, and `--decline` (with `--rerank`) tells
+them apart from the reranker's score for the best passage
+(`src/docqa/declines.py`):
+
+| Kind                        | When                                         | DocQA says                                   |
+| --------------------------- | -------------------------------------------- | -------------------------------------------- |
+| `nothing found`             | the best passage scores under 0.001 (`FLOOR`) | nothing in the documents is about it; no model is asked |
+| `no answer in the passages` | the model, or the check, declines; best under 0.5 (`LIKELY`) | the passages do not answer it, and which files it read |
+| `answer not used`           | the model, or the check, declines; best 0.5 or more | the passage's own words: its best sentence and the next |
+
+The extract's sentence is the one the reranker scores highest against
+the question, read with its passage's heading. `LIKELY` is the
+reranker's middle: on `questions.json` and `no_answer.json` the best
+passage of a question with no answer scores 0.3847 at most, and any
+value from 0.4 to 0.9 shows no extract for one.
+
+`docqa declines` answers every question as `ask --rerank` does, with and
+without `--check`, from the same saved answers as `docqa answers`, and
+counts each kind of reply. On 23 December 2026, with Qwen3 1.7B:
+
+| Setting       | Right of 49, before / with `--decline` | "I don't know" of 49 | "I don't know" of 20 |
+| ------------- | --------------------------------------- | -------------------- | -------------------- |
+| `ask`         | 42 / 40                                 | 5 / 5                | 19 / 19              |
+| `ask --check` | 14 / 29                                 | 26 / 9               | 20 / 20              |
+
+Without `--check`, the model's refusals score low, so no extract is
+shown, and two right answers are lost: the floor takes "Entregam no
+Brasil?", whose best passage scores 0.0002, and one answer said "I don't
+know" before a right fact. With `--check`, 17 extracts replace answers
+the check dropped, 15 of them right by the patterns. On
+`held_out.json`, which did not set `LIKELY`, `ask --check --decline`
+shows 4 extracts, all right, and goes from 5 to 9 right of 16.
 
 ## Checks
 
