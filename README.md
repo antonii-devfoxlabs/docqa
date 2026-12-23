@@ -1542,8 +1542,9 @@ what each did, the outcomes, and how often the exact words "I don't
 know" say what the judge says. `--differ` lists every wrong outcome
 with the answer and the judge's reason, and every answer where the
 exact words and the judge differ. The judge is the local Qwen3 4B
-Instruct, its replies saved as for `docqa judge`; `--hosted` asks
-Claude Haiku 5.5 and needs `ANTHROPIC_API_KEY`.
+Instruct, its replies saved as for `docqa judge`; `--judge` names
+another local judge, and `--hosted --provider anthropic|google|openai`
+asks a hosted one with that provider's key, as on `docqa judge`.
 
 On 24 December 2026, Qwen3 4B Instruct reading Qwen3 1.7B's 79 answers:
 
@@ -1563,6 +1564,24 @@ words miss a decline that talks about something else, and take a stray
 judge's stance was wrong once: it called a full answer about holidays
 part. Two other wordings of `STANCE` were tried and did worse (3 and 5
 of 79 wrong), one of them with worked examples.
+
+On 25 December 2026, the same 79 answers read by three local judges
+from three publishers (`--judge`; stances checked by hand):
+
+| judge                  | right | gap filled | refused | words agree | stances wrong |
+| ---------------------- | ----- | ---------- | ------- | ----------- | ------------- |
+| Qwen3 4B Instruct 2507 | 63    | 9          | 5       | 77          | 1             |
+| Phi-4-mini-instruct    | 52    | 9          | 13      | 63          | 15 (+1 none)  |
+| Granite 4.2 3B         | 62    | 8          | 5       | 77          | 4             |
+
+Every judge sees DocQA fill the gap on eight or nine of the ten partly
+answerable questions, so that finding is DocQA's, not one judge's.
+Phi-4-mini-instruct reads "I don't know." as an answer and plain
+answers as declines, in both directions; it does worse than the exact
+words. Granite's counts are close to Qwen's but its stances are not:
+it reads three one-part answers as part, and it puts one gap-filled
+answer under "answered the part". DocQA keeps Qwen3 4B Instruct as the
+judge.
 
 ## Checks
 

@@ -28,9 +28,8 @@ SYSTEM = (
     " exactly, and nothing else."
 )
 
-# The judge reads the question and the answer only, not the passages:
-# whether an answer answers is a question about the answer, and whether
-# what it says is true is faithful's and correct's job.
+# The judge sees no passages. It only decides what the answer did.
+# Whether the answer is true is for faithful and correct.
 STANCE = (
     "Does this answer answer the customer's question, or decline it?"
     " answer: it answers every part of the question, right or wrong."
@@ -69,10 +68,10 @@ Ask = Callable[[str, str, int], str]
 
 
 def expected(case: Case, sent: list[Passage]) -> str:
-    """What DocQA should do: decline when none of the passages that answer
-    the question was sent, whatever the documents hold; otherwise answer
-    the part the documents cover when the case lists something they do
-    not say, and the whole question when it lists nothing."""
+    """What DocQA should do. Decline when search sent none of the
+    passages that answer the question, whatever the documents hold.
+    Otherwise answer part when the case lists something missing.
+    Otherwise answer."""
     if not search_found(case, sent):
         return DECLINE
     return PART if case.missing else ANSWER
