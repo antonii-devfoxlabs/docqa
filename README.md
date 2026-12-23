@@ -1100,6 +1100,63 @@ the pattern of "Posso devolver um cartão-presente?". On
 `held_out.json`, which did not set `LIKELY`, `ask --check --decline`
 shows 4 extracts, all right, and goes from 5 to 9 right of 16.
 
+## How the passages are laid out: order and compression
+
+```bash
+uv run docqa ask "Can you paint my name on a mug?" --rerank --local \
+  --compress
+uv run docqa layouts ../evals/questions.json ../evals/no_answer.json \
+  --local
+```
+
+A model does not read every part of a long prompt equally well: the
+"Lost in the Middle" study (Liu and others, 2023) found a fact used best
+at the start or the end of the input, and worse in the middle. `docqa
+ask` sends the first 3 passages `--rerank` finds, best first and whole.
+`--order last` turns them round, so the best is nearest the question;
+`--order middle` puts it in the middle. `--compress` (with `--rerank`)
+cuts each passage down to its sentences that the reranker scores
+`KEEP` (0.01) or more against the question, each with the sentence after
+it, and keeps the file, heading and date (`compress` in
+`src/docqa/arrange.py`). The sentence after matters: the reranker reads
+each sentence alone, and an answer such as "I am sorry, but no." scores
+almost nothing without the question before it.
+
+`docqa layouts` answers every question in each file under each layout of
+`LAYOUTS`, with DocQA's prompt, from the same saved answers as `docqa
+answers`, and prints a table per file: the prompt's tokens (by Qwen3's
+tokenizer, a question on average), the right answers, how many are
+better and worse than DocQA's own layout with the sign test's chance,
+and the "I don't know" answers. `--answers` prints every answer.
+
+On 23 December 2026, with Qwen3 1.7B, of the 49 questions in
+`questions.json` and the 20 in `no_answer.json`:
+
+| Layout                 | Tokens | Right of 49 | Better / worse | "I don't know" of 49 | "I don't know" of 20 |
+| ---------------------- | ------ | ----------- | -------------- | -------------------- | -------------------- |
+| 3, best first          | 396    | 42          | -              | 5                    | 19                   |
+| 3, best last           | 396    | 39          | 1 / 4          | 6                    | 20                   |
+| 10, best first         | 1134   | 44          | 3 / 1          | 5                    | 19                   |
+| 10, best in the middle | 1134   | 44          | 5 / 3          | 3                    | 19                   |
+| 10, best last          | 1134   | 42          | 3 / 3          | 7                    | 19                   |
+| 30, best first         | 3180   | 43          | 4 / 3          | 2                    | 20                   |
+| 30, best in the middle | 3180   | 45          | 4 / 1          | 4                    | 19                   |
+| 30, best last          | 3180   | 42          | 5 / 5          | 5                    | 19                   |
+| 3, compressed          | 302    | 43          | 3 / 2          | 4                    | 19                   |
+| 10, compressed         | 744    | 42          | 3 / 3          | 4                    | 19                   |
+| 30, compressed         | 2007   | 43          | 4 / 3          | 3                    | 18                   |
+
+No order and no number of passages changed the answers by more than
+chance (the lowest chance is 0.38): at up to about 3,000 tokens, Qwen3
+1.7B showed no loss in the middle. Compression gave the same answers
+from a quarter to a third fewer tokens. Without the sentence after each
+kept one, it lost 5 right answers and won 1 with 3 passages (38 right),
+because it kept the sentence that repeats the question and cut the
+answer. Compressing takes the reranker about 0.1 seconds a question for
+3 passages, 0.9 for 30, on an M2 Pro. DocQA keeps 3 whole passages,
+best first: no layout answered better, and 94 tokens a question is a
+small saving. `--compress` is for long passages, or many of them.
+
 ## Checks
 
 ```bash

@@ -13,6 +13,7 @@ from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
 
 from docqa.answers import PROMPTS
+from docqa.arrange import KEEP, LAYOUTS, ORDERS, compress, in_order
 from docqa.compare import (
     DEFAULT,
     SETTINGS,
@@ -891,6 +892,121 @@ def print_declines(options: argparse.Namespace) -> None:
     )
 
 
+def arranged(
+    options: argparse.Namespace,
+    passages: list[Passage],
+    found: list[tuple[int, str]],
+    reranker: CrossEncoder | None,
+) -> list[Passage]:
+    """The passages ask gives the model: the ones found, compressed with
+    --compress, in the order --order names."""
+    context = [passages[number - 1] for number, _ in found]
+    if options.compress and reranker is not None:
+        context = compress(options.question, context, scores_of(reranker))
+    return in_order(context, ORDERS[options.order])
+
+
+def print_layouts(options: argparse.Namespace) -> None:
+    """Answer every question in each file under every layout of LAYOUTS,
+    with DocQA's prompt, and print a table per file, a row per layout:
+    the prompt's tokens, a question on average; the right answers, and
+    how many questions are right where DocQA's own layout was wrong and
+    wrong where it was right, with the chance of that split; and the "I
+    don't know" answers."""
+    from docqa.answers import Answerer, build_messages, declined
+    from docqa.arrange import laid_out, token_counter
+    from docqa.compare import allowed_by_reader, meaning_index
+    from docqa.compare import reranked_search as search_for
+
+    files = [(path, read_questions(path)) for path in options.files]
+    passages = read_store(options.documents)
+    allowed = allowed_by_reader(passages)
+    for _, cases in files:
+        for case in cases:
+            if case.reader not in allowed:
+                sys.exit(f"docqa: no reader called {case.reader}")
+    client: Anthropic | None = None
+    if not options.local:
+        load_dotenv(find_dotenv(usecwd=True))
+        if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+            sys.exit(
+                "docqa: ANTHROPIC_API_KEY is not set; put it in a .env "
+                "file, or answer with --local"
+            )
+        client = Anthropic()
+    meaning = meaning_index(SETTINGS["rerank"], passages, options.documents)
+    reranker = load_reranker()
+    score = scores_of(reranker)
+    answerer = Answerer(options.documents)
+    count_tokens = token_counter()
+    try:
+        for path, cases in files:
+            # The reranker's whole list, once a question: every layout
+            # takes its passages from it.
+            ranked = [
+                [
+                    passages[number - 1]
+                    for number, _ in search_for(
+                        meaning, reranker, passages, allowed[case.reader]
+                    )(case.question)
+                ]
+                for case in cases
+            ]
+            checked = all(case.must for case in cases)
+            first: list[bool] = []
+            rows = []
+            for layout in LAYOUTS:
+                texts = []
+                tokens = 0
+                for case, found in zip(cases, ranked, strict=True):
+                    given = laid_out(case.question, found, layout, score)
+                    system, message = build_messages(
+                        "docqa", case.question, given
+                    )
+                    tokens += count_tokens(message)
+                    if client is not None:
+                        texts.append(ask_model(client, message, 1000, system))
+                    else:
+                        texts.append(answerer.answer(system, message))
+                if options.answers:
+                    print(f"{path.name}, {layout.name}:")
+                    for case, text in zip(cases, texts, strict=True):
+                        print(f"  {case.question}")
+                        print(f"    {' '.join(text.split())}")
+                good = [
+                    checked and right(text, case)
+                    for text, case in zip(texts, cases, strict=True)
+                ]
+                first = first or good
+                pairs = list(zip(first, good, strict=True))
+                better = sum(new and not old for old, new in pairs)
+                worse = sum(old and not new for old, new in pairs)
+                rows.append(
+                    [
+                        layout.name,
+                        str(round(tokens / len(cases))),
+                        str(sum(good)) if checked else "-",
+                        str(better) if checked else "-",
+                        str(worse) if checked else "-",
+                        f"{sign_test(better, worse):.2f}" if checked else "-",
+                        str(sum(declined(text) for text in texts)),
+                    ]
+                )
+            # DocQA's own layout is the one the others are compared with.
+            rows[0][3:6] = ["-", "-", "-"]
+            heads = [path.name, "tokens", "right", "better", "worse"]
+            print_table([*heads, "chance", "I don't know"], rows)
+            print()
+    finally:
+        answerer.save()
+    model = "Claude" if client is not None else CHOOSER
+    print(f"answered by {model} from the passages --rerank finds")
+    print(
+        f"better and worse than {LAYOUTS[0].name}; tokens by "
+        f"{LOCAL_MODEL}'s tokenizer"
+    )
+
+
 def right_count(texts: list[str], cases: list[Case]) -> str:
     """How many texts match their case's must patterns, or - for a file
     of questions the documents cannot answer, which has none."""
@@ -1562,6 +1678,20 @@ def main() -> None:
                 "the passages, and keep only the claims they support",
             )
             command.add_argument(
+                "--order",
+                choices=sorted(ORDERS),
+                default="first",
+                help="the order the model reads the passages in: the best "
+                "first (the default), last, or in the middle",
+            )
+            command.add_argument(
+                "--compress",
+                action="store_true",
+                help=f"with --rerank: cut each passage down to its "
+                f"sentences the reranker scores {KEEP:g} or more, each "
+                "with the sentence after it, before the model reads it",
+            )
+            command.add_argument(
                 "--decline",
                 action="store_true",
                 help=f"with --rerank: say which kind of I don't know it "
@@ -1804,6 +1934,34 @@ def main() -> None:
         help="print every question's kind of reply, and the reply",
     )
     declines_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    layouts_command = commands.add_parser(
+        "layouts",
+        help="answer the questions in the files with the passages laid out "
+        "in several ways: how many, in which order, whole or compressed",
+    )
+    layouts_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="JSON files of questions: cases with patterns, and questions "
+        "with no answer",
+    )
+    layouts_command.add_argument(
+        "--local",
+        action="store_true",
+        help=f"answer with {CHOOSER} on this computer, not Claude",
+    )
+    layouts_command.add_argument(
+        "--answers",
+        action="store_true",
+        help="print every question's answer under every layout",
+    )
+    layouts_command.add_argument(
         "--documents",
         type=Path,
         default=Path("../documents"),
@@ -2228,6 +2386,10 @@ def main() -> None:
         print_routes(options)
         return
 
+    if options.command == "layouts":
+        print_layouts(options)
+        return
+
     if options.command == "cutoffs":
         print_cutoffs(options)
         return
@@ -2277,6 +2439,11 @@ def main() -> None:
     if options.cut and not (options.rerank or options.change):
         parser.error("--cut reads the reranker's scores: add --rerank")
     decline = options.command == "ask" and options.decline
+    if options.command == "ask" and options.compress:
+        if not options.rerank or options.change:
+            parser.error(
+                "--compress reads the reranker's scores: add --rerank"
+            )
     if decline and (not options.rerank or options.change):
         parser.error("--decline reads the reranker's scores: add --rerank")
     if options.route and (options.source or options.database):
@@ -2309,6 +2476,8 @@ def main() -> None:
         sys.exit("docqa: --top must be 1 or more")
     # Each result: the passage number, and how close it is, as text.
     found: list[tuple[int, str]] = []
+    # Set by --rerank: --decline and --compress read its scores again.
+    reranker: CrossEncoder | None = None
     # The floor is 0.001: with three decimals, 0.0008 would print as
     # 0.001 and seem to pass it.
     digits = 4 if options.cut else 3
@@ -2405,9 +2574,9 @@ def main() -> None:
         ):
             word = "word" if shared == 1 else "words"
             found.append((number, f"{shared} {word}"))
-    if decline:
-        # --decline needs --rerank, so the reranker and its best score
-        # are set above.
+    # --decline needs --rerank, so the reranker and its best score are
+    # set above.
+    if decline and reranker is not None:
         print_declined(options, passages, found, reranker, best)
         return
     if options.cut and not found:
@@ -2427,9 +2596,7 @@ def main() -> None:
             print(f"{number:>3}  {closeness:<7}  {tags}  {where}")
         return
 
-    context = []
-    for number, _ in found:
-        context.append(passages[number - 1])
+    context = arranged(options, passages, found, reranker)
     if options.command == "ask" and options.check:
         print_checked(options, context)
         return
@@ -2491,7 +2658,7 @@ def print_declined(
         reply,
     )
 
-    context = [passages[number - 1] for number, _ in found]
+    context = arranged(options, passages, found, reranker)
     answer = ""
     if kind_of(answer, best) != NOTHING_FOUND:
         if options.check:
