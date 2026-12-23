@@ -12,7 +12,7 @@ import psycopg
 from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
 
-from docqa.answers import PROMPTS
+from docqa.answers import PROMPTS, Answerer
 from docqa.arrange import KEEP, LAYOUTS, ORDERS, compress, in_order
 from docqa.compare import (
     DEFAULT,
@@ -943,11 +943,39 @@ def hosted_asker(provider: str) -> Hosted:
     return ask_anthropic(Anthropic())
 
 
+def judge_asker(
+    options: argparse.Namespace,
+) -> tuple[Callable[[str, str, int], str], str, Answerer | None]:
+    """How the judge is asked: a function that sends a system prompt and
+    a prompt with the most tokens the reply may take, the judge's name,
+    and, for the local judge, where its replies are saved. --hosted asks
+    the --provider's model, whose replies are not saved; --judge names
+    another local judge."""
+    if options.hosted and options.judge:
+        sys.exit("docqa: --judge names a local judge; leave out --hosted")
+    if options.provider and not options.hosted:
+        sys.exit("docqa: --provider picks a hosted judge; add --hosted")
+    if options.hosted:
+        provider = options.provider or "anthropic"
+        asker = hosted_asker(provider)
+
+        def ask_hosted(system: str, prompt: str, tokens: int) -> str:
+            return asker(system, prompt, max(tokens, 1000))
+
+        return ask_hosted, HOSTED[provider], None
+    judge = options.judge or JUDGE
+    replies = Answerer(options.documents, judge)
+
+    def ask_local(system: str, prompt: str, tokens: int) -> str:
+        return replies.answer(system, prompt, tokens)
+
+    return ask_local, judge, replies
+
+
 def print_judge(options: argparse.Namespace) -> None:
     """Answer every question as docqa grade does, have a model grade each
     answer in each style, and print, criterion by criterion, how often
     the judge says what the person said in the grades file."""
-    from docqa.answers import Answerer
     from docqa.evaluate import labelled
     from docqa.judge import (
         JUDGE_TOKENS,
@@ -962,24 +990,10 @@ def print_judge(options: argparse.Namespace) -> None:
     results, model = answer_files(options, [options.prompt])
     matched = matched_gradings(results[0], read_gradings(options.grades))
     passages = read_store(options.documents)
-    if options.hosted and options.judge:
-        sys.exit("docqa: --judge names a local judge; leave out --hosted")
-    if options.provider and not options.hosted:
-        sys.exit("docqa: --provider picks a hosted judge; add --hosted")
-    if options.hosted:
-        provider = options.provider or "anthropic"
-        ask_hosted = hosted_asker(provider)
-        judge_name = HOSTED[provider]
+    asker, judge_name, replies = judge_asker(options)
 
-        def ask(system: str, prompt: str) -> str:
-            return ask_hosted(system, prompt, 1000)
-
-    else:
-        judge_name = options.judge or JUDGE
-        replies = Answerer(options.documents, judge_name)
-
-        def ask(system: str, prompt: str) -> str:
-            return replies.answer(system, prompt, JUDGE_TOKENS)
+    def ask(system: str, prompt: str) -> str:
+        return asker(system, prompt, JUDGE_TOKENS)
 
     gradings = [grading for _, grading, _ in matched]
     calls = 0
@@ -995,7 +1009,7 @@ def print_judge(options: argparse.Namespace) -> None:
             )
             judged.append(judge_answer(material, style, ask))
             calls += len(judged[-1])
-            if not options.hosted:
+            if replies:
                 replies.save()
         found = [
             tally(name, gradings, judged) for name in criteria_for(style)
@@ -1048,10 +1062,148 @@ def print_judge(options: argparse.Namespace) -> None:
                             if reason:
                                 print(f"      judge: {reason}")
         print()
-    new = 0 if options.hosted else replies.written
+    new = replies.written if replies else 0
     print(
         f"judged by {judge_name} on the answers of {model}; "
         f"{calls} judgements, {new} new"
+    )
+
+
+def print_faithful(options: argparse.Namespace) -> None:
+    """Answer every question as docqa grade does, check each answer's
+    claims one by one against the passages sent, and print how often
+    that check, and the judge's one grade for the whole answer, say what
+    the person said on faithful. Then the claims by verdict, and the two
+    ways to sum them up: the mean share of supported claims, and the
+    answers with a claim that is not supported."""
+    from docqa.evaluate import labelled
+    from docqa.faithful import (
+        VERDICTS,
+        check_answer,
+        faithful,
+        supported_share,
+    )
+    from docqa.judge import (
+        JUDGE_TOKENS,
+        SYSTEM,
+        Judgement,
+        Material,
+        build_prompt,
+        read_grade,
+        read_reason,
+        tally,
+    )
+    from docqa.quality import CRITERIA
+
+    results, model = answer_files(options, [options.prompt])
+    matched = matched_gradings(results[0], read_gradings(options.grades))
+    passages = read_store(options.documents)
+    ask, judge_name, replies = judge_asker(options)
+    rubric = next(item for item in CRITERIA if item.name == "faithful")
+    gradings = [grading for _, grading, _ in matched]
+    whole: list[list[Judgement]] = []
+    by_claim: list[list[Judgement]] = []
+    checked_of = {}
+    calls = 0
+    for case, grading, given in matched:
+        material = Material(
+            question=case.question,
+            answer=grading.answer,
+            sent=given,
+            reference=labelled(passages, case),
+            points=case.points,
+        )
+        prompt = build_prompt(rubric, material, "examples")
+        reply = ask(SYSTEM, prompt, JUDGE_TOKENS)
+        whole.append([Judgement("faithful", reply, read_grade(reply))])
+        checked = check_answer(case.question, grading.answer, given, ask)
+        checked_of[case.question] = checked
+        replies_text = "\n".join(claim.reply for claim in checked)
+        by_claim.append(
+            [Judgement("faithful", replies_text, faithful(checked))]
+        )
+        calls += 2 + len(checked)
+        if replies:
+            replies.save()
+    found = [
+        ("whole answer", tally("faithful", gradings, whole)),
+        ("claim by claim", tally("faithful", gradings, by_claim)),
+    ]
+    print_table(
+        [
+            "faithful",
+            "person",
+            "judge",
+            "same",
+            "only judge yes",
+            "only judge no",
+            "no grade",
+        ],
+        [
+            [
+                label,
+                str(counted.person),
+                str(counted.judge),
+                str(counted.same),
+                str(len(counted.only_judge_yes)),
+                str(len(counted.only_judge_no)),
+                str(len(counted.no_grade)),
+            ]
+            for label, counted in found
+        ],
+    )
+    every = [claim for checked in checked_of.values() for claim in checked]
+    print()
+    print_table(
+        ["claims", *VERDICTS, "no verdict"],
+        [
+            [
+                str(len(every)),
+                *(
+                    str(sum(claim.verdict == verdict for claim in every))
+                    for verdict in VERDICTS
+                ),
+                str(sum(claim.verdict is None for claim in every)),
+            ]
+        ],
+    )
+    shares = [
+        share
+        for share in map(supported_share, checked_of.values())
+        if share is not None
+    ]
+    failing = sum(
+        faithful(checked) is False for checked in checked_of.values()
+    )
+    print()
+    print(
+        f"mean share of supported claims: {sum(shares) / len(shares):.2f}"
+        f" over {len(shares)} answers with claims"
+    )
+    print(f"answers with a claim not supported: {failing} of {len(matched)}")
+    if options.differ:
+        counted = found[1][1]
+        for heading, questions in (
+            ("only the judge says yes", counted.only_judge_yes),
+            ("only the judge says no", counted.only_judge_no),
+            ("no verdict", counted.no_grade),
+        ):
+            if not questions:
+                continue
+            print()
+            print(f"claim by claim, {heading}:")
+            for question in questions:
+                print(f"  {question}")
+                for claim in checked_of[question]:
+                    print(f"    {claim.verdict}: {claim.claim}")
+                    if claim.verdict != "supported":
+                        reason = read_reason(claim.reply)
+                        print(f"      checker: {reason}")
+    print()
+    new = replies.written if replies else 0
+    print(
+        f"checked by {judge_name} on the answers of {model}; "
+        f"{calls} calls, {new} new"
     )
 
 
@@ -2558,6 +2710,35 @@ def main() -> None:
         help="have a model grade each answer with the rubric, and count "
         "how often it agrees with the person's grades",
     )
+    faithful_command = commands.add_parser(
+        "faithful",
+        help="split each answer into claims, check each claim against the "
+        "passages sent, and count how often that agrees with the grades",
+    )
+    for command in (judge_command, faithful_command):
+        command.add_argument(
+            "--hosted",
+            action="store_true",
+            help=f"ask a hosted model through its provider's API, not "
+            f"{JUDGE} on this computer",
+        )
+        command.add_argument(
+            "--provider",
+            choices=PROVIDERS,
+            help="the hosted model's provider, with --hosted: "
+            + ", ".join(f"{name} ({model})" for name, model in HOSTED.items())
+            + " (default: anthropic)",
+        )
+        command.add_argument(
+            "--judge",
+            metavar="MODEL",
+            help=f"the local model, a Hugging Face id (default: {JUDGE})",
+        )
+        command.add_argument(
+            "--differ",
+            action="store_true",
+            help="list the questions where the model and the person differ",
+        )
     judge_command.add_argument(
         "--style",
         choices=STYLES,
@@ -2565,30 +2746,12 @@ def main() -> None:
         help="how the judge is asked; give it more than once to compare "
         "(default: examples)",
     )
-    judge_command.add_argument(
-        "--hosted",
-        action="store_true",
-        help=f"judge with a hosted model through its provider's API, not "
-        f"{JUDGE} on this computer",
-    )
-    judge_command.add_argument(
-        "--provider",
-        choices=PROVIDERS,
-        help="the hosted judge's provider, with --hosted: "
-        + ", ".join(f"{name} ({model})" for name, model in HOSTED.items())
-        + " (default: anthropic)",
-    )
-    judge_command.add_argument(
-        "--judge",
-        metavar="MODEL",
-        help=f"the local judge, a Hugging Face model id (default: {JUDGE})",
-    )
-    judge_command.add_argument(
-        "--differ",
-        action="store_true",
-        help="list the questions where the judge and the person differ",
-    )
-    for command in (grade_command, quality_command, judge_command):
+    for command in (
+        grade_command,
+        quality_command,
+        judge_command,
+        faithful_command,
+    ):
         command.add_argument(
             "files",
             type=Path,
@@ -3200,6 +3363,10 @@ def main() -> None:
     if options.command == "judge":
         options.style = options.style or ["examples"]
         print_judge(options)
+        return
+
+    if options.command == "faithful":
+        print_faithful(options)
         return
 
     if options.command == "citations":
