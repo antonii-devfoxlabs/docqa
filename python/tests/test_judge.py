@@ -11,7 +11,9 @@ from docqa.judge import (
     judge_answer,
     judge_says,
     read_grade,
+    read_reason,
     read_score,
+    reason_for,
     scores_by_grade,
     tally,
 )
@@ -210,3 +212,30 @@ def test_scores_are_kept_apart_by_the_persons_grade() -> None:
         True: [5],
         False: [4],
     }
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [
+        (
+            "Reason: it leaves out the wattage.\nGrade: no",
+            "it leaves out the wattage.",
+        ),
+        ("**Reason:** too long.\nGrade: no", "too long."),
+        (
+            "It is fine,\nreally.\nGrade: yes",
+            "It is fine, really. Grade: yes",
+        ),
+    ],
+)
+def test_read_reason_takes_the_reason_line(reply: str, reason: str) -> None:
+    assert read_reason(reply) == reason
+
+
+def test_reason_for_one_criterion_and_not_for_all_four() -> None:
+    judgements = [
+        Judgement("correct", "Reason: true.\nGrade: yes", True),
+        Judgement("complete", "Reason: no watts.\nGrade: no", False),
+    ]
+    assert reason_for(judgements, "complete") == "no watts."
+    assert reason_for(judgements, "all four") is None

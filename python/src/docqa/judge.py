@@ -173,6 +173,13 @@ def read_score(reply: str) -> int | None:
     return int(found[-1]) if found else None
 
 
+def read_reason(reply: str) -> str:
+    """The reason from the reply's last Reason line, or the whole reply,
+    on one line, when it has none."""
+    found = re.findall(r"^\W*reason\W*\s*(.+)$", reply, re.I | re.M)
+    return found[-1].strip() if found else " ".join(reply.split())
+
+
 @dataclass
 class Judgement:
     """The judge's reply on one criterion of one answer, and what code
@@ -267,6 +274,15 @@ def tally(
         else:
             result.only_judge_no.append(grading.question)
     return result
+
+
+def reason_for(judgements: list[Judgement], criterion: str) -> str | None:
+    """The judge's reason on one criterion, or None for "all four" when
+    it came from four replies."""
+    for judgement in judgements:
+        if judgement.criterion == criterion:
+            return read_reason(judgement.reply)
+    return None
 
 
 def criteria_for(style: str) -> tuple[str, ...]:

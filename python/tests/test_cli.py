@@ -3728,8 +3728,12 @@ def test_judge_compares_styles_and_shows_the_scale(
         "         0",
         "  all four, only the judge says yes:",
         "    How many days do I have to return an unused mug?",
+        "      judge: nothing in it is wrong.",
         "    complaints email",
+        "      judge: nothing in it is wrong.",
     ]
+    # Each criterion's disagreement comes with the judge's reason.
+    assert "    complaints email\n      judge: it says little.\n" in out
     # Every score is 2, below the pass score: the judge fails all four
     # criteria, and agrees with the person on complete only.
     assert scale.splitlines()[2] == (
