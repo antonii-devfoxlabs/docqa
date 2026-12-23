@@ -135,9 +135,9 @@ def supports(claim: str, quote: str) -> bool:
     """A check code can make: every number in the claim is in the quote,
     and at least half of the claim's words are. It catches a wrong number
     and a quote about something else. It cannot catch a claim that turns
-    the quote around ("you pay" read as "the shop pays"). A claim made of
-    the quote alone, with no words of its own, is the passage's words: it
-    holds."""
+    the quote around ("you pay" read as "the shop pays"). A claim with no
+    words left once the stop words are gone has nothing to compare, so it
+    passes."""
     claimed = words(claim)
     if not claimed:
         return True
