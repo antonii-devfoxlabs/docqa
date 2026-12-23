@@ -149,6 +149,19 @@ def supports(claim: str, quote: str) -> bool:
 # A line that starts a list item, a table row, a heading or a code fence:
 # it begins a new piece of text instead of going on with the line above.
 STARTS_A_LINE = re.compile(r"\s*([-*+] |\d+[.)] |\||#|```)")
+# A number and a full stop or bracket, as "2. " or "2) ".
+NUMBERED = re.compile(r"\s*(\d+)[.)] ")
+
+
+def starts_a_line(line: str, before: str) -> bool:
+    """The line starts a list item, table row, heading or code fence of
+    its own, after the line before it. A number such as "60. " starts an
+    item only after another item, or as "1. ", the rule CommonMark
+    follows: "...not" then "60. They must..." is one wrapped sentence."""
+    numbered = NUMBERED.match(line)
+    if numbered:
+        return numbered.group(1) == "1" or bool(STARTS_A_LINE.match(before))
+    return bool(STARTS_A_LINE.match(line))
 
 
 def lines_joined(text: str) -> list[str]:
@@ -160,7 +173,7 @@ def lines_joined(text: str) -> list[str]:
         line = line.strip()
         if not line:
             joined.append("")
-        elif joined and joined[-1] and not STARTS_A_LINE.match(line):
+        elif joined and joined[-1] and not starts_a_line(line, joined[-1]):
             joined[-1] += f" {line}"
         else:
             joined.append(line)

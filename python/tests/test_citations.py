@@ -12,6 +12,7 @@ from docqa.citations import (
     check_answer,
     claim_text,
     find_claims,
+    lines_joined,
     locate,
     plain,
     sentences,
@@ -191,6 +192,28 @@ def test_a_sentence_wrapped_over_lines_stays_one_sentence() -> None:
         "You do not need to send the broken item back.",
         "- Keep the box.",
         "- Keep the photos.",
+    ]
+
+
+def test_a_wrapped_line_starting_with_a_number_is_no_list() -> None:
+    # returns-policy.md wraps "...within 30 days of delivery, not" before
+    # "60. They must be unused". A number and a full stop at the start of
+    # a line is a numbered list only after another item, or from 1.
+    text = (
+        "Items bought in a sale can be returned within 30 days of"
+        " delivery, not\n60. They must be unused.\n\n1. Pack it.\n2. Send it."
+    )
+    assert lines_joined(text) == [
+        "Items bought in a sale can be returned within 30 days of"
+        " delivery, not 60. They must be unused.",
+        "1. Pack it.",
+        "2. Send it.",
+    ]
+    passage = Passage("returns-policy.md", "Sale items", text, META)
+    assert sentences(passage)[:2] == [
+        "Items bought in a sale can be returned within 30 days of"
+        " delivery, not 60.",
+        "They must be unused.",
     ]
 
 
