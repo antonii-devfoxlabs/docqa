@@ -2441,15 +2441,28 @@ def test_citations_counts_each_verdict_and_both_sides_after_the_check(
     questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
     arguments = ["citations", str(cases), str(questions), "--local"]
     run(monkeypatch, *arguments, "--documents", str(documents))
-    rows = [line.split("  ") for line in capsys.readouterr().out.splitlines()]
-    cells = [[cell.strip() for cell in row if cell.strip()] for row in rows]
-    # file, prompt, claims, then no source … quote supports
-    # The complaints question's first passage does not hold the quote.
-    assert cells[1] == ["cases.json", "quotes", "2", *"0001001"]
-    assert cells[2] == ["no_answer.json", "quotes", "1", *"0001000"]
-    # file, prompt, questions, right, right checked, refusals before, after
-    assert cells[5] == ["cases.json", "quotes", "2", "2", "1", "0", "1"]
-    assert cells[6] == ["no_answer.json", "quotes", "1", "-", "-", "0", "1"]
+    lines = capsys.readouterr().out.splitlines()
+    # One table per file, a column per prompt: each row a label, a count.
+    rows = [line.rsplit(maxsplit=1) for line in lines]
+    assert lines[0].split() == ["cases.json", "quotes"]
+    assert rows[1:14] == [
+        ["claims", "2"],
+        ["  no source", "0"],
+        ["  no such passage", "0"],
+        ["  no words found", "0"],
+        # The complaints question's first passage does not hold the quote.
+        ["  quote not in passage", "1"],
+        ["  quote does not support", "0"],
+        ["  words found by DocQA", "0"],
+        ["  quote supports", "1"],
+        ["questions", "2"],
+        ["right", "2"],
+        ["right after the check", "1"],
+        ["I don't know", "0"],
+        ["I don't know after the check", "1"],
+    ]
+    assert lines[15].split() == ["no_answer.json", "quotes"]
+    assert [row[1] for row in rows[16:29]] == [*"10001000", *"1--01"]
 
 
 @pytest.mark.usefixtures("fake_model")
