@@ -1024,9 +1024,9 @@ about something else, not a claim that turns a quoted sentence around:
 a model that judges the meaning comes later in the course.
 
 `docqa citations` checks every answer to each file, from the same
-saved answers as `docqa answers`, and prints two tables: how many claims
-got each verdict, then the right answers and the "I don't know" answers
-before and after the check. `--claims` prints every claim with its
+saved answers as `docqa answers`, and prints a table per file, a
+column per prompt: how many claims got each verdict, then the right
+answers and the "I don't know" answers before and after the check. `--claims` prints every claim with its
 verdict and the words found. Its prompts:
 
 | Prompt         | What it sends                                       |

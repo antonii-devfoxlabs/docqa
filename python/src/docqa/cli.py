@@ -753,15 +753,14 @@ def print_answers(options: argparse.Namespace) -> None:
 def print_citations(options: argparse.Namespace) -> None:
     """Answer every question in each file with each prompt, check every
     claim's citations against the passages the answer was given, and
-    print how many claims got each verdict, then the answers on both
-    sides: right before and after the check, and "I don't know" after
-    it."""
+    print a table per file, a column per prompt: how many claims got
+    each verdict, then the answers on both sides, right and "I don't
+    know", before and after the check."""
     from docqa.answers import declined
     from docqa.citations import VERDICTS, check_answer, claim_text
 
     results, model = answer_files(options, options.prompt or ["quotes"])
-    claim_rows: list[list[str]] = []
-    answer_rows: list[list[str]] = []
+    columns: dict[str, dict[str, list[str]]] = {}
     for result in results:
         tally = dict.fromkeys(VERDICTS, 0)
         if options.claims:
@@ -780,39 +779,31 @@ def print_citations(options: argparse.Namespace) -> None:
                     print(f"    {found.said}: {claim_text(claim)}")
                     if found.words:
                         print(f"      [{found.number}] {found.words}")
-        claim_rows.append(
-            [
-                result.path.name,
-                result.prompt,
-                str(sum(tally.values())),
-                *(str(count) for count in tally.values()),
-            ]
-        )
-        answer_rows.append(
-            [
-                result.path.name,
-                result.prompt,
-                str(len(result.cases)),
-                right_count(result.answers, result.cases),
-                right_count(shown, result.cases),
-                str(sum(declined(text) for text in result.answers)),
-                str(sum(declined(text) for text in shown)),
-            ]
-        )
-    print_table(["file", "prompt", "claims", *VERDICTS], claim_rows)
-    print()
-    print_table(
-        [
-            "file",
-            "prompt",
-            "questions",
-            "right",
-            "right checked",
-            "I don't know",
-            "I don't know checked",
-        ],
-        answer_rows,
-    )
+        columns.setdefault(result.path.name, {})[result.prompt] = [
+            str(sum(tally.values())),
+            *(str(count) for count in tally.values()),
+            str(len(result.cases)),
+            right_count(result.answers, result.cases),
+            right_count(shown, result.cases),
+            str(sum(declined(text) for text in result.answers)),
+            str(sum(declined(text) for text in shown)),
+        ]
+    labels = [
+        "claims",
+        *(f"  {said}" for said in VERDICTS),
+        "questions",
+        "right",
+        "right after the check",
+        "I don't know",
+        "I don't know after the check",
+    ]
+    for name, by_prompt in columns.items():
+        rows = [
+            [label, *(column[place] for column in by_prompt.values())]
+            for place, label in enumerate(labels)
+        ]
+        print_table([name, *by_prompt], rows)
+        print()
     print(
         f"answered by {model} from the first {FOUND_TOP} passages"
         " --rerank finds"
@@ -832,15 +823,15 @@ def right_count(texts: list[str], cases: list[Case]) -> str:
 
 
 def print_table(heads: list[str], rows: list[list[str]]) -> None:
-    """Print the rows under their heads: the first two columns to the
-    left, the counts to the right, each as wide as its widest cell."""
+    """Print the rows under their heads: the labels to the left, the
+    counts to the right, each column as wide as its widest cell."""
     widths = [
         max(len(head), *(len(row[column]) for row in rows))
         for column, head in enumerate(heads)
     ]
     for row in [heads, *rows]:
         cells = [
-            cell.ljust(width) if column < 2 else cell.rjust(width)
+            cell.ljust(width) if column == 0 else cell.rjust(width)
             for column, (cell, width) in enumerate(
                 zip(row, widths, strict=True)
             )
