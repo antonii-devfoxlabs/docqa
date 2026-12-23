@@ -73,6 +73,7 @@ from docqa.generate import (
     generate,
     generate_local,
 )
+from docqa.generate import MODEL as HOSTED_MODEL
 from docqa.ingest import (
     Metadata,
     Passage,
@@ -82,6 +83,7 @@ from docqa.ingest import (
     to_markdown,
     without_duplicates,
 )
+from docqa.judge import JUDGE, STYLES, Judgement
 from docqa.parents import children, nearest_parents
 from docqa.quality import Grading
 from docqa.readers import READERS, allowed_numbers
@@ -857,6 +859,27 @@ def grade_answers(options: argparse.Namespace) -> None:
     print(f"answered by {model}; gradings in {options.grades}")
 
 
+def matched_gradings(
+    result: Answered, gradings: list[Grading]
+) -> list[tuple[Case, Grading, list[Passage]]]:
+    """Each answer with the person's grading of it and the passages it
+    was given; refused if any answer has no grading."""
+    matched = []
+    for case, text, given in zip(
+        result.cases, result.answers, result.given, strict=True
+    ):
+        for grading in gradings:
+            if grading.question == case.question and grading.answer == text:
+                matched.append((case, grading, given))
+                break
+    missing = len(result.cases) - len(matched)
+    if missing:
+        sys.exit(
+            f"docqa: {missing} answers have no grading; run docqa grade first"
+        )
+    return matched
+
+
 def print_quality(options: argparse.Namespace) -> None:
     """Answer every question in the file with the prompt, as docqa grade
     does, and print, from the person's gradings: how many answers pass
@@ -865,21 +888,9 @@ def print_quality(options: argparse.Namespace) -> None:
     from docqa.quality import agreements, counts
 
     results, model = answer_files(options, [options.prompt])
-    result = results[0]
-    gradings = read_gradings(options.grades)
-    graded = []
-    cases: dict[str, Case] = {}
-    for case, text in zip(result.cases, result.answers, strict=True):
-        for grading in gradings:
-            if grading.question == case.question and grading.answer == text:
-                graded.append(grading)
-                cases[case.question] = case
-                break
-    missing = len(result.cases) - len(graded)
-    if missing:
-        sys.exit(
-            f"docqa: {missing} answers have no grading; run docqa grade first"
-        )
+    matched = matched_gradings(results[0], read_gradings(options.grades))
+    graded = [grading for _, grading, _ in matched]
+    cases = {case.question: case for case, _, _ in matched}
     total = len(graded)
     print(f"{'criterion':<12}passes")
     for name, passed in counts(graded).items():
@@ -900,6 +911,160 @@ def print_quality(options: argparse.Namespace) -> None:
                 verdict = "passes" if said else "fails"
                 print(f"  {checked.check} say {verdict}: {question}")
     print(f"answered by {model}; nothing in code checks faithful or relevant")
+
+
+def print_judge(options: argparse.Namespace) -> None:
+    """Answer every question as docqa grade does, have a model grade each
+    answer in each style, and print, criterion by criterion, how often
+    the judge says what the person said in the grades file."""
+    from docqa.answers import Answerer
+    from docqa.evaluate import labelled
+    from docqa.judge import (
+        JUDGE_TOKENS,
+        Material,
+        criteria_for,
+        judge_answer,
+        scores_by_grade,
+        tally,
+    )
+
+    results, model = answer_files(options, [options.prompt])
+    matched = matched_gradings(results[0], read_gradings(options.grades))
+    passages = read_store(options.documents)
+    if options.hosted:
+        load_dotenv(find_dotenv(usecwd=True))
+        if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+            sys.exit(
+                "docqa: ANTHROPIC_API_KEY is not set; put it in a .env "
+                "file, or judge without --hosted"
+            )
+        client = Anthropic()
+        judge_name = HOSTED_MODEL
+
+        def ask(system: str, prompt: str) -> str:
+            return ask_model(client, prompt, 1000, system)
+
+    else:
+        replies = Answerer(options.documents, JUDGE)
+        judge_name = JUDGE
+
+        def ask(system: str, prompt: str) -> str:
+            return replies.answer(system, prompt, JUDGE_TOKENS)
+
+    gradings = [grading for _, grading, _ in matched]
+    calls = 0
+    for style in options.style:
+        judged = []
+        for case, grading, given in matched:
+            material = Material(
+                question=case.question,
+                answer=grading.answer,
+                sent=given,
+                reference=labelled(passages, case),
+                points=case.points,
+            )
+            judged.append(judge_answer(material, style, ask))
+            calls += len(judged[-1])
+            if not options.hosted:
+                replies.save()
+        found = [
+            tally(name, gradings, judged) for name in criteria_for(style)
+        ]
+        print(f"style: {style}")
+        print_table(
+            [
+                "criterion",
+                "person",
+                "judge",
+                "same",
+                "only judge yes",
+                "only judge no",
+                "no grade",
+            ],
+            [
+                [
+                    counted.criterion,
+                    str(counted.person),
+                    str(counted.judge),
+                    str(counted.same),
+                    str(len(counted.only_judge_yes)),
+                    str(len(counted.only_judge_no)),
+                    str(len(counted.no_grade)),
+                ]
+                for counted in found
+            ],
+        )
+        if style == "scale":
+            print()
+            print_scale(gradings, judged, scores_by_grade)
+        if options.differ:
+            for counted in found:
+                for heading, questions in (
+                    ("only the judge says yes", counted.only_judge_yes),
+                    ("only the judge says no", counted.only_judge_no),
+                    ("no grade", counted.no_grade),
+                ):
+                    if questions:
+                        print(f"  {counted.criterion}, {heading}:")
+                        for question in questions:
+                            print(f"    {question}")
+        print()
+    new = 0 if options.hosted else replies.written
+    print(
+        f"judged by {judge_name} on the answers of {model}; "
+        f"{calls} judgements, {new} new"
+    )
+
+
+def print_scale(
+    gradings: list[Grading],
+    judged: list[list[Judgement]],
+    scores_by_grade: Callable[
+        [str, list[Grading], list[list[Judgement]]], dict[bool, list[int]]
+    ],
+) -> None:
+    """For the scale: how many answers got each score, apart for the
+    answers the person passed and failed, then how often the judge and
+    the person agree for each score an answer could pass from."""
+    from docqa.judge import tally
+    from docqa.quality import NAMES
+
+    rows = []
+    for name in NAMES:
+        found = scores_by_grade(name, gradings, judged)
+        for passed, label in ((True, "person yes"), (False, "person no")):
+            rows.append(
+                [
+                    f"{name}, {label}",
+                    *(
+                        str(found[passed].count(score))
+                        for score in range(1, 6)
+                    ),
+                ]
+            )
+    print_table(["scores given", "1", "2", "3", "4", "5"], rows)
+    print()
+    agree = []
+    for name in NAMES:
+        cells = []
+        for lowest in range(2, 6):
+            moved = [
+                [
+                    Judgement(
+                        judgement.criterion,
+                        judgement.reply,
+                        None
+                        if judgement.score is None
+                        else judgement.score >= lowest,
+                        judgement.score,
+                    )
+                    for judgement in judgements
+                ]
+                for judgements in judged
+            ]
+            cells.append(str(tally(name, gradings, moved).same))
+        agree.append([name, *cells])
+    print_table(["same, passing from", "2", "3", "4", "5"], agree)
 
 
 def print_citations(options: argparse.Namespace) -> None:
@@ -2349,7 +2514,30 @@ def main() -> None:
         help="count the answers that pass each criterion, and how often "
         "the checks in code agree with the grades",
     )
-    for command in (grade_command, quality_command):
+    judge_command = commands.add_parser(
+        "judge",
+        help="have a model grade each answer with the rubric, and count "
+        "how often it agrees with the person's grades",
+    )
+    judge_command.add_argument(
+        "--style",
+        choices=STYLES,
+        action="append",
+        help="how the judge is asked; give it more than once to compare "
+        "(default: examples)",
+    )
+    judge_command.add_argument(
+        "--hosted",
+        action="store_true",
+        help=f"judge with {HOSTED_MODEL} through Anthropic's API, not "
+        f"{JUDGE} on this computer",
+    )
+    judge_command.add_argument(
+        "--differ",
+        action="store_true",
+        help="list the questions where the judge and the person differ",
+    )
+    for command in (grade_command, quality_command, judge_command):
         command.add_argument(
             "files",
             type=Path,
@@ -2956,6 +3144,11 @@ def main() -> None:
 
     if options.command == "quality":
         print_quality(options)
+        return
+
+    if options.command == "judge":
+        options.style = options.style or ["examples"]
+        print_judge(options)
         return
 
     if options.command == "citations":

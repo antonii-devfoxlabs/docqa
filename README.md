@@ -1333,6 +1333,71 @@ true and incomplete, and "Yes, it can come on Saturday" fails them for the
 right reason by chance: the word they look for is missing. Nothing in code
 checks faithful or relevant yet.
 
+## A model as the grader: `docqa judge`
+
+```bash
+uv run docqa judge ../evals/questions.json --local \
+  --grades ../evals/grades.json --differ
+uv run docqa judge ../evals/questions.json --local \
+  --grades ../evals/grades.json --style whole --style bare \
+  --style examples --style scale
+```
+
+`src/docqa/judge.py` has a model answer the four questions of
+`docqa grade` in place of a person: an LLM judge. It asks one criterion
+per call. Each prompt holds the criterion's question and its rule, an
+answer that passes it and one that fails it, its yardstick, the question
+and the answer, and asks for two lines, `Reason:` and `Grade: yes` or
+`Grade: no`. The yardsticks:
+
+| Criterion | The judge reads                                          |
+| --------- | -------------------------------------------------------- |
+| correct   | the reference passages: the case's labelled passages     |
+| faithful  | the passages DocQA sent                                  |
+| complete  | the case's points                                        |
+| relevant  | the question alone                                       |
+
+`read_grade` takes the last line that starts with `Grade:`; a reply
+without one counts as "no grade", never as yes or no. `docqa judge` then
+counts, for each criterion, how often the judge's grade is the same as
+the person's in the `--grades` file, and in which direction they differ.
+It needs a grading for every answer: run `docqa grade` first.
+
+`--style` picks the prompt, and may be given more than once:
+
+- `examples` (the default): the rubric above;
+- `bare`: the same without the two example answers;
+- `scale`: the rubric with a score from 1 to 5 in place of yes or no,
+  passing from `PASS_SCORE` (4), with a table of the scores given and of
+  the agreement for each pass score;
+- `whole`: one question for the whole answer, "Is this a good answer?",
+  with no rubric.
+
+The judge is Qwen3 4B Instruct 2507 (`JUDGE`), on your own machine, a
+different and larger model than the one that wrote the answers. Its
+replies are saved like any other answer, in
+`documents/.docqa/answers/`, so a second run asks nothing again.
+`--hosted` asks Claude Haiku 5.5 instead and needs `ANTHROPIC_API_KEY`.
+
+On 23 December 2026, Qwen3 4B Instruct judging Qwen3 1.7B's 49 answers,
+against `evals/grades.json`:
+
+| Criterion | whole | bare | examples | scale |
+| --------- | ----- | ---- | -------- | ----- |
+| correct   | -     | 42   | 44       | 44    |
+| faithful  | -     | 43   | 41       | 45    |
+| complete  | -     | 44   | 41       | 42    |
+| relevant  | -     | 36   | 34       | 38    |
+| all four  | 31    | 37   | 40       | 39    |
+
+Each cell is the number of answers, of 49, where the judge and the person
+agree. One question for the whole answer passes 39 answers where a person
+passes 23. With the rubric the judge passes 24 on all four, and agrees
+on 40. It still fails some "I don't know" answers against its rule, and
+passes answers that talk about the passages. The scale gave 1 or 5 to
+188 of 196 answers, so it grades yes or no in all but name. Differences
+of one to three answers in 49 are within the noise.
+
 ## Checks
 
 ```bash
