@@ -4259,3 +4259,303 @@ def test_abstain_names_another_local_judge(
     with pytest.raises(SystemExit) as stopped:
         run(monkeypatch, "abstain", *arguments, "--provider", "openai")
     assert "--provider picks a hosted judge" in str(stopped.value)
+
+
+def pairwise_reply(
+    generator: object, prompt: str, max_tokens: int, system: str = ""
+) -> str:
+    """A stand-in for both models: the judge picks the answer that gives
+    a number of days, and reads stances as abstain_reply does; the parts
+    prompt answers the mug question, the docqa prompt declines it."""
+    if prompt.startswith("Which answer is better"):
+        if "60 days" in prompt.split("Answer B:")[1]:
+            return "Reason: B gives the number of days.\nBetter: B"
+        return "Reason: A gives the number of days.\nBetter: A"
+    if prompt.startswith("Does this answer answer"):
+        return abstain_reply(generator, prompt, max_tokens, system)
+    if "about the rest" in prompt and "unused mug" in prompt:
+        return "You have 60 days [1]."
+    return "I don't know."
+
+
+@pytest.mark.usefixtures("fake_model", "fake_reranker")
+def test_pairwise_counts_the_pairs_each_prompt_won(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    no_answer = tmp_path / "no_answer.json"
+    no_answer.write_text(json.dumps([{"question": "Do you sell coffee?"}]))
+    asked: list[str] = []
+
+    def reply(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        asked.append(prompt)
+        return pairwise_reply(generator, prompt, max_tokens, system)
+
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", reply)
+    arguments = [str(cases), str(no_answer), "--local"]
+    arguments += ["--documents", str(documents)]
+    capsys.readouterr()
+    run(monkeypatch, "pairwise", *arguments, "--differ")
+    assert capsys.readouterr().out.splitlines() == [
+        "       new better  old better  tie  same answer  no pick",
+        "pairs           1           0    0            2        0",
+        "",
+        "parts wins 100% of the pairs one side won (1 of 1) against docqa",
+        "",
+        "new:",
+        "  How many days do I have to return an unused mug?",
+        "    old (A): I don't know.",
+        "    new (B): You have 60 days [1].",
+        "    judge: B gives the number of days.",
+        "",
+        "judged by Qwen/Qwen3-4B-Instruct-2507 on the answers of "
+        "Qwen/Qwen3-1.7B; 1 calls, 1 new",
+    ]
+    # Six answers and one pick: the two pairs with the same answer twice
+    # ask the judge nothing.
+    assert len(asked) == 7
+    preferences = tmp_path / "preferences.json"
+    preferences.write_text(
+        json.dumps(
+            [
+                {
+                    "question": "How many days do I have to return an "
+                    "unused mug?",
+                    "old": "I don't know.",
+                    "new": "You have 60 days [1].",
+                    "better": "new",
+                    "note": "the passage gives the days",
+                },
+                {
+                    "question": "Do you sell coffee?",
+                    "old": "I don't know.",
+                    "new": "I don't know.",
+                    "better": "tie",
+                },
+            ]
+        )
+    )
+    capsys.readouterr()
+    run(
+        monkeypatch, "pairwise", *arguments, "--preferences", str(preferences)
+    )
+    out = capsys.readouterr().out
+    assert (
+        "preferences  judge new  judge old  judge tie  no pick\n"
+        "new                  1          0          0        0\n"
+        "old                  0          0          0        0\n"
+        "tie                  0          0          0        0\n"
+        "the judge and the preferences: same on 1 of 1 pairs\n"
+    ) in out
+    assert out.endswith("1 calls, 0 new\n")
+    assert len(asked) == 7
+    preferences.write_text(
+        json.dumps(
+            [{**json.loads(preferences.read_text())[0], "better": "B"}]
+        )
+    )
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "pairwise",
+            *arguments,
+            "--preferences",
+            str(preferences),
+        )
+    assert str(stopped.value).startswith(
+        f"docqa: {preferences}: better must be old, new or tie"
+    )
+
+
+def test_pairwise_refuses_the_same_prompt_twice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "pairwise",
+            str(tmp_path / "cases.json"),
+            "--old",
+            "docqa",
+            "--new",
+            "docqa",
+        )
+    assert str(stopped.value) == "docqa: --old and --new name the same prompt"
+
+
+@pytest.mark.usefixtures("fake_model", "fake_reranker")
+def test_pairwise_hosted_asks_claude_and_needs_a_key(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", pairwise_reply)
+    arguments = [str(cases), "--local", "--documents", str(documents)]
+    monkeypatch.setattr("docqa.cli.load_dotenv", lambda *args: None)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "pairwise", *arguments, "--hosted")
+    assert str(stopped.value).startswith(
+        "docqa: ANTHROPIC_API_KEY is not set"
+    )
+    sent: list[dict[str, Any]] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        sent.append(body)
+        prompt = body["messages"][0]["content"]
+        text = pairwise_reply(None, prompt, body["max_tokens"])
+        return httpx2.Response(
+            200,
+            json={
+                "id": "msg_pairwise",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-haiku-5-5",
+                "content": [{"type": "text", "text": text}],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 400, "output_tokens": 16},
+            },
+        )
+
+    client = Anthropic(
+        api_key="sk-ant-api03-a-test-key-Ab12",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
+        max_retries=0,
+    )
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+    monkeypatch.setattr("docqa.cli.Anthropic", lambda: client)
+    capsys.readouterr()
+    run(monkeypatch, "pairwise", *arguments, "--hosted")
+    out = capsys.readouterr().out
+    assert len(sent) == 1
+    assert sent[0]["model"] == "claude-haiku-5-5"
+    assert sent[0]["system"].startswith("You compare two answers that DocQA")
+    assert "pairs           1           0    0            1        0" in out
+    assert out.endswith(
+        "judged by claude-haiku-5-5 on the answers of Qwen/Qwen3-1.7B; "
+        "1 calls, 0 new\n"
+    )
+
+
+@pytest.mark.usefixtures("fake_model", "fake_reranker")
+def test_pairwise_hosted_asks_the_provider_named(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", pairwise_reply)
+    arguments = [str(cases), "--local", "--documents", str(documents)]
+    monkeypatch.setattr("docqa.cli.load_dotenv", lambda *args: None)
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "pairwise",
+            *arguments,
+            "--hosted",
+            "--provider",
+            "google",
+        )
+    assert str(stopped.value).startswith("docqa: GEMINI_API_KEY is not set")
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setenv("GEMINI_API_KEY", "a-test-key")
+    monkeypatch.setattr("google.genai.Client", lambda: google_client(sent))
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "pairwise",
+        *arguments,
+        "--hosted",
+        "--provider",
+        "google",
+    )
+    out = capsys.readouterr().out
+    # The fake Gemini replies with a grade, not a pick: one pair, no pick.
+    assert len(sent) == 1
+    assert sent[0]["model"] == "gemini-3.5-flash-lite"
+    assert sent[0]["system_instruction"].startswith("You compare two")
+    assert "pairs           0           0    0            1        1" in out
+    assert out.endswith(
+        "judged by gemini-3.5-flash-lite on the answers of "
+        "Qwen/Qwen3-1.7B; 1 calls, 0 new\n"
+    )
+    sent.clear()
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-a-test-key")
+    monkeypatch.setattr("openai.OpenAI", lambda: openai_client(sent))
+    run(
+        monkeypatch,
+        "pairwise",
+        *arguments,
+        "--hosted",
+        "--provider",
+        "openai",
+    )
+    out = capsys.readouterr().out
+    assert len(sent) == 1
+    assert sent[0]["model"] == "gpt-6-luna"
+    assert sent[0]["instructions"].startswith("You compare two")
+    assert out.endswith(
+        "judged by gpt-6-luna on the answers of Qwen/Qwen3-1.7B; "
+        "1 calls, 0 new\n"
+    )
+
+
+@pytest.mark.usefixtures("fake_model", "fake_reranker")
+def test_pairwise_names_another_local_judge(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    arguments = [str(cases), "--local", "--documents", str(documents)]
+    loaded: list[str] = []
+
+    def load(name: str = "") -> str:
+        loaded.append(name)
+        return name
+
+    monkeypatch.setattr("docqa.answers.load_splitter", load)
+    monkeypatch.setattr("docqa.answers.reply", pairwise_reply)
+    capsys.readouterr()
+    run(monkeypatch, "pairwise", *arguments, "--judge", "ibm-granite/small")
+    out = capsys.readouterr().out
+    # Both prompts' answers still come from DocQA's model; only the judge
+    # moves, and its replies are saved under its own name.
+    assert loaded == ["Qwen/Qwen3-1.7B", "ibm-granite/small"]
+    assert "pairs           1           0    0            1        0" in out
+    assert out.endswith(
+        "judged by ibm-granite/small on the answers of Qwen/Qwen3-1.7B; "
+        "1 calls, 1 new\n"
+    )
+    saved = documents / ".docqa" / "answers"
+    assert (saved / "ibm-granite--small.json").is_file()
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "pairwise", *arguments, "--judge", "x", "--hosted")
+    assert "--judge names a local judge" in str(stopped.value)
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "pairwise", *arguments, "--provider", "openai")
+    assert "--provider picks a hosted judge" in str(stopped.value)

@@ -6,8 +6,10 @@ import pytest
 from docqa import answers
 from docqa.answers import (
     DECLINE,
+    PARTS,
     STRICT,
     SYSTEM,
+    WAY_OUT,
     Answerer,
     Counts,
     build_messages,
@@ -148,3 +150,10 @@ def test_saved_answers_name_their_model(
     saved = tmp_path / ".docqa" / "answers" / "Qwen--Qwen3-1.7B.json"
     stored = json.loads(saved.read_text(encoding="utf-8"))
     assert stored["made_by"]["generator"] == "Qwen/Qwen3-1.7B"
+
+
+def test_parts_swaps_the_way_out_for_one_per_part() -> None:
+    _, message = build_messages("parts", "How long?", FOUND)
+    assert WAY_OUT not in message
+    assert PARTS in message
+    assert message.replace(PARTS, WAY_OUT) == build_prompt("How long?", FOUND)
