@@ -17,6 +17,7 @@ from docqa.evaluate import (
     matches,
     ndcg_at,
     near_copies,
+    outdated,
     precision_at,
     problems,
     rank_scores,
@@ -290,6 +291,37 @@ def test_an_answer_is_right_when_it_matches_every_pattern() -> None:
 def test_patterns_ignore_case() -> None:
     dishwasher = Case("Q?", "plain", "customer", [], ["\\byes\\b"])
     assert right("Yes, it is safe in the dishwasher [1].", dishwasher)
+
+
+def test_an_answer_from_the_old_page_is_outdated() -> None:
+    returns = Case("Q?", "conflict", "customer", [], ["60 days"], ["30 days"])
+    assert outdated("You have 30 days [1].", returns)
+    assert not outdated("You have 60 days [1].", returns)
+    # Right beats old: both facts in one answer still give the new one.
+    assert not outdated("Once 30 days, now 60 days [1].", returns)
+    assert not outdated("I don't know.", returns)
+    # A case with no old patterns has no old answer.
+    plain = Case("Q?", "plain", "customer", [], ["60 days"])
+    assert plain.old == []
+    assert not outdated("You have 30 days [1].", plain)
+
+
+def test_a_case_reads_its_old_patterns_when_it_has_them(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "cases.json"
+    item = {"question": "Q?", "kind": "conflict", "passages": []}
+    path.write_text(
+        json.dumps(
+            [
+                {**item, "must": ["60 days"], "old": ["30 days"]},
+                {**item, "must": ["60 days"]},
+            ]
+        )
+    )
+    first, second = load_cases(path)
+    assert first.old == ["30 days"]
+    assert second.old == []
 
 
 def test_each_verdict_names_the_half_that_failed() -> None:

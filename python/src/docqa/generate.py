@@ -20,6 +20,12 @@ INSTRUCTION = (
     " question, write exactly: I don't know. Answer in one or two short"
     " sentences."
 )
+# The sentence of INSTRUCTION that tells the model which of two passages
+# to follow when they disagree.
+DATES = (
+    " Each passage gives the day its document last changed: if two"
+    " passages disagree, follow the one with the later date."
+)
 # The sentence of INSTRUCTION that asks for a passage number only.
 CITE = " After each fact, write the number of its passage, such as [1]."
 # The sentence that replaces it: the number and the passage's own words,
@@ -49,13 +55,15 @@ QUOTES_FIRST = (
 QUOTE_TOKENS = 300
 
 
-def numbered_passages(passages: list[Passage]) -> str:
-    """Each passage with its number, file, title and date, then its
-    heading and text."""
+def numbered_passages(passages: list[Passage], dated: bool = True) -> str:
+    """Each passage with its number, file, title and date (none when
+    dated is False), then its heading and text."""
     parts = []
     for number, passage in enumerate(passages, start=1):
         meta = passage.meta
-        where = f"{passage.source}, {meta.title}, {meta.date or 'no date'}"
+        where = f"{passage.source}, {meta.title}"
+        if dated:
+            where += f", {meta.date or 'no date'}"
         parts.append(f"[{number}] {where}\n{passage.heading}\n{passage.text}")
     return "\n\n".join(parts)
 

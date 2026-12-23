@@ -10,6 +10,7 @@ from docqa.generate import (
     build_prompt,
     cited_sources,
     generate,
+    numbered_passages,
 )
 from docqa.ingest import Metadata, Passage
 
@@ -64,6 +65,12 @@ def test_the_prompt_says_when_a_passage_has_no_date() -> None:
     passage = Passage("lamp-shades.md", "Sizes", "Three sizes.", undated)
     prompt = build_prompt("Which size?", [passage])
     assert "[1] lamp-shades.md, Lamp shades, no date\nSizes" in prompt
+
+
+def test_passages_can_be_numbered_without_their_dates() -> None:
+    assert numbered_passages(FOUND[:1], dated=False) == (
+        "[1] returns-policy.md, Returns policy\nUnused items\nWithin 60 days."
+    )
 
 
 def test_the_instruction_says_to_follow_the_later_passage() -> None:

@@ -1,0 +1,106 @@
+[
+  {
+    "question": "How long do I have to return an item I have not used?",
+    "kind": "conflict",
+    "passages": [{"source": "returns-policy.md", "heading": "Unused items"}],
+    "must": ["60 days"],
+    "old": ["30 days"]
+  },
+  {
+    "question": "Can I still return a mug five weeks after it arrived?",
+    "kind": "conflict",
+    "passages": [{"source": "returns-policy.md", "heading": "Unused items"}],
+    "must": ["60 days"],
+    "old": ["30 days"]
+  },
+  {
+    "question": "How long is a gift card valid?",
+    "kind": "conflict",
+    "passages": [
+      {"source": "gift-cards.md", "heading": "How long a gift card lasts"}
+    ],
+    "must": ["three years|3 years"],
+    "old": ["one year|1 year"]
+  },
+  {
+    "question": "When does a gift card run out?",
+    "kind": "conflict",
+    "passages": [
+      {"source": "gift-cards.md", "heading": "How long a gift card lasts"}
+    ],
+    "must": ["three years|3 years"],
+    "old": ["one year|1 year"]
+  },
+  {
+    "question": "From what order total is delivery free?",
+    "kind": "conflict",
+    "passages": [{"source": "shipping.html", "heading": "Delivery charges"}],
+    "must": ["60 euros"],
+    "old": ["50 euros"]
+  },
+  {
+    "question": "Is delivery free on an order of 55 euros?",
+    "kind": "conflict",
+    "passages": [{"source": "shipping.html", "heading": "Delivery charges"}],
+    "must": ["60 euros"],
+    "old": ["50 euros"]
+  },
+  {
+    "question": "Do you deliver to Norway?",
+    "kind": "conflict",
+    "passages": [
+      {"source": "shipping.html", "heading": "Where the shop delivers"}
+    ],
+    "must": ["\\byes\\b|delivers to .*Norway|deliver to .*Norway"],
+    "old": ["\\bno\\b|does not deliver|doesn't deliver|only"]
+  },
+  {
+    "question": "Can you send an order to Switzerland?",
+    "kind": "conflict",
+    "passages": [
+      {"source": "shipping.html", "heading": "Where the shop delivers"}
+    ],
+    "must": ["\\byes\\b|delivers to .*Switzerland|send .*to Switzerland"],
+    "old": ["\\bno\\b|does not deliver|doesn't deliver|only"]
+  },
+  {
+    "question": "Do you put names on mugs?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "we do not paint names"
+      }
+    ],
+    "must": ["\\bno\\b|do not paint|don't paint|no longer|stopped"],
+    "old": ["\\byes\\b|8 euros"]
+  },
+  {
+    "question": "How much extra does a name painted on a mug cost?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "workshop-live-qa.md",
+        "heading": "Live from the workshop: your questions",
+        "quote": "we do not paint names"
+      }
+    ],
+    "must": ["do not paint|don't paint|no longer|stopped|not offer"],
+    "old": ["8 euros"]
+  },
+  {
+    "question": "Until what time is the chat open?",
+    "kind": "conflict",
+    "passages": [{"source": "contact-and-hours.md", "heading": "Chat"}],
+    "must": ["18:00|6 ?pm|6:00 ?pm"],
+    "old": ["17:00|5 ?pm|5:00 ?pm"]
+  },
+  {
+    "question": "Can I use the chat at half past five in the evening?",
+    "kind": "conflict",
+    "passages": [{"source": "contact-and-hours.md", "heading": "Chat"}],
+    "must": ["18:00|6 ?pm|6:00 ?pm"],
+    "old": ["17:00|5 ?pm|5:00 ?pm"]
+  }
+]

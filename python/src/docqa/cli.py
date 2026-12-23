@@ -22,6 +22,7 @@ from docqa.compare import (
     search_lists,
     sign_test,
 )
+from docqa.conflicts import CLASH, DEPTH, NLI, Clash
 from docqa.cutoff import (
     FLOOR,
     FLOORS,
@@ -1007,6 +1008,186 @@ def print_layouts(options: argparse.Namespace) -> None:
     )
 
 
+def print_clash(clash: Clash, passages: list[Passage]) -> None:
+    """Two sentences that contradict each other, the older one first,
+    each with its file and date, and what DocQA does about them."""
+    older = passages[clash.older]
+    newer = passages[clash.newer]
+    action = (
+        "the older passage dropped"
+        if clash.dated
+        else "no date to choose by, both kept"
+    )
+    print(f"Clash {clash.score:.3f}, {action}:")
+    for label, passage, words in (
+        ("older", older, clash.old_words),
+        ("newer", newer, clash.new_words),
+    ):
+        date = passage.meta.date or "no date"
+        print(f"  {label}  {passage.source}, {date}: {words}")
+
+
+def newest_found(
+    question: str,
+    passages: list[Passage],
+    reranked: list[tuple[int, float]],
+    reranker: CrossEncoder,
+) -> list[tuple[int, float]]:
+    """The reranker's list without the older passage of each dated clash
+    among its first DEPTH; each clash is printed first."""
+    from docqa.conflicts import (
+        clashes,
+        contradictions_of,
+        load_nli,
+        newest,
+    )
+
+    checked = [passages[number - 1] for number, _ in reranked[:DEPTH]]
+    found = clashes(
+        question,
+        checked,
+        scores_of(reranker),
+        contradictions_of(load_nli()),
+    )
+    for clash in found:
+        print_clash(clash, checked)
+    if found:
+        print()
+    # The places of found are places in checked, the first DEPTH of
+    # reranked: the rest of the list stays as it is.
+    return newest(reranked[:DEPTH], found) + reranked[DEPTH:]
+
+
+def print_conflicts(options: argparse.Namespace) -> None:
+    """Answer every question in each file three ways and print a table
+    per file, a row each: ask as it is, with DocQA's prompt and the
+    first 3 passages --rerank finds; the same without the rule on dates
+    or the dates; and ask --newest. Each row counts the right answers,
+    the answers an out-of-date page gave, the questions right where ask
+    was wrong and wrong where it was right, with the chance of that
+    split, and the "I don't know" answers."""
+    from docqa.answers import Answerer, build_messages, declined
+    from docqa.compare import allowed_by_reader, meaning_index
+    from docqa.compare import reranked_search as search_for
+    from docqa.conflicts import (
+        clashes,
+        contradictions_of,
+        load_nli,
+        newest,
+        undated_message,
+    )
+    from docqa.evaluate import outdated
+
+    files = [(path, read_questions(path)) for path in options.files]
+    passages = read_store(options.documents)
+    allowed = allowed_by_reader(passages)
+    for _, cases in files:
+        for case in cases:
+            if case.reader not in allowed:
+                sys.exit(f"docqa: no reader called {case.reader}")
+    client: Anthropic | None = None
+    if not options.local:
+        load_dotenv(find_dotenv(usecwd=True))
+        if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+            sys.exit(
+                "docqa: ANTHROPIC_API_KEY is not set; put it in a .env "
+                "file, or answer with --local"
+            )
+        client = Anthropic()
+    meaning = meaning_index(SETTINGS["rerank"], passages, options.documents)
+    reranker = load_reranker()
+    score = scores_of(reranker)
+    contradicts = contradictions_of(load_nli())
+    answerer = Answerer(options.documents)
+    names = ["ask", "no dates", "ask --newest"]
+    try:
+        for path, cases in files:
+            messages: dict[str, list[tuple[str, str]]] = {
+                name: [] for name in names
+            }
+            disagree = 0
+            for case in cases:
+                checked = [
+                    passages[number - 1]
+                    for number, _ in search_for(
+                        meaning, reranker, passages, allowed[case.reader]
+                    )(case.question)[:DEPTH]
+                ]
+                found = clashes(case.question, checked, score, contradicts)
+                disagree += bool(found)
+                if options.clashes and found:
+                    print(f"{path.name}: {case.question}")
+                    for clash in found:
+                        print_clash(clash, checked)
+                    print()
+                first = checked[:FOUND_TOP]
+                kept = newest(checked, found)[:FOUND_TOP]
+                messages["ask"].append(
+                    build_messages("docqa", case.question, first)
+                )
+                messages["no dates"].append(
+                    ("", undated_message(case.question, first))
+                )
+                messages["ask --newest"].append(
+                    build_messages("docqa", case.question, kept)
+                )
+            checked_right = all(case.must for case in cases)
+            checked_old = any(case.old for case in cases)
+            baseline: list[bool] = []
+            rows = []
+            for name in names:
+                texts = [
+                    ask_model(client, message, 1000, system)
+                    if client is not None
+                    else answerer.answer(system, message)
+                    for system, message in messages[name]
+                ]
+                if options.answers:
+                    print(f"{path.name}, {name}:")
+                    for case, text in zip(cases, texts, strict=True):
+                        print(f"  {case.question}")
+                        print(f"    {' '.join(text.split())}")
+                pairs = list(zip(texts, cases, strict=True))
+                good = [
+                    checked_right and right(text, case)
+                    for text, case in pairs
+                ]
+                baseline = baseline or good
+                compared = list(zip(baseline, good, strict=True))
+                better = sum(new and not old for old, new in compared)
+                worse = sum(old and not new for old, new in compared)
+                old_count = sum(outdated(text, case) for text, case in pairs)
+                rows.append(
+                    [
+                        name,
+                        str(sum(good)) if checked_right else "-",
+                        str(old_count) if checked_old else "-",
+                        str(better) if checked_right else "-",
+                        str(worse) if checked_right else "-",
+                        (
+                            f"{sign_test(better, worse):.2f}"
+                            if checked_right
+                            else "-"
+                        ),
+                        str(sum(declined(text) for text in texts)),
+                    ]
+                )
+            # Ask as it is is the row the others are compared with.
+            rows[0][3:6] = ["-", "-", "-"]
+            heads = [path.name, "right", "old", "better", "worse"]
+            print_table([*heads, "chance", "I don't know"], rows)
+            print(
+                f"{disagree} of {len(cases)} questions: passages that "
+                f"disagree in the first {DEPTH}"
+            )
+            print()
+    finally:
+        answerer.save()
+    model = "Claude" if client is not None else CHOOSER
+    print(f"answered by {model} from the passages --rerank finds")
+    print(f"better and worse than ask; clashes by {NLI} at {CLASH:g} or more")
+
+
 def right_count(texts: list[str], cases: list[Case]) -> str:
     """How many texts match their case's must patterns, or - for a file
     of questions the documents cannot answer, which has none."""
@@ -1700,6 +1881,13 @@ def main() -> None:
                 f"model declines but the best passage scores {LIKELY:g} "
                 "or more",
             )
+            command.add_argument(
+                "--newest",
+                action="store_true",
+                help=f"with --rerank: look for sentences that contradict "
+                f"each other in the first {DEPTH} passages, drop the older "
+                "passage of each clash, then read the first 3 left",
+            )
     eval_command = commands.add_parser(
         "eval",
         help="measure search and the answers apart, on a file of cases",
@@ -1962,6 +2150,40 @@ def main() -> None:
         help="print every question's answer under every layout",
     )
     layouts_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    conflicts_command = commands.add_parser(
+        "conflicts",
+        help="answer the questions in the files as ask does, without the "
+        "dates, and with --newest, and count the answers an old page gave",
+    )
+    conflicts_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="JSON files of questions: cases with patterns, and questions "
+        "with no answer",
+    )
+    conflicts_command.add_argument(
+        "--local",
+        action="store_true",
+        help=f"answer with {CHOOSER} on this computer, not Claude",
+    )
+    conflicts_command.add_argument(
+        "--answers",
+        action="store_true",
+        help="print every question's answer in every row",
+    )
+    conflicts_command.add_argument(
+        "--clashes",
+        action="store_true",
+        help="print the sentences that contradict each other, a question "
+        "at a time",
+    )
+    conflicts_command.add_argument(
         "--documents",
         type=Path,
         default=Path("../documents"),
@@ -2390,6 +2612,10 @@ def main() -> None:
         print_layouts(options)
         return
 
+    if options.command == "conflicts":
+        print_conflicts(options)
+        return
+
     if options.command == "cutoffs":
         print_cutoffs(options)
         return
@@ -2444,6 +2670,14 @@ def main() -> None:
             parser.error(
                 "--compress reads the reranker's scores: add --rerank"
             )
+    newest = options.command == "ask" and options.newest
+    if newest and (not options.rerank or options.change):
+        parser.error("--newest reads the reranker's scores: add --rerank")
+    if newest and options.cut:
+        parser.error(
+            "--newest reads the first 3 passages left after it drops the "
+            "old ones; leave out --cut"
+        )
     if decline and (not options.rerank or options.change):
         parser.error("--decline reads the reranker's scores: add --rerank")
     if options.route and (options.source or options.database):
@@ -2556,6 +2790,10 @@ def main() -> None:
             options.question,
             [(number, passages[number - 1]) for number, _ in by_meaning],
         )
+        if newest:
+            reranked = newest_found(
+                options.question, passages, reranked, reranker
+            )
         best = reranked[0][1] if reranked else 0.0
         # With --cut, the scores decide how many: --top does not count.
         listed = cut(reranked) if options.cut else reranked[:top]

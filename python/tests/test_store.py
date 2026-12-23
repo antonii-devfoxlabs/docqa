@@ -41,9 +41,9 @@ def test_the_store_sits_in_the_folder() -> None:
 def test_the_first_run_reads_every_file(documents: Path) -> None:
     entries, status, removed = refresh(documents, store_path(documents))
     assert set(status.values()) == {"new"}
-    assert len(status) == 12
+    assert len(status) == 13
     assert removed == {}
-    assert len(stored_passages(entries)) == 125
+    assert len(stored_passages(entries)) == 134
 
 
 def test_a_second_run_reads_nothing(
