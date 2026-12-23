@@ -85,6 +85,7 @@ from docqa.ingest import (
     without_duplicates,
 )
 from docqa.judge import JUDGE, STYLES, Judgement
+from docqa.pairwise import Comparison
 from docqa.parents import children, nearest_parents
 from docqa.quality import Grading
 from docqa.readers import READERS, allowed_numbers
@@ -1258,6 +1259,110 @@ def print_abstention(item: Abstention) -> None:
     print(f"  {item.question}")
     print(f"    should {item.expected}, did {item.stance or '?'}")
     print(f"    answer: {' '.join(item.answer.split())}")
+    print(f"    judge: {read_reason(item.reply)}")
+
+
+def print_pairwise(options: argparse.Namespace) -> None:
+    """Answer every question in the files with the old and the new
+    prompt, from the same three passages, have a model pick the better
+    answer of each pair, and print how many pairs each prompt won. With
+    --preferences, also print how often the judge picked as the saved
+    preferences do."""
+    from docqa.pairwise import (
+        NEW,
+        OLD,
+        SAME,
+        TIE,
+        agreement,
+        compare_answers,
+        load_preferences,
+        tally,
+        win_rate,
+    )
+
+    if options.old == options.new:
+        sys.exit("docqa: --old and --new name the same prompt")
+    preferences = []
+    if options.preferences:
+        try:
+            preferences = load_preferences(options.preferences)
+        except OSError as error:
+            sys.exit(
+                f"docqa: cannot read {options.preferences}: {error.strerror}"
+            )
+        except (ValueError, KeyError, TypeError) as error:
+            sys.exit(f"docqa: {options.preferences}: {error}")
+    results, model = answer_files(options, [options.old, options.new])
+    ask, judge_name, replies = judge_asker(options)
+    compared: list[Comparison] = []
+    for old, new in zip(results[::2], results[1::2], strict=True):
+        for case, old_answer, new_answer, given in zip(
+            old.cases, old.answers, new.answers, old.given, strict=True
+        ):
+            compared.append(
+                compare_answers(
+                    case.question, old_answer, new_answer, given, ask
+                )
+            )
+            if replies:
+                replies.save()
+    counts = tally(compared)
+    print_table(
+        ["", "new better", "old better", "tie", "same answer", "no pick"],
+        [["pairs", *(str(count) for count in counts.values())]],
+    )
+    print()
+    rate = win_rate(counts)
+    if rate is None:
+        print("neither prompt won a pair")
+    else:
+        decided = counts[NEW] + counts[OLD]
+        print(
+            f"{options.new} wins {rate:.0%} of the pairs one side won "
+            f"({counts[NEW]} of {decided}) against {options.old}"
+        )
+    if preferences:
+        cells = agreement(compared, preferences)
+        print()
+        print_table(
+            ["preferences", "judge new", "judge old", "judge tie", "no pick"],
+            [
+                [saved, *(str(count) for count in row.values())]
+                for saved, row in cells.items()
+            ],
+        )
+        labelled = sum(sum(row.values()) for row in cells.values())
+        same = sum(cells[side][side] for side in (NEW, OLD, TIE))
+        print(
+            f"the judge and the preferences: same on {same} of "
+            f"{labelled} pairs"
+        )
+    if options.differ:
+        for winner in (NEW, OLD, TIE, None):
+            listed = [item for item in compared if item.winner == winner]
+            if not listed:
+                continue
+            print()
+            print(f"{winner or 'no pick'}:")
+            for item in listed:
+                print_comparison(item)
+    print()
+    calls = sum(item.winner != SAME for item in compared)
+    new_calls = replies.written if replies else 0
+    print(
+        f"judged by {judge_name} on the answers of {model}; "
+        f"{calls} calls, {new_calls} new"
+    )
+
+
+def print_comparison(item: Comparison) -> None:
+    """One pair under --differ: its question, both answers, and the
+    judge's reason."""
+    from docqa.judge import read_reason
+
+    print(f"  {item.question}")
+    print(f"    old (A): {' '.join(item.old.split())}")
+    print(f"    new (B): {' '.join(item.new.split())}")
     print(f"    judge: {read_reason(item.reply)}")
 
 
@@ -2870,6 +2975,50 @@ def main() -> None:
         default=Path("../documents"),
         help="the documents' folder (default: ../documents)",
     )
+    pairwise_command = commands.add_parser(
+        "pairwise",
+        help="answer every question with two prompts and have a model "
+        "pick the better answer of each pair",
+    )
+    pairwise_command.add_argument(
+        "files", type=Path, nargs="+", help="JSON files of questions"
+    )
+    for flag, default in (("--old", "docqa"), ("--new", "parts")):
+        pairwise_command.add_argument(
+            flag,
+            choices=[name for name in PROMPTS if name != "tool"],
+            default=default,
+            help=f"the {flag[2:]} prompt (default: {default})",
+        )
+    pairwise_command.add_argument(
+        "--local",
+        action="store_true",
+        help=f"answer with {CHOOSER} on this computer, not Claude",
+    )
+    pairwise_command.add_argument(
+        "--hosted",
+        action="store_true",
+        help=f"ask {HOSTED_MODEL} through Anthropic's API, not "
+        f"{JUDGE} on this computer",
+    )
+    pairwise_command.add_argument(
+        "--preferences",
+        type=Path,
+        help="a JSON file of picks for the pairs, such as "
+        "evals/preferences.json, to count how often the judge agrees",
+    )
+    pairwise_command.add_argument(
+        "--differ",
+        action="store_true",
+        help="list every pair the judge decided, with both answers and "
+        "its reason",
+    )
+    pairwise_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
     citations_command = commands.add_parser(
         "citations",
         help="answer the questions in the files, check every claim's "
@@ -3453,6 +3602,9 @@ def main() -> None:
         return
     if options.command == "abstain":
         print_abstain(options)
+        return
+    if options.command == "pairwise":
+        print_pairwise(options)
         return
 
     if options.command == "citations":

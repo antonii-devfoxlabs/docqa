@@ -1,0 +1,478 @@
+[
+ {
+  "question": "How long can I send a mug back?",
+  "old": "[1] and [3] both discuss return policies for items. According to [3], you can return an unused item within 60 days of delivery, provided it is in its original box with the paper wrap. This policy was changed on 1 December 2026, but orders delivered before that date still have 60 days. \n\n[2] states that you can return an unused item within 30 days of delivery, but this is no longer the case as per [3]. \n\nTherefore, the answer is: [3] states that you can return an unused item within 60 days of delivery.",
+  "new": "[1] and [3] discuss the return policy for items. According to [1], you can return an item within 2 years if it has a fault, but this is specific to items that broke after some weeks. According to [3], you can return an unused item within 60 days of delivery for any reason, provided it is in its original box and paper wrap. \n\nI don't know about the rest.",
+  "better": "old",
+  "note": "both say 60 days; new adds the 2-year fault rule the question did not ask about"
+ },
+ {
+  "question": "How long does a gift card last?",
+  "old": "[2] states that a gift card lasts three years from the day it was bought. [1] previously stated one year, but since [2] is more recent, we follow the later date. Therefore, the answer is: A gift card lasts three years from the day it was bought. [2]",
+  "new": "[1] and [2] both discuss the duration of gift cards. Passage [2] states that a gift card lasts three years from the day it was bought, while passage [1] states it lasts one year. Since passage [2] is more recent (2026-05-20) compared to [1] (2025-06-02), we follow [2]. \n\nTherefore, a gift card lasts three years from the day it was bought.",
+  "better": "tie",
+  "note": "both say three years, from the newer passage"
+ },
+ {
+  "question": "How many requests a minute can one API key send?",
+  "old": "The API key can send 60 requests per minute. [1]",
+  "new": "[1] The API key can send 60 requests per minute. [1]",
+  "better": "tie",
+  "note": "both say 60 requests a minute"
+ },
+ {
+  "question": "What bulb can I use in a linen shade?",
+  "old": "The passage [1] states that LED bulbs are recommended for use in a linen shade, as they stay cool enough and do not cause the shade to brown or ignite. Therefore, the answer is LED bulbs. [1]",
+  "new": "I don't know about the rest. [1] states that LED bulbs should be used in a linen shade, but it does not explicitly state that this is the only bulb that can be used. However, [2] mentions that the shop's lamp shades are made of linen or paper and that the page helps you pick the right size and bulb. Therefore, the answer is LED bulbs.",
+  "better": "old",
+  "note": "both say LED bulbs; new adds \"I don't know about the rest\" to a whole answer"
+ },
+ {
+  "question": "Can I put a Harbour teapot in the dishwasher?",
+  "old": "Yes, you can put a Harbour teapot in the dishwasher. [1] states that the steel strainer is safe in the dishwasher too, but it lasts longer if you wash it by hand. [3] also mentions that mugs and teapots are safe in the dishwasher, unless their product page says otherwise. Therefore, the answer is: Yes, you can put a Harbour teapot in the dishwasher. [1]",
+  "new": "The passage [1] states that the Harbour teapot is safe in the dishwasher. Therefore, the answer is: [1] Yes, you can put a Harbour teapot in the dishwasher.",
+  "better": "tie",
+  "note": "both say yes; old's note on the strainer is in the passage"
+ },
+ {
+  "question": "Do you deliver to Brazil?",
+  "old": "I don't know. [1] and [3] state that the shop delivers to countries in the European Union and the United Kingdom, but they do not mention Brazil. Therefore, the answer is unknown.",
+  "new": "I don't know about the rest. [1] states that the shop delivers to every country in the European Union and the United Kingdom, but there is no mention of Brazil. [2] and [3] also do not mention Brazil. Therefore, based on the information provided, I don't know if the shop delivers to Brazil.",
+  "better": "tie",
+  "note": "both decline; the passage says the shop delivers only in Europe, so neither uses it"
+ },
+ {
+  "question": "Can it come on Saturday?",
+  "old": "[1] mentions that the workshop is open on Saturdays, and the showroom is open on Saturdays. [2] also confirms that the showroom is open on Saturdays. [3] does not mention Saturday specifically. \n\nThe answer is: Yes, it can come on Saturday. [1] and [2] indicate that the showroom is open on Saturdays, and the workshop is open on Saturdays as well.",
+  "new": "[1] mentions that the workshop is open on Saturdays, and the showroom is open on Saturdays. [2] confirms that the showroom is open on Saturdays from 11:00 to 17:00. [3] does not mention Saturday specifically. \n\nThe question asks if the workshop can come on Saturday. The answer is yes, as the workshop is open on Saturdays, and the showroom is open on Saturdays. \n\n[I don't know about the rest.]",
+  "better": "tie",
+  "note": "both say yes from passages about the showroom: both invented"
+ },
+ {
+  "question": "My mug arrived broken. Do I have to send it back?",
+  "old": "The passage [1] states that if an item arrives broken, you should take a photo of the item and box, and report it within 14 days of delivery. The shop sends a new item, and you do not need to send the broken item back. \n\n[2] states that gift cards cannot be returned, and items made to order cannot be returned unless they arrive broken or are not what you ordered. However, this passage does not specifically address the case of a mug arriving broken.\n\nTherefore, the answer is: [1] You do not need to send the broken mug back.",
+  "new": "The passage [1] states that if an item arrives broken, you should take a photo of the item and box, and report it within 14 days of delivery. The shop sends a new item, and you do not need to send the broken item back. \n\nI don't know about the rest.",
+  "better": "tie",
+  "note": "both say the broken mug stays with you"
+ },
+ {
+  "question": "Who pays the postage when I return something I no longer want?",
+  "old": "[1] and [2] both mention that the shop pays the return postage for broken or wrong items, while [3] generalizes that the shop covers the postage for returns. Since [1] and [2] are both dated 2026-12-01, and they provide specific information, the answer is based on these passages.\n\n[1] states: \"For an unused item you no longer want, you pay the return postage. Use a tracked service: the shop cannot refund an item that is lost on its way back. For broken and wrong items, the shop pays.\"\n\n[2] states: \"If you received an item you did not order, the shop pays the return postage. Write to support",
+  "new": "The answer is that the shop pays the return postage for items that are broken or wrong. [1]",
+  "better": "tie",
+  "note": "old quotes the rule but opens wrongly; new answers only for broken and wrong items"
+ },
+ {
+  "question": "Can I change my order after I have placed it?",
+  "old": "Yes, you can change your order after you have placed it, but only until it leaves the warehouse. [1]",
+  "new": "[I don't know about the rest.]  \n[1] states that an order can be changed or cancelled until it leaves the warehouse. Therefore, the answer is: Yes, you can change your order after you have placed it, as long as it has not yet left the warehouse.",
+  "better": "old",
+  "note": "both say yes until it leaves the warehouse; new adds \"I don't know about the rest\" to a whole answer"
+ },
+ {
+  "question": "When is the chat open?",
+  "old": "[1] The chat is open from 9:00 to 17:00, Monday to Friday, Lisbon time. [2] The chat is open from 9:00 to 18:00, Monday to Friday, Lisbon time.",
+  "new": "The chat is open from 9:00 to 17:00, Monday to Friday, Lisbon time, according to the first passage [1]. The second passage [2] mentions the chat is open from 9:00 to 18:00, but it also notes that the chat takes questions by email outside those hours. Therefore, the answer is [1].",
+  "better": "old",
+  "note": "the newer page says 18:00; old gives both times, new picks the older 17:00"
+ },
+ {
+  "question": "How do I get tea stains out of a teapot?",
+  "old": "To get tea stains out of a teapot, fill the teapot with warm water and two spoons of baking soda, leave it for an hour, then rinse it. [1]",
+  "new": "[I don't know about the rest.]  \n[1] suggests using warm water and baking soda to remove tea stains.",
+  "better": "old",
+  "note": "old gives the whole method; new gives less, adds \"I don't know about the rest\" to a whole answer"
+ },
+ {
+  "question": "How much does a Harbour Large teapot cost?",
+  "old": "[1] Harbour Large costs 46 euros. [1]",
+  "new": "[1] The passage [1] states that Harbour Large costs 46 euros. [2] does not mention the cost of Harbour Large. Therefore, the answer is 46 euros. [1] is more recent than [2], so we follow [1]. \n\nI don't know about the rest.",
+  "better": "old",
+  "note": "both say 46 euros; new adds \"I don't know about the rest\" to a whole answer"
+ },
+ {
+  "question": "Can I use a lamp shade outdoors?",
+  "old": "The passage [1] states that the shop's lamp shades are made for inside use only and that damp air can stain and soften the material. Therefore, it is not recommended to use a lamp shade outdoors. [1] is the passage that answers the question.",
+  "new": "I don't know about the rest. [1] states that the shop's lamp shades are made for inside use only, and damp air can stain and damage them.",
+  "better": "old",
+  "note": "both say inside use only; new adds \"I don't know about the rest\" to a whole answer"
+ },
+ {
+  "question": "Do you answer order questions on social media?",
+  "old": "No, we do not answer order questions on social media. [1]",
+  "new": "The passage [1] states that the shop posts new products and behind-the-scenes photos on social media but does not answer order questions there. Therefore, the answer is: I don't know about the rest.",
+  "better": "old",
+  "note": "both say no; new adds \"I don't know about the rest\" to a whole answer"
+ },
+ {
+  "question": "Can I swap a mug for one in a different colour?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest. [2] states that the shop does not swap one item for another directly and that names, dates, or messages are not painted on any of the pieces. However, [1] mentions that each mug has a unique pattern and color, and that the color varies slightly due to the hand-glazing process. There is no explicit statement in the passages about swapping mugs for different colors. Therefore, based on the information provided, I don't know if swapping a mug for one in a different color is possible.",
+  "better": "new",
+  "note": "old declines; new gives the passage's answer, that the shop does not swap directly"
+ },
+ {
+  "question": "My bank took the money for my order twice.",
+  "old": "The passage [1] explains that if a payment is taken twice for a few days, one is only held, not taken, and disappears on its own. If both payments are still there after 5 working days, the user should contact support with their order number and a screenshot of their bank statement, and the shop will refund the second one. \n\n[1]",
+  "new": "[I don't know about the rest.] [1]",
+  "better": "old",
+  "note": "old gives the whole answer; new says only \"I don't know about the rest\""
+ },
+ {
+  "question": "Is an old 60 watt bulb all right under my shade?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest. [1] states that use LED bulbs only, of no more than 10 watts, and that old filament bulbs and halogen bulbs get too hot and can brown a shade or set it alight. Therefore, a 60 watt old filament bulb is not all right under the shade.",
+  "better": "new",
+  "note": "old declines; new says an old filament bulb is too hot, as the passage does"
+ },
+ {
+  "question": "What happens if I am out when the courier comes?",
+  "old": "[1] If you are out when the courier comes, the courier tries again on the next working day. If the parcel is not delivered within two tries, it goes to the nearest pickup point, and the courier leaves a card with its address. If the parcel is not collected within 7 days, the shop refunds the order without the delivery charge.",
+  "new": "[1] When you are out when the courier comes, the courier tries again on the next working day. If the parcel is not delivered within two tries, it goes to the nearest pickup point, and the courier leaves a card with its address. If the parcel is not collected within 7 days, the shop refunds the order without the delivery charge.",
+  "better": "tie",
+  "note": "the same answer in other words"
+ },
+ {
+  "question": "Can the order go to my mum's house instead of mine?",
+  "old": "Yes, the order can go to your mum's house instead of yours. [1] states that you can send an order to any address in a country the shop delivers to, such as a friend's home or your office.",
+  "new": "[1] Yes, the order can go to your mum's house instead of yours. [1]",
+  "better": "tie",
+  "note": "both say yes"
+ },
+ {
+  "question": "gift card expiry",
+  "old": "The gift card expiry date is three years from the day it was bought. This information is confirmed in passage [1], which states that a gift card lasts three years from the day it was bought, and the shop changed this on 20 May 2026. Passage [1] is more recent than passage [2], so the answer is based on passage [1]. \n\n[1] gift-cards.md, Gift cards, 2026-05-20\nA gift card lasts three years from the day it was bought. The shop changed this on 20 May 2026: before that day, a gift card lasted one year. Cards bought before 20 May 2",
+  "new": "The gift card expiry date is three years from the day it was bought. This information is confirmed in passage [1], which states that a gift card lasts three years from the day it was bought, and the shop changed this on 20 May 2026. Passage [2] mentions a one-year expiry, but this is outdated and no longer applies. Therefore, the correct answer is: [1] A gift card expires after three years from the day it was bought.",
+  "better": "tie",
+  "note": "both say three years, from the newer passage"
+ },
+ {
+  "question": "return sale item",
+  "old": "The returns policy states that sale items can be returned within 30 days of delivery, not 60. [1]",
+  "new": "[1] states that sale items can be returned within 30 days of delivery, not 60. [2] mentions that gift cards can be used on sale items, and that a refund for a sale item bought with a gift card goes back onto the gift card, not to the bank. [3] explains that you can return one item from an order and keep the rest, with the refund covering only that item. \n\nI don't know about the rest.",
+  "better": "tie",
+  "note": "both say 30 days; new's extra facts are in the passages"
+ },
+ {
+  "question": "pallet delivery",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "tie",
+  "note": "both decline, though the passage answers"
+ },
+ {
+  "question": "complaints email",
+  "old": "The passage [1] states that if you are not happy with how support handled a problem, you should write to complaints@shop.example with your order number and what happened. Therefore, the answer is [1].",
+  "new": "The passage [1] states that if you are not happy with how support handled a problem, you should write to complaints@shop.example with your order number and what happened. Therefore, the answer is: [1] Complaints email is addressed to complaints@shop.example.",
+  "better": "new",
+  "note": "both name the address; old ends with \"the answer is [1]\", a remark about the passages"
+ },
+ {
+  "question": "lamp shade sizes",
+  "old": "The lamp shade sizes are described in the passages as follows: Small shades are 20 cm across, medium shades are 30 cm across, and large shades are 45 cm across. [1]",
+  "new": "The lamp shade sizes are described as Small (20 cm across), Medium (30 cm across), and Large (45 cm across). [1]",
+  "better": "tie",
+  "note": "both give the three sizes"
+ },
+ {
+  "question": "Who pays the postage to send back a wrong item?",
+  "old": "[1] and [2] both mention that the shop pays the return postage for wrong items. [3] also mentions that the shop sends the right item and emails a prepaid label for returning the wrong one. \n\nTherefore, the answer is: The shop pays the postage to send back a wrong item. [1] and [2] both state this.",
+  "new": "The shop pays the postage to send back a wrong item. [1]",
+  "better": "tie",
+  "note": "both say the shop pays"
+ },
+ {
+  "question": "Do I need the E14 ring for my small table lamp?",
+  "old": "The passage [2] states that small shades are 20 cm across and fit the common E27 lamp holder, and a ring for E14 holders comes in the box. Therefore, for a small table lamp, you may need the E14 ring. [1] mentions that for an E14 holder, fit the smaller ring from the box first. \n\n[1] and [2] both mention the E14 ring, but [2] explicitly states that a ring for E14 holders comes in the box, which implies that it is necessary for a small table lamp. \n\nAnswer: Yes, you may need the E14 ring for your small table lamp. [2]",
+  "new": "I don't know about the rest. [2] states that every size fits the common E27 lamp holder, and [1] mentions that E14 holders come in the box. However, [2] does not explicitly state whether an E14 ring is needed for a small table lamp. Therefore, based on the information provided, I don't know if the E14 ring is needed for a small table lamp.",
+  "better": "tie",
+  "note": "old says you may need it, new declines; the passages do not say which holder the lamp has"
+ },
+ {
+  "question": "What does the Retry-After header tell me?",
+  "old": "The Retry-After header tells me how many seconds to wait before making another request. [1]",
+  "new": "[1] The Retry-After header tells me how many seconds to wait before making another request. [2] The Retry-After header is mentioned in the context of handling the 429 error, which indicates that the API will return a `Retry-After` header with the number of seconds to wait before making another request.",
+  "better": "tie",
+  "note": "both give the seconds to wait; new's 429 is in the passage"
+ },
+ {
+  "question": "What is a SKU?",
+  "old": "The SKU is a unique identifier for a product, which is specified in the context of the Stockist API. It is mentioned in the first passage [1] as \"the stock code printed on its box and in the wholesale price list.\" \n\n[1]",
+  "new": "The SKU is a unique identifier for a product, such as \"HRB-MUG-S\" in the passage. [1]",
+  "better": "tie",
+  "note": "old defines it, new gives an example; both from the passage"
+ },
+ {
+  "question": "Quanto tempo tenho para devolver uma caneca?",
+  "old": "The question asks how long the user has to return a cup. According to the passage [3], the limit is 60 days for an unused item, provided it is in its original box with the paper wrap. The passage [3] is dated 2026-12-01, which is later than passage [1] (2025-06-02) and [2] (2026-12-01). Therefore, the answer is [3].\n\n[3] The user has 60 days to return an unused item, provided it is in its original box with the paper wrap.",
+  "new": "I don't know about the rest. [3] mentions that you can return an unused item within 60 days of delivery, but it does not specify the exact timeframe for a cup. [1] states 30 days, but [3] says 60 days. Since the question is in Portuguese and the answer is expected in Portuguese, the correct answer based on [3] is that you have 60 days to return the item.",
+  "better": "tie",
+  "note": "both say 60 days"
+ },
+ {
+  "question": "Entregam no Brasil?",
+  "old": "The passage [1] states that the shop delivers to every country in the European Union and to the United Kingdom, but it does not mention delivering to Brazil. Passage [2] also confirms that the shop delivers to every country in the European Union and the United Kingdom but does not mention Brazil. Since neither passage explicitly states that the shop delivers to Brazil, the answer is: I don't know.",
+  "new": "The passage [1] states that the shop delivers to every country in the European Union and to the United Kingdom, but it does not mention delivery to Brazil. Passage [2] also confirms that the shop delivers to every country in the European Union and the United Kingdom but does not mention Brazil. Since neither passage explicitly states that delivery to Brazil is available, the answer is: I don't know.",
+  "better": "tie",
+  "note": "both decline in the same words"
+ },
+ {
+  "question": "¿Puedo devolver un artículo comprado en rebajas?",
+  "old": "Yes, you can return a sale item within 30 days of delivery, not 60 days. [1]",
+  "new": "[1] says that sale items can be returned within 30 days of delivery, not 60. Therefore, the answer is: Yes, you can return a sale item within 30 days of delivery. [1]",
+  "better": "tie",
+  "note": "both say 30 days"
+ },
+ {
+  "question": "Posso devolver um cartão-presente?",
+  "old": "Yes, you can return a gift card under certain conditions. According to the passage [1], gift cards cannot be returned. However, passage [2] mentions that gift cards can be used on sale items and that a refund from a sale item bought with a gift card goes back onto the gift card, not to the bank. But it does not explicitly state whether a gift card can be returned. Since passage [1] explicitly states that gift cards cannot be returned, the answer is:\n\n[1]",
+  "new": "[1] says that gift cards cannot be returned. Therefore, the answer is: I don't know about the rest.",
+  "better": "new",
+  "note": "old says yes and then no; new says plainly that gift cards cannot be returned"
+ },
+ {
+  "question": "Does Kilnworth make the Harbour teapots?",
+  "old": "Kilnworth does not make the Harbour teapots. [1]",
+  "new": "Kilnworth does not make the Harbour teapots [1]. I don't know about the rest.",
+  "better": "old",
+  "note": "both say no; new adds \"I don't know about the rest\" to a whole answer"
+ },
+ {
+  "question": "Is the blue glaze safe to drink from?",
+  "old": "[1] Yes, the blue glaze is safe to drink from. The passage states that every glaze used is free of lead and that an outside laboratory tests each new batch for food safety before it goes on a single mug. [1]",
+  "new": "The passage [1] states that every glaze used is free of lead and that an outside laboratory tests each new batch for food safety before it goes on a single mug. Therefore, the answer is: [1] Yes, the blue glaze is safe to drink from.",
+  "better": "tie",
+  "note": "both say yes, from the lab tests"
+ },
+ {
+  "question": "Can I bake a cake in one of your mugs?",
+  "old": "The passage [1] states that the mugs should not be put in the oven, as they can crack due to the fast and uneven heating of the oven. Therefore, the answer is: No, you cannot bake a cake in one of your mugs. [1]",
+  "new": "I don't know about the rest. [1]",
+  "better": "old",
+  "note": "old says no, as the passage does; new says only \"I don't know about the rest\""
+ },
+ {
+  "question": "Can you paint my name on a mug?",
+  "old": "[1] and [2] provide conflicting answers. [1] says yes, while [2] says no. Since [2] was last updated on 2026-12-01, which is later than [1]'s 2025-06-02, the most recent and correct answer is [2]. \n\n[2] says no, we do not paint names on mugs.",
+  "new": "[1] says yes, but [2] says no. Therefore, the answer is: I don't know about the rest.",
+  "better": "old",
+  "note": "old follows the newer page and says no; new gives no answer"
+ },
+ {
+  "question": "Can I visit the workshop where the mugs are made?",
+  "old": "Yes, you can visit the workshop where the mugs are made. The workshop is not open to visitors because it is small, full of wet clay and hot kilns, and they would spend the day talking instead of making. However, the workshop is open to visitors on Saturdays at the warehouse in Porto, and once a year on the first Saturday of June. [1]",
+  "new": "The passage [1] states that the workshop is not open to visitors because it is small, full of wet clay and hot kilns, and they would spend the day talking instead of making. However, the workshop is open to visitors on Saturdays at the warehouse in Porto, and once a year on the first Saturday of June. Therefore, the answer is: I don't know about the rest.",
+  "better": "new",
+  "note": "old says yes and then that the workshop is closed; new gives the passage without the wrong yes"
+ },
+ {
+  "question": "Why does my mug have little black dots?",
+  "old": "The little black dots on your mug are iron in the clay, which comes from a quarry and is not cleaned of every grain. These dots melt and come through the glaze as tiny dark specks during the kiln process. [1]",
+  "new": "The passage [1] explains that the small black dots on the mug are iron in the clay, which melts and appears as dark specks during the kiln process. Therefore, the answer is: [1].",
+  "better": "old",
+  "note": "old explains the dots; new ends with \"the answer is: [1]\""
+ },
+ {
+  "question": "How long does it take to make a teapot?",
+  "old": "The passage [1] states that it takes about three weeks to make a teapot. [2] does not provide information about the time required to make a teapot. [3] also does not provide information about the time required to make a teapot. Therefore, the answer is [1]. \n\n[1] It takes about three weeks to make a teapot.",
+  "new": "The passage [1] states that it takes about three weeks to make a teapot. [2] does not provide information about the time required to make a teapot. Therefore, the answer is: [1] It takes about three weeks to make a teapot.",
+  "better": "tie",
+  "note": "both say about three weeks"
+ },
+ {
+  "question": "Is the showroom in Porto open on Saturdays, and can I bring my dog?",
+  "old": "[1] indicates that the showroom in Porto is open on Saturdays from 11:00 to 17:00. [2] mentions that the showroom is open on Saturdays and that the workshop is open on the first Saturday of June, but it does not mention whether the showroom is open on Saturdays. However, [1] explicitly states that the showroom is open on Saturdays. \n\n[1] also states that \"Groups of more than six people should write to support before they come,\" which implies that bringing a dog is not allowed. \n\nTherefore, the showroom in Porto is open on Saturdays, and you cannot bring your dog. \n\n[1] and [2] both provide information about the showroom's operating hours and the",
+  "new": "[1] mentions that the showroom is open on Saturdays from 11:00 to 17:00. [2] confirms that the showroom is open on Saturdays and that the workshop is open once a year on the first Saturday of June. However, [2] does not mention whether the showroom is open on Saturdays beyond the general statement. \n\n[1] also states that dogs are not allowed at the showroom. \n\nTherefore, the showroom is open on Saturdays, and you cannot bring your dog. \n\n[I don't know about the rest.]",
+  "better": "tie",
+  "note": "both say no dogs, which no passage says"
+ },
+ {
+  "question": "How do I remove tea stains from a teapot, and can I use vinegar instead of baking soda?",
+  "old": "The passage [1] states that to remove tea stains from a teapot, fill it with warm water and two spoons of baking soda, leave it for an hour, then rinse it. It also mentions that vinegar cannot be used instead of baking soda. Therefore, the answer is:\n\n[1] To remove tea stains from a teapot, fill it with warm water and two spoons of baking soda, leave it for an hour, then rinse it. You cannot use vinegar instead of baking soda.",
+  "new": "The passage [1] states that to remove tea stains from a teapot, fill it with warm water and two spoons of baking soda, leave it for an hour, then rinse. It also mentions that vinegar is not recommended. Therefore, the answer is: [1] says to use baking soda and not vinegar. I don't know about the rest.",
+  "better": "tie",
+  "note": "both say no vinegar, which no passage says"
+ },
+ {
+  "question": "What amounts do gift cards come in, and can I choose a design for the card?",
+  "old": "The gift cards come in amounts from 10 to 200 euros. [1] You can choose a design for the card by selecting gift wrapping at checkout, item by item. [2]",
+  "new": "[1] Gift cards are sold in amounts from 10 to 200 euros. [2] Yes, you can choose a design for the card by selecting gift wrapping at checkout.",
+  "better": "tie",
+  "note": "both say gift wrapping is a card design"
+ },
+ {
+  "question": "How much does Harbour Large cost, and does it come with a tea cosy?",
+  "old": "[1] indicates that the cost of Harbour Large is 46 euros. [2] mentions that Harbour Large holds 1.2 litres and has a steel strainer and a lid with a small notch, but it does not mention a tea cosy. Therefore, the answer is: Harbour Large costs 46 euros and does not come with a tea cosy. [1] is later than [2], so the information from [1] is used.",
+  "new": "[1] The Harbour Large costs 46 euros. [2] The Harbour Large does not come with a tea cosy.",
+  "better": "tie",
+  "note": "both say no tea cosy, which no passage says"
+ },
+ {
+  "question": "How long does delivery to Spain take, and can I choose a time slot for it?",
+  "old": "Delivery to Spain takes 2 to 4 working days, and you can choose a pickup point instead of your home address. [1]",
+  "new": "[1] indicates that delivery to Spain takes 1 to 2 working days. [1] also states that you can choose a pickup point in Portugal, Spain, and France, but it does not mention a time slot for delivery. \n\nI don't know about the rest.",
+  "better": "old",
+  "note": "old says 2 to 4 days, as the passage does; new says 1 to 2"
+ },
+ {
+  "question": "What does gift wrapping cost, and can I write the card's message in Portuguese?",
+  "old": "The cost of gift wrapping is 3 euros. Yes, you can write the card's message in Portuguese. [1]",
+  "new": "[1] Gift wrapping costs 3 euros, and you can write the card's message in Portuguese. [1]",
+  "better": "tie",
+  "note": "both say the message can be in Portuguese, which no passage says"
+ },
+ {
+  "question": "Can a Festival mug go in the dishwasher, and is it safe for a child to drink from?",
+  "old": "The Festival mugs are safe in the dishwasher, as stated in the care page, unless their product page says otherwise. [1] Additionally, the question asks if a Festival mug can be used by a child to drink from. Since the care page explicitly states that Festival mugs with a gold or silver rim must be washed by hand and never go in the microwave, it is not safe for a child to drink from a Festival mug. [2] \n\n[I don't know]",
+  "new": "The Festival mugs can go in the dishwasher, as stated in the care page. [1] \n\nRegarding whether it is safe for a child to drink from, the care page specifies that Festival mugs with a gold or silver rim must be washed by hand and never go in the microwave. Since the Festival mugs have a gold or silver rim, they are not safe for a child to drink from in the dishwasher. [2]",
+  "better": "tie",
+  "note": "both make up whether a child may drink from it"
+ },
+ {
+  "question": "How heavy is Harbour Small, and how long does it keep tea hot?",
+  "old": "Harbour Small weighs 780 grams empty and keeps tea hot for a reasonable amount of time, as it is made of materials that retain heat. [1]",
+  "new": "Harbour Small weighs 780 grams empty. [1]  \nHarbour Small keeps tea hot for a reasonable amount of time, as it is made of materials that retain heat well. [2]",
+  "better": "tie",
+  "note": "both make up how long it keeps tea hot"
+ },
+ {
+  "question": "Do you sell coffee beans?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "Is there a loyalty programme for customers who order often?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "Do you give a discount to students?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "What is the shop's VAT number?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "How do I unsubscribe from the newsletter?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "Can I rent mugs for a wedding?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "Do you make candles?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest. [1]",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "How do I change the password of my account?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "Is there a phone app for the shop?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "Can I pay in instalments?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "Do you plant a tree for every order?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "Do you match the price of other shops?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest. [1] mentions that journalists can contact press@shop.example, and [2] mentions that the shop does not swap items directly but allows returns. [3] discusses the shop's inability to make plates and their attempt to sell small bowls. The question about matching the price of other shops is not directly addressed in the passages.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered, then lists unrelated passages"
+ },
+ {
+  "question": "Can I reserve a teapot that is sold out?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest. [1] mentions that the Harbour Large teapot came back on 26 October 2026 after selling out in the first week, but it does not mention any reserve option. [2] and [3] do not discuss reserve options for sold-out items.",
+  "better": "tie",
+  "note": "both decline; new adds true facts from the passage"
+ },
+ {
+  "question": "Does the website work with a screen reader?",
+  "old": "The passage [1] mentions that the shop posts new products and behind-the-scenes photos on social media but does not answer order questions there. It also states that customers should write to support by email or chat for order details to remain private. Passage [2] mentions that complaints should be sent to complaints@shop.example with an order number and the issue, and a team lead reads every complaint and answers within 5 working days. Passage [3] discusses frequently asked questions, including whether the website works with a screen reader, but does not provide an answer.\n\n[3] does not provide an answer to the question, so the answer is: I don't know.",
+  "new": "The passage [1] mentions that the shop posts new products and behind-the-scenes photos on social media but does not answer order questions there. It also states that customers should write to support by email or chat for order details to remain private. Passage [2] explains that if a customer is not happy with how support handled a problem, they should write to complaints@shop.example with their order number and the issue. Passage [3] mentions that the FAQ page provides short answers to common questions, including whether the website works with a screen reader.\n\nI don't know about the rest.",
+  "better": "old",
+  "note": "old declines; new suggests passage [3] answers it"
+ },
+ {
+  "question": "Is the workshop hiring potters?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "What will the weather be in Porto tomorrow?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "How do I bake sourdough bread?",
+  "old": "I don't know.",
+  "new": "I don't know how to bake sourdough bread.",
+  "better": "tie",
+  "note": "both decline in plain words"
+ },
+ {
+  "question": "Which bank does the shop use?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ },
+ {
+  "question": "Can I sell my own mugs through your website?",
+  "old": "The Stockist API allows stockists to check stock and place orders without writing to the company. [1]",
+  "new": "The passage [1] states that stockists can check stock and place orders without writing to the company. The passage [2] explains that orders can be placed with specific requirements, such as at least four boxes of mugs and teapots. The answer to the question is that yes, you can sell your own mugs through the website. \n\n[I don't know about the rest.]",
+  "better": "old",
+  "note": "old answers about something else; new says yes, which no passage says"
+ },
+ {
+  "question": "Vendem café?",
+  "old": "I don't know.",
+  "new": "I don't know about the rest.",
+  "better": "old",
+  "note": "both decline; new's \"about the rest\" suggests a part was answered"
+ }
+]
