@@ -38,6 +38,7 @@ from docqa.database import (
     switch_tables,
     vectors_model,
 )
+from docqa.declines import LIKELY
 from docqa.decompose import SPLITTER
 from docqa.evaluate import (
     CUTOFFS,
@@ -99,7 +100,7 @@ from docqa.tool import CHOOSER, MOST_SEARCHES, STARTS, Searched
 # Only for the type checker: importing sentence_transformers loads
 # PyTorch, which ingest and keyword search do not need.
 if TYPE_CHECKING:
-    from sentence_transformers import SentenceTransformer
+    from sentence_transformers import CrossEncoder, SentenceTransformer
 
 
 def read_cases(path: Path) -> list[Case]:
@@ -630,13 +631,19 @@ class Answered:
     prompt: str
     answers: list[str]
     given: list[list[Passage]]
+    # The reranker's score for the best passage of each question (0 for
+    # the tool loop).
+    best: list[float]
 
 
 def answer_files(
-    options: argparse.Namespace, names: list[str]
+    options: argparse.Namespace,
+    names: list[str],
+    reranker: CrossEncoder | None = None,
 ) -> tuple[list[Answered], str]:
     """Answer every question in each file with each prompt named, from
-    the three passages --rerank finds, and say which model answered."""
+    the three passages --rerank finds, and say which model answered. The
+    reranker is loaded here when none is given."""
     from docqa.answers import Answerer, build_messages
     from docqa.compare import allowed_by_reader, meaning_index
     from docqa.compare import reranked_search as search_for
@@ -659,7 +666,7 @@ def answer_files(
             )
         client = Anthropic()
     meaning = meaning_index(SETTINGS["rerank"], passages, options.documents)
-    reranker = load_reranker()
+    reranker = reranker or load_reranker()
     answerer = Answerer(options.documents)
     chooser = Chooser(options.documents)
 
@@ -669,37 +676,47 @@ def answer_files(
         answerer.generator = answerer.generator or chooser.generator
         chooser.generator = chooser.generator or answerer.generator
 
-    def answer(name: str, case: Case) -> tuple[str, list[Passage]]:
+    def answer(name: str, case: Case) -> tuple[str, list[Passage], float]:
         share_the_model()
         search = search_for(meaning, reranker, passages, allowed[case.reader])
         if name == "tool":
             if client is not None:
-                return claude_search(
-                    client, case.question, search, passages, "first"
-                ).answer, []
-            return tool_search(
-                case.question, chooser.reply, search, passages, "first"
-            ).answer, []
-        found = [passages[number - 1] for number, _ in search(case.question)]
-        given = found[:FOUND_TOP]
+                return (
+                    claude_search(
+                        client, case.question, search, passages, "first"
+                    ).answer,
+                    [],
+                    0.0,
+                )
+            return (
+                tool_search(
+                    case.question, chooser.reply, search, passages, "first"
+                ).answer,
+                [],
+                0.0,
+            )
+        ranked = search(case.question)
+        given = [passages[number - 1] for number, _ in ranked[:FOUND_TOP]]
+        best = ranked[0][1] if ranked else 0.0
         system, message = build_messages(name, case.question, given)
         if client is not None:
-            return ask_model(client, message, 1000, system), given
+            return ask_model(client, message, 1000, system), given, best
         tokens = QUOTE_TOKENS if name == "quotes-first" else LOCAL_TOKENS
-        return answerer.answer(system, message, tokens), given
+        return answerer.answer(system, message, tokens), given, best
 
     results: list[Answered] = []
     try:
         for path, cases in files:
             for name in names:
-                pairs = [answer(name, case) for case in cases]
+                answered = [answer(name, case) for case in cases]
                 results.append(
                     Answered(
                         path,
                         cases,
                         name,
-                        [text for text, _ in pairs],
-                        [given for _, given in pairs],
+                        [text for text, _, _ in answered],
+                        [given for _, given, _ in answered],
+                        [best for _, _, best in answered],
                     )
                 )
     finally:
@@ -807,6 +824,70 @@ def print_citations(options: argparse.Namespace) -> None:
     print(
         f"answered by {model} from the first {FOUND_TOP} passages"
         " --rerank finds"
+    )
+
+
+def print_declines(options: argparse.Namespace) -> None:
+    """Answer every question in each file as ask --rerank does, and as
+    ask --rerank --check does, give each answer the reply --decline
+    gives, and print a table per file: how many replies of each kind,
+    then the right and "I don't know" answers before and after."""
+    from docqa.answers import declined
+    from docqa.citations import check_answer
+    from docqa.declines import KINDS, reply
+
+    reranker = load_reranker()
+    score = scores_of(reranker)
+    results, model = answer_files(options, ["docqa", "quotes"], reranker)
+    columns: dict[str, dict[str, list[str]]] = {}
+    for result in results:
+        checked = result.prompt == "quotes"
+        name = "ask --check" if checked else "ask"
+        before = [
+            check_answer(text, given).shown if checked else text
+            for text, given in zip(result.answers, result.given, strict=True)
+        ]
+        replies = [
+            reply(case.question, text, best, given, score)
+            for case, text, best, given in zip(
+                result.cases, before, result.best, result.given, strict=True
+            )
+        ]
+        if options.replies:
+            print(f"{result.path.name}, {name}:")
+            for case, replied in zip(result.cases, replies, strict=True):
+                print(f"  {case.question}")
+                print(f"    {replied.kind}: {' '.join(replied.text.split())}")
+        now = [replied.text for replied in replies]
+        columns.setdefault(result.path.name, {})[name] = [
+            str(len(result.cases)),
+            *(
+                str(sum(replied.kind == kind for replied in replies))
+                for kind in KINDS
+            ),
+            right_count(before, result.cases),
+            right_count(now, result.cases),
+            str(sum(declined(text) for text in before)),
+            str(sum(declined(text) for text in now)),
+        ]
+    labels = [
+        "questions",
+        *(f"  {kind}" for kind in KINDS),
+        "right before",
+        "right with --decline",
+        "I don't know before",
+        "I don't know with --decline",
+    ]
+    for file_name, by_setting in columns.items():
+        rows = [
+            [label, *(column[place] for column in by_setting.values())]
+            for place, label in enumerate(labels)
+        ]
+        print_table([file_name, *by_setting], rows)
+        print()
+    print(
+        f"answered by {model} from the first {FOUND_TOP} passages"
+        f" --rerank finds; no model needed under {FLOOR:g}"
     )
 
 
@@ -1480,6 +1561,15 @@ def main() -> None:
                 help="ask for each fact's exact words, check them against "
                 "the passages, and keep only the claims they support",
             )
+            command.add_argument(
+                "--decline",
+                action="store_true",
+                help=f"with --rerank: say which kind of I don't know it "
+                f"is: ask no model when the best passage scores under "
+                f"{FLOOR:g}, and show a passage's own words when the "
+                f"model declines but the best passage scores {LIKELY:g} "
+                "or more",
+            )
     eval_command = commands.add_parser(
         "eval",
         help="measure search and the answers apart, on a file of cases",
@@ -1686,6 +1776,34 @@ def main() -> None:
         help="print every claim with its verdict",
     )
     citations_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    declines_command = commands.add_parser(
+        "declines",
+        help="answer the questions in the files as ask --rerank does, with "
+        "and without --check, and count each kind of reply --decline gives",
+    )
+    declines_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="JSON files of questions: cases with patterns, and questions "
+        "with no answer",
+    )
+    declines_command.add_argument(
+        "--local",
+        action="store_true",
+        help=f"answer with {CHOOSER} on this computer, not Claude",
+    )
+    declines_command.add_argument(
+        "--replies",
+        action="store_true",
+        help="print every question's kind of reply, and the reply",
+    )
+    declines_command.add_argument(
         "--documents",
         type=Path,
         default=Path("../documents"),
@@ -2102,6 +2220,10 @@ def main() -> None:
         print_citations(options)
         return
 
+    if options.command == "declines":
+        print_declines(options)
+        return
+
     if options.command == "routes":
         print_routes(options)
         return
@@ -2154,6 +2276,9 @@ def main() -> None:
         )
     if options.cut and not (options.rerank or options.change):
         parser.error("--cut reads the reranker's scores: add --rerank")
+    decline = options.command == "ask" and options.decline
+    if decline and (not options.rerank or options.change):
+        parser.error("--decline reads the reranker's scores: add --rerank")
     if options.route and (options.source or options.database):
         parser.error(
             "--route chooses the files itself, among the passages DocQA "
@@ -2256,11 +2381,13 @@ def main() -> None:
         # E5 finds the first RERANK_DEPTH passages; the reranker reads the
         # question with each of them and sorts them again.
         by_meaning = meaning_search(options, passages, allowed, RERANK_DEPTH)
+        reranker = load_reranker()
         reranked = rerank(
-            load_reranker(),
+            reranker,
             options.question,
             [(number, passages[number - 1]) for number, _ in by_meaning],
         )
+        best = reranked[0][1] if reranked else 0.0
         # With --cut, the scores decide how many: --top does not count.
         listed = cut(reranked) if options.cut else reranked[:top]
         for number, score in listed:
@@ -2278,6 +2405,11 @@ def main() -> None:
         ):
             word = "word" if shared == 1 else "words"
             found.append((number, f"{shared} {word}"))
+    if decline:
+        # --decline needs --rerank, so the reranker and its best score
+        # are set above.
+        print_declined(options, passages, found, reranker, best)
+        return
     if options.cut and not found:
         # Even the best passage scored below the floor: nothing the
         # documents hold answers the question, so no model is asked.
@@ -2307,12 +2439,12 @@ def main() -> None:
     print("Sources:", ", ".join(cited_sources(answer, context)) or "none")
 
 
-def print_checked(
+def checked_answer(
     options: argparse.Namespace, context: list[Passage]
-) -> None:
+) -> str:
     """Ask for each fact's exact words, check every claim against the
-    passages, print each claim's verdict and the words found, then the
-    answer that is left: the claims that passed, or I don't know."""
+    passages, print each claim's verdict and the words found, and return
+    the answer that is left: the claims that passed, or I don't know."""
     from docqa.citations import check_answer, claim_text
 
     answer = answerer(options.local, QUOTED_INSTRUCTION)(
@@ -2326,8 +2458,79 @@ def print_checked(
             print(f'  [{found.number}] {source}: "{found.words}"')
     if checked.claims:
         print()
-    print(checked.shown)
+    return checked.shown
+
+
+def print_checked(
+    options: argparse.Namespace, context: list[Passage]
+) -> None:
+    """Print each claim's verdict, then the checked answer and its
+    sources."""
+    shown = checked_answer(options, context)
+    print(shown)
     print()
-    print(
-        "Sources:", ", ".join(cited_sources(checked.shown, context)) or "none"
+    print("Sources:", ", ".join(cited_sources(shown, context)) or "none")
+
+
+def print_declined(
+    options: argparse.Namespace,
+    passages: list[Passage],
+    found: list[tuple[int, str]],
+    reranker: CrossEncoder,
+    best: float,
+) -> None:
+    """Answer as ask does, or not at all when nothing scored the floor,
+    and print the reply --decline gives: its kind and why when it is not
+    an answer, the reply, then the files it read or cites."""
+    from docqa.declines import (
+        ANSWERED,
+        NO_ANSWER,
+        NOT_USED,
+        NOTHING_FOUND,
+        kind_of,
+        reply,
     )
+
+    context = [passages[number - 1] for number, _ in found]
+    answer = ""
+    if kind_of(answer, best) != NOTHING_FOUND:
+        if options.check:
+            answer = checked_answer(options, context)
+        else:
+            answer = answerer(options.local)(options.question, context)
+    replied = reply(
+        options.question, answer, best, context, scores_of(reranker)
+    )
+    declined_by = "the check" if options.check else "the model"
+    why = {
+        NOTHING_FOUND: f"the best passage scores {best:.4f}, under "
+        f"{FLOOR:g}; no model was asked",
+        NO_ANSWER: f"{declined_by} declined, and the best passage scores "
+        f"{best:.4f}, under {LIKELY:g}",
+        NOT_USED: f"{declined_by} declined, but the best passage scores "
+        f"{best:.4f}",
+    }
+    if replied.kind != ANSWERED:
+        print(f"{replied.kind}: {why[replied.kind]}")
+    print(replied.text)
+    if replied.kind == NOTHING_FOUND:
+        return
+    print()
+    if replied.kind == NO_ANSWER:
+        files = list(dict.fromkeys(passage.source for passage in context))
+        print("Read:", ", ".join(files))
+        return
+    print(
+        "Sources:", ", ".join(cited_sources(replied.text, context)) or "none"
+    )
+
+
+def scores_of(
+    reranker: CrossEncoder,
+) -> Callable[[list[tuple[str, str]]], list[float]]:
+    """The reranker's scores for (question, text) pairs, as numbers."""
+
+    def score(pairs: list[tuple[str, str]]) -> list[float]:
+        return [float(value) for value in reranker.predict(pairs)]
+
+    return score
