@@ -94,10 +94,10 @@ def test_an_empty_document_makes_no_passages() -> None:
     assert split_passages("empty.md", "", META) == []
 
 
-def test_the_twelve_shop_documents() -> None:
+def test_the_thirteen_shop_documents() -> None:
     passages = read_all(DOCUMENTS)
     sources = {passage.source for passage in passages}
-    assert len(sources) == 12
+    assert len(sources) == 13
     assert "returns-policy.md" in sources
     assert all(passage.text for passage in passages)
 

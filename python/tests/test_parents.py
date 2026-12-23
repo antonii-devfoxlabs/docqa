@@ -106,8 +106,8 @@ def test_search_by_meaning_finds_children_and_prints_their_parents(
     run(monkeypatch, "search", question, "--meaning", "--documents", folder)
     out = capsys.readouterr().out
     numbers = [int(line.split()[0]) for line in out.splitlines()]
-    # Passage 74 has two children; it is printed once.
-    assert numbers == [74, 1, 2]
+    # Passage 83 has two children; it is printed once.
+    assert numbers == [83, 1, 2]
     unused_items = [text for text in model.passages if "Unused" in text]
     assert len(unused_items) == 2
 

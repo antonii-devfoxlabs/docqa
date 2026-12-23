@@ -136,7 +136,7 @@ def test_nearest_ranks_as_comparing_one_by_one_does() -> None:
 
 
 class MapModel:
-    """Stands in for the embedding model: passage 74, "Unused items", and
+    """Stands in for the embedding model: passage 83, "Unused items", and
     the mug question point one way, every other text the other way. It
     records how each text was embedded."""
 
@@ -183,7 +183,7 @@ def test_search_by_meaning_prints_the_scores(
     folder = str(documents)
     run(monkeypatch, "search", question, "--meaning", "--documents", folder)
     assert capsys.readouterr().out == (
-        " 74  1.000    public  2026-12-01  returns-policy.md, Unused items\n"
+        " 83  1.000    public  2026-12-01  returns-policy.md, Unused items\n"
         "  1  0.000    public  2026-09-14  contact-and-hours.md,"
         " Contact and opening hours\n"
         "  2  0.000    public  2026-09-14  contact-and-hours.md,"
@@ -205,7 +205,7 @@ def test_search_by_meaning_embeds_the_question_as_a_question(
     folder = str(documents)
     run(monkeypatch, "search", question, "--meaning", "--documents", folder)
     assert model.questions == [question]
-    assert len(model.passages) == 175
+    assert len(model.passages) == 184
     assert question not in model.passages
 
 

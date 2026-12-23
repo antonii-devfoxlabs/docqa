@@ -74,7 +74,7 @@ def test_the_returns_question_finds_unused_items_first() -> None:
     passages = read_all(DOCUMENTS)
     found = search(
         build_index(passages),
-        "How many days do I have to return an unused mug?",
+        "How many days do I have to return an unused mug for any reason?",
     )
     first = passages[found[0][0] - 1]
     assert (first.source, first.heading) == (

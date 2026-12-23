@@ -8,15 +8,16 @@ module.
 
 ## The documents
 
-`documents/` holds twelve files for a small online shop that sells mugs,
+`documents/` holds thirteen files for a small online shop that sells mugs,
 teapots and lamp shades: its returns policy, shipping rules, product
 guides, two private files (a supplier's price list and part of the
 staff handbook), the transcript of a live video in which the shop's
 potter answers customers' questions (`workshop-live-qa.md`, one long run
 of text with no headings) and the page for shops that resell its goods
-(`stockist-api.md`, with subheadings, lists, tables and code blocks), and
-`access.toml`, which says which files everyone may read. Eleven are
-Markdown; `shipping.html` is the shipping page
+(`stockist-api.md`, with subheadings, lists, tables and code blocks), an
+old help-centre page of answers from 2025 that newer pages have since
+changed (`help-faq.md`), and `access.toml`, which says which files
+everyone may read. Twelve are Markdown; `shipping.html` is the shipping page
 as the shop's help centre serves it, menu, cookie banner and footer
 included. The shop, its policies and every name in them were
 written for the course; they describe no real shop or person.
@@ -271,7 +272,7 @@ The first search by meaning embeds every child and saves the vectors in
 `.docqa/vectors/`, one file per model and kind of text
 (`src/docqa/vectors.py`): `<model>.children.json` for the children,
 `<model>.json` for the whole passages that `map` draws. It prints
-`embedded 175 chunks`. Later searches embed only the question. Each vector
+`embedded 184 chunks`. Later searches embed only the question. Each vector
 is saved under the SHA-256 of the text, so after an ingest only new or
 changed texts are embedded, and the vectors of removed ones are dropped. The file also records what made the vectors: DocQA's `VERSION` for
 vectors (`src/docqa/embed.py`), the model's name and its document prompt.
@@ -289,7 +290,7 @@ the shipping page's section on large orders. The model only helps search:
 the passages the model answers from are unchanged.
 
 The first search writes a line for every child and prints
-`wrote 175 context lines`; on a laptop's processor that takes several
+`wrote 184 context lines`; on a laptop's processor that takes several
 minutes. The lines are saved in `.docqa/contexts/<generator>.json`, each
 under the SHA-256 of its prompt, so later searches write none. When a
 document changes, every child of that document gets a new line, since the
@@ -383,7 +384,7 @@ uv run docqa search "Can it come on Saturday?" --database --source shipping.html
 `--database` finds passages by meaning in PostgreSQL instead of the file:
 one query measures every child with pgvector's cosine distance (`<=>`),
 keeps each parent's closest child and returns the three closest parents,
-as `--meaning` does. It is an exact search; 175 children need no index.
+as `--meaning` does. It is an exact search; 184 children need no index.
 
 Every search knows who is asking. `--reader` is `customer` (the default)
 or `staff`, and `src/docqa/readers.py` maps each to the access groups it
@@ -406,7 +407,7 @@ deleted or made private a moment ago. A dedicated vector database, such
 as Qdrant, Milvus, Weaviate, Chroma or Pinecone, would hold a second copy
 that has to be kept in step by DocQA's own code. That is worth it when
 the vectors no longer fit one server, or when measured search load is
-more than PostgreSQL and its replicas can serve. DocQA has 175 children;
+more than PostgreSQL and its replicas can serve. DocQA has 184 children;
 both are far away.
 
 ## Measure search and answers apart
@@ -501,7 +502,7 @@ its kind, its reader and its label from the passage it came from, and an
 empty `must`: a synthetic case checks search, and `docqa eval` refuses to
 run cases without patterns unless `--search-only` is given. The prompt is
 in `src/docqa/synthetic.py`. It writes with Claude Haiku 5.5 (an API key),
-or with `--local` with Qwen3 1.7B; all 125 passages take about seven
+or with `--local` with Qwen3 1.7B; all 134 passages take about seven
 minutes with the local model on a laptop. It never overwrites a file.
 
 A draft is not a test yet. Read every question and delete the ones the
@@ -1156,6 +1157,69 @@ answer. Compressing takes the reranker about 0.1 seconds a question for
 3 passages, 0.9 for 30, on an M2 Pro. DocQA keeps 3 whole passages,
 best first: no layout answered better, and 94 tokens a question is a
 small saving. `--compress` is for long passages, or many of them.
+
+## Passages that disagree: dates and `--newest`
+
+```bash
+uv run docqa ask "Until what time is the chat open?" --rerank --local \
+  --newest
+uv run docqa conflicts ../evals/conflicts.json ../evals/questions.json \
+  ../evals/no_answer.json --local
+```
+
+A help centre keeps its old pages. `help-faq.md` (2025) says 30 days,
+one year, 50 euros, 17:00 and "Yes" to names on mugs, where newer pages
+say 60 days, three years, 60 euros, 18:00 and "no". Every passage that
+DocQA sends carries its document's date, and DocQA's instruction says to
+follow the later one when two passages disagree. That works only when
+both passages reach the model: the FAQ's headings are questions, so it
+ranks high and can push the newer page out of the first 3.
+
+`--newest` (with `--rerank`) checks the first `DEPTH` (10) passages the
+reranker finds. An NLI model (natural language inference,
+`cross-encoder/nli-deberta-v3-small`, Apache 2.0, about 550 MB) reads
+pairs of sentences from passages of two different files and gives the
+probability that one contradicts the other. Only the sentences that
+answer the question are compared, those the reranker scores `LIKELY`
+(0.5) or more, each with the sentence after it, because the NLI model
+reads any two sentences with different numbers as a contradiction. A
+pair that scores `CLASH` (0.9) or more, read both ways, is a clash; when
+both passages have a date, the older one is dropped, and DocQA reads the
+first 3 that are left (`clashes` and `newest` in
+`src/docqa/conflicts.py`). A clash with no date to choose by drops
+nothing.
+
+`evals/conflicts.json` holds 12 questions whose answer changed, each
+with the current answer's patterns (`must`) and the old one's (`old`).
+`docqa conflicts` answers every question in each file three ways, with
+the same saved answers as `docqa answers`: as `ask` does, without the
+dates and the rule on them, and with `--newest`. It prints the right
+answers, the answers the old page gave, how many are better and worse
+than `ask` with the sign test's chance, and the "I don't know" answers.
+`--clashes` prints the sentences that clash, `--answers` every answer.
+
+On 23 December 2026, with Qwen3 1.7B:
+
+| File (questions)    | Row            | Right | Old | Better / worse | "I don't know" |
+| ------------------- | -------------- | ----- | --- | -------------- | -------------- |
+| conflicts.json (12) | ask            | 9     | 2   | -              | 1              |
+|                     | no dates       | 8     | 3   | 1 / 2          | 0              |
+|                     | ask --newest   | 10    | 1   | 1 / 0          | 1              |
+| questions.json (49) | ask            | 43    | -   | -              | 5              |
+|                     | no dates       | 42    | -   | 2 / 3          | 2              |
+|                     | ask --newest   | 43    | -   | 0 / 0          | 5              |
+| no_answer.json (20) | every row      | -     | -   | -              | 19, 18, 19     |
+
+Passages that clash were among the first 10 for 7 of the 12 conflict
+questions, 4 of the 49 and none of the 20; every clash found set the old
+FAQ against a newer page. `--newest` missed the cost of a painted name:
+for that question, every sentence of the workshop talk scores under
+`LIKELY`, so none was compared. On 12 questions no row differs by more than chance. A filter
+that keeps only documents changed in the last 12 months answered 10 of
+the 12 too, but only 34 of the 49 in `questions.json`: it drops the
+staff handbook, the supplier's price list, which says its prices still
+hold, and `lamp-shades.md`, which has no date. Checking the 10 passages
+takes about 1.5 seconds a question on an M2 Pro.
 
 ## Checks
 

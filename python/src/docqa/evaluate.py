@@ -4,7 +4,7 @@ answers a question, and does the model answer right from that passage?"""
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from docqa.ingest import Passage
@@ -46,19 +46,23 @@ class Label:
 @dataclass
 class Case:
     """One question, its kind, who asks it, the passages that answer it,
-    and the patterns a right answer matches, every one."""
+    and the patterns a right answer matches, every one. old holds the
+    patterns of an answer taken from an out-of-date page, when the
+    documents hold one."""
 
     question: str
     kind: str
     reader: str
     passages: list[Label]
     must: list[str]
+    old: list[str] = field(default_factory=list)
 
 
 def load_cases(path: Path) -> list[Case]:
     """The cases in a JSON file. Each names its question, its kind, the
     passages that answer it and its patterns; its reader is customer
-    unless it names another."""
+    unless it names another, and its old patterns are none unless it
+    has some."""
     cases = []
     for item in json.loads(path.read_text(encoding="utf-8")):
         cases.append(
@@ -75,6 +79,7 @@ def load_cases(path: Path) -> list[Case]:
                     for where in item["passages"]
                 ],
                 must=item["must"],
+                old=item.get("old", []),
             )
         )
     return cases
@@ -339,6 +344,14 @@ def right(answer: str, case: Case) -> bool:
     """The answer matches every pattern of the case, ignoring case."""
     return all(
         re.search(pattern, answer, re.IGNORECASE) for pattern in case.must
+    )
+
+
+def outdated(answer: str, case: Case) -> bool:
+    """The answer is not right, and it matches a pattern of the case's
+    out-of-date answer: the model followed the old page."""
+    return not right(answer, case) and any(
+        re.search(pattern, answer, re.IGNORECASE) for pattern in case.old
     )
 
 

@@ -178,8 +178,8 @@ def test_db_saves_the_store_and_counts_each_source(
     output = capsys.readouterr().out
     assert output.splitlines()[0] == "contact-and-hours.md        12"
     assert output.splitlines()[-3:] == [
-        "saved 125 passages in PostgreSQL",
-        "saved 175 child vectors in PostgreSQL",
+        "saved 134 passages in PostgreSQL",
+        "saved 184 child vectors in PostgreSQL",
         "switched: searches read the new tables; the old ones are kept",
     ]
 
@@ -625,7 +625,7 @@ def test_db_replaces_a_table_made_before_a_new_column(
         main()
     capsys.readouterr()
     with psycopg.connect(url) as connection:
-        assert len(sources_in(connection, "children")) == 12
+        assert len(sources_in(connection, "children")) == 13
         columns = connection.execute(
             "SELECT column_name FROM information_schema.columns"
             " WHERE table_schema = current_schema()"

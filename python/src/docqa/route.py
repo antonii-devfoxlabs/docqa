@@ -29,6 +29,7 @@ PARTS = {
         (
             "contact-and-hours.md",
             "gift-cards.md",
+            "help-faq.md",
             "order-problems.md",
             "returns-policy.md",
             "shipping.html",

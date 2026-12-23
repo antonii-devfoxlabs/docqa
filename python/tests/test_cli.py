@@ -54,15 +54,15 @@ def test_ingest_names_the_files_it_skips(
     )
 
 
-def test_ingest_reads_the_twelve_shop_documents(
+def test_ingest_reads_the_thirteen_shop_documents(
     monkeypatch: pytest.MonkeyPatch,
     documents: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     run(monkeypatch, "ingest", str(documents))
     assert capsys.readouterr().out.splitlines()[-2:] == [
-        "12 files, 125 passages",
-        "12 read, 0 unchanged, 0 removed",
+        "13 files, 134 passages",
+        "13 read, 0 unchanged, 0 removed",
     ]
 
 
@@ -85,10 +85,11 @@ def test_search_prints_the_best_three_passages(
     question = "How many days do I have to return an unused mug?"
     run(monkeypatch, "search", question, "--documents", str(documents))
     assert capsys.readouterr().out == (
-        " 74  3 words  public  2026-12-01  returns-policy.md, Unused items\n"
-        " 53  2 words  public  2026-11-02  order-problems.md,"
-        " Part of the order is missing\n"
-        " 75  2 words  public  2026-12-01  returns-policy.md, Broken items\n"
+        " 30  3 words  public  2025-06-02  help-faq.md,"
+        " How long do I have to return an item?\n"
+        " 83  3 words  public  2026-12-01  returns-policy.md, Unused items\n"
+        " 34  2 words  public  2025-06-02  help-faq.md,"
+        " Can you paint a name on a mug?\n"
     )
 
 
@@ -109,10 +110,10 @@ def test_search_by_bm25_prints_scores(
         "--bm25",
     )
     assert capsys.readouterr().out == (
-        " 84  6.88     public  2026-12-01  returns-policy.md, Exchanges\n"
-        "120  6.56     public  2026-11-12  workshop-live-qa.md,"
+        " 93  6.84     public  2026-12-01  returns-policy.md, Exchanges\n"
+        "129  6.49     public  2026-11-12  workshop-live-qa.md,"
         " Live from the workshop: your questions\n"
-        " 44  4.40     public  no date     lamp-shades.md, Colours\n"
+        " 53  4.43     public  no date     lamp-shades.md, Colours\n"
     )
 
 
@@ -346,7 +347,11 @@ def test_ask_prints_the_answer_and_the_files_it_cites(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
     monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
-    question = "How many days do I have to return an unused mug?"
+    # "for any reason" is in the returns policy alone, so it ranks first,
+    # above the old help-faq.md.
+    question = (
+        "How many days do I have to return an unused mug for any reason?"
+    )
     run(monkeypatch, "ask", question, "--documents", str(documents))
     assert capsys.readouterr().out == (
         "You have 60 days [1].\n\nSources: returns-policy.md\n"
@@ -381,7 +386,11 @@ def test_ask_check_prints_each_claims_verdict_and_what_is_left(
         )
 
     monkeypatch.setattr("docqa.cli.generate_local", answer)
-    question = "How many days do I have to return an unused mug?"
+    # "for any reason" is in the returns policy alone, so it ranks first,
+    # above the old help-faq.md.
+    question = (
+        "How many days do I have to return an unused mug for any reason?"
+    )
     arguments = ["ask", question, "--local", "--check"]
     run(monkeypatch, *arguments, "--documents", str(documents))
     assert capsys.readouterr().out.splitlines() == [
@@ -512,9 +521,12 @@ def test_ingest_prints_each_file_with_its_date_and_access(
     run(monkeypatch, "ingest", str(documents))
     lines = capsys.readouterr().out.splitlines()
     assert lines[3] == (
-        "kilnworth-price-list.md     9 passages  2025-03-01  staff   new"
+        "help-faq.md                 9 passages  2025-06-02  public  new"
     )
     assert lines[4] == (
+        "kilnworth-price-list.md     9 passages  2025-03-01  staff   new"
+    )
+    assert lines[5] == (
         "lamp-shades.md             12 passages  no date     public  new"
     )
 
@@ -539,7 +551,7 @@ def test_search_marks_a_staff_passage(
     )
     first = capsys.readouterr().out.splitlines()[0]
     assert first == (
-        " 30  2 words  staff   2025-03-01  kilnworth-price-list.md, Teapots"
+        " 39  2 words  staff   2025-03-01  kilnworth-price-list.md, Teapots"
     )
 
 
@@ -576,8 +588,8 @@ def test_a_second_ingest_reads_nothing(
     capsys.readouterr()
     run(monkeypatch, "ingest", str(documents))
     assert capsys.readouterr().out.splitlines() == [
-        "12 files, 125 passages",
-        "0 read, 12 unchanged, 0 removed",
+        "13 files, 134 passages",
+        "0 read, 13 unchanged, 0 removed",
     ]
 
 
@@ -591,8 +603,8 @@ def test_ingest_names_a_deleted_file(
     capsys.readouterr()
     run(monkeypatch, "ingest", str(documents))
     assert capsys.readouterr().out.splitlines() == [
-        "11 files, 113 passages",
-        "0 read, 11 unchanged, 1 removed",
+        "12 files, 122 passages",
+        "0 read, 12 unchanged, 1 removed",
         "removed lamp-shades.md: 12 passages",
     ]
 
@@ -635,7 +647,11 @@ def test_ask_local_answers_without_an_api_key(
         return "You have 60 days [1]."
 
     monkeypatch.setattr("docqa.cli.generate_local", answer)
-    question = "How many days do I have to return an unused mug?"
+    # "for any reason" is in the returns policy alone, so it ranks first,
+    # above the old help-faq.md.
+    question = (
+        "How many days do I have to return an unused mug for any reason?"
+    )
     run(
         monkeypatch, "ask", question, "--local", "--documents", str(documents)
     )
@@ -819,7 +835,9 @@ def test_the_course_set_passes_cases(
     assert out.splitlines()[0] == (
         "kind          questions   held_out  synthetic"
     )
-    assert "documents no case asks about: none" in out
+    # help-faq.md is the old page that conflicts.json tests: no right
+    # answer comes from it, so no case names it.
+    assert "documents no case asks about: help-faq.md" in out
 
 
 def test_cases_names_a_near_copy_of_a_held_out_case_by_meaning(
@@ -1180,7 +1198,7 @@ def test_compare_prints_a_row_for_one_setting(
     out = capsys.readouterr().out.splitlines()
     assert out == [
         "setting   vectors  found  recall@3  nDCG@3   MRR  recall@10",
-        "keywords        -      1      0.50    0.50  0.62       1.00",
+        "keywords        -      1      0.50    0.32  0.38       1.00",
         "2 cases; found, recall@3 and nDCG@3 count the first 3 results, MRR "
         "and recall@10 the first 10",
     ]
@@ -1239,7 +1257,7 @@ def test_compare_sets_each_setting_against_the_first(
     )
     out = capsys.readouterr().out.splitlines()
     assert out[0].startswith("setting   ")
-    assert out[2].startswith("children      175  ")
+    assert out[2].startswith("children      184  ")
     assert out[4] == "case by case, against keywords:"
     assert out[5] == (
         "          recall@3 better  worse  chance   first place higher  lower"
@@ -2904,7 +2922,9 @@ def test_ask_compress_gives_the_model_only_the_sentences_kept(
     whole, cut = given
     assert [p.source for p in cut] == [p.source for p in whole]
     assert sum(len(p.text) for p in cut) < sum(len(p.text) for p in whole)
-    assert all(line in whole[0].text for line in cut[0].text.splitlines())
+    # Kept sentences come one to a line; the file wraps them anywhere.
+    flat = " ".join(whole[0].text.split())
+    assert all(line in flat for line in cut[0].text.splitlines())
 
 
 def test_compress_needs_the_reranker(
@@ -2913,3 +2933,212 @@ def test_compress_needs_the_reranker(
     with pytest.raises(SystemExit):
         run(monkeypatch, "ask", "mugs", "--compress", "--documents", "x")
     assert "--compress reads the reranker's scores" in capsys.readouterr().err
+
+
+class FakeNli:
+    """Stands in for the NLI model: two sentences, one with 17:00 and one
+    with 18:00, contradict each other; anything else does not."""
+
+    def predict(
+        self, pairs: list[tuple[str, str]], apply_softmax: bool
+    ) -> list[list[float]]:
+        rows = []
+        for first, second in pairs:
+            times = {"17:00" in first, "17:00" in second}
+            later = "18:00" in first or "18:00" in second
+            clash = times == {True, False} and later
+            rows.append([0.98, 0.01, 0.01] if clash else [0.01, 0.01, 0.98])
+        return rows
+
+
+@pytest.fixture
+def fake_nli(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("docqa.conflicts.load_nli", lambda name="": FakeNli())
+
+
+def test_newest_needs_the_reranker(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "ask", "chat", "--newest", "--documents", "x")
+    assert "--newest reads the reranker's scores" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        arguments = ["ask", "chat", "--newest", "--rerank", "--cut"]
+        run(monkeypatch, *arguments, "--documents", "x")
+    assert "leave out --cut" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("fake_model", "fake_nli")
+def test_ask_newest_prints_the_clash_and_drops_the_older_passage(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    monkeypatch.chdir(tmp_path)
+    given: list[list[Any]] = []
+
+    def answer(
+        generator: object,
+        question: str,
+        passages: list[Any],
+        instruction: str = "",
+    ) -> str:
+        given.append(passages)
+        return "Until 18:00. [1]"
+
+    monkeypatch.setattr("docqa.cli.generate_local", answer)
+    monkeypatch.setattr(
+        "docqa.context.load_generator", lambda name="", dtype="": None
+    )
+    question = "Until what time is the chat open?"
+    arguments = ["ask", question, "--local", "--rerank"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    capsys.readouterr()
+    run(monkeypatch, *arguments, "--newest", "--documents", str(documents))
+    whole, newer = given
+    assert "help-faq.md" in [passage.source for passage in whole]
+    assert "help-faq.md" not in [passage.source for passage in newer]
+    assert len(newer) == 3
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Clash 0.980, the older passage dropped:"
+    assert lines[1].startswith("  older  help-faq.md, 2025-06-02: ")
+    assert "17:00" in lines[1]
+    assert lines[2].startswith("  newer  contact-and-hours.md, 2026-09-14: ")
+    assert lines[3:5] == ["", "Until 18:00. [1]"]
+
+
+@pytest.mark.usefixtures("fake_model", "fake_nli")
+def test_conflicts_counts_the_answers_an_old_page_gave(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    given: list[str] = []
+
+    def reply(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        given.append(prompt)
+        # The old time wins whenever the old page is there to read.
+        if "17:00" in prompt:
+            return "Until 17:00. [1]"
+        return "Until 18:00. [1]"
+
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", reply)
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "conflicts.json"
+    hours = {"source": "contact-and-hours.md", "heading": "Chat"}
+    cases.write_text(
+        json.dumps(
+            [
+                {
+                    "question": "Until what time is the chat open?",
+                    "kind": "conflict",
+                    "passages": [hours],
+                    "must": ["18:00"],
+                    "old": ["17:00"],
+                }
+            ]
+        )
+    )
+    arguments = ["conflicts", str(cases), "--local", "--clashes"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "conflicts.json: Until what time is the chat open?"
+    assert lines[1] == "Clash 0.980, the older passage dropped:"
+    table = lines[lines.index("") + 1 :]
+    assert table[0].split() == [
+        "conflicts.json",
+        "right",
+        "old",
+        "better",
+        "worse",
+        "chance",
+        "I",
+        "don't",
+        "know",
+    ]
+    rows = [line.rsplit(maxsplit=6) for line in table[1:4]]
+    assert rows == [
+        ["ask", "0", "1", "-", "-", "-", "0"],
+        ["no dates", "0", "1", "0", "0", "1.00", "0"],
+        ["ask --newest", "1", "0", "1", "0", "1.00", "0"],
+    ]
+    assert table[4] == (
+        "1 of 1 questions: passages that disagree in the first 10"
+    )
+    # Without dates, the passages and the instruction name none.
+    undated = given[1]
+    assert "2025-06-02" not in undated
+    assert "later date" not in undated
+    assert table[-2:] == [
+        "answered by Qwen/Qwen3-1.7B from the passages --rerank finds",
+        "better and worse than ask; clashes by "
+        "cross-encoder/nli-deberta-v3-small at 0.9 or more",
+    ]
+
+
+@pytest.mark.usefixtures("fake_model", "fake_nli")
+def test_conflicts_with_claude_sends_every_row(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    questions = tmp_path / "no_answer.json"
+    questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    run(
+        monkeypatch,
+        "conflicts",
+        str(questions),
+        "--documents",
+        str(documents),
+    )
+    assert len(sent) == 3
+    first = sent[0]["messages"][0]["content"]
+    undated = sent[1]["messages"][0]["content"]
+    assert "later date" in first
+    assert "later date" not in undated
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1].split()[-6:] == ["-", "-", "-", "-", "-", "0"]
+    assert lines[4] == (
+        "0 of 1 questions: passages that disagree in the first 10"
+    )
+    assert lines[-2] == "answered by Claude from the passages --rerank finds"
+
+
+def test_conflicts_needs_a_key_or_local(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    questions = tmp_path / "no_answer.json"
+    questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "conflicts",
+            str(questions),
+            "--documents",
+            str(documents),
+        )
+    assert str(stopped.value).startswith(
+        "docqa: ANTHROPIC_API_KEY is not set"
+    )

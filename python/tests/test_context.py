@@ -118,7 +118,7 @@ def test_search_embeds_each_child_with_its_line(
     folder = str(documents)
     run(monkeypatch, "search", "mug", "--meaning", "--documents", folder)
     err = capsys.readouterr().err
-    assert "wrote 175 context lines" in err
+    assert "wrote 184 context lines" in err
     assert "Large orders\nFrom Shipping and delivery.\nEach box" in "".join(
         model.passages
     )
