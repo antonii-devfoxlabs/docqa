@@ -1430,6 +1430,78 @@ the format, but the examples make it stricter (15 answers it fails and
 the person passes, against 8 without them), and the scale suits it
 best. The best style depends on the judge: measure it for yours.
 
+## Faithfulness, claim by claim: `docqa faithful`
+
+```bash
+uv run docqa faithful ../evals/questions.json --local \
+  --grades ../evals/grades.json --differ
+```
+
+`docqa judge` gives one faithful grade for the whole answer. It cannot
+say which sentence is not in the passages. `src/docqa/faithful.py`
+checks an answer in two steps:
+
+1. **Split.** One call asks the judge to list the answer's claims, one
+   per line. A claim is one fact that is true or false on its own,
+   written so it can be read alone, without passage numbers. Remarks
+   about the passages and "I don't know" claim nothing. An answer that
+   claims nothing gets the line `- none`, and passes.
+2. **Check.** One call per claim asks whether the passages DocQA sent
+   support it, shown as DocQA's own prompt showed them. The reply ends
+   with `Verdict: supported`, `contradicted` or `not stated`. A claim
+   one passage states and another disagrees with is still supported:
+   which passage is right is a different question.
+
+The answer is faithful when every claim is supported. A reply without
+a verdict makes the whole answer "no grade", never yes or no.
+`supported_share` gives the second measure, the share of an answer's
+claims that are supported.
+
+`docqa faithful` runs both the whole-answer grade of `docqa judge` and
+the claim-by-claim check on every answer, and counts how often each
+says what the person said in `--grades`. It then counts the claims by
+verdict and sums them up two ways. `--differ` lists the answers where
+the claim-by-claim check and the person disagree, with every claim's
+verdict and, for each claim that is not supported, the checker's
+reason. The judge is the same local Qwen3 4B Instruct, and its replies
+are saved the same way. `--judge` names another local judge, and
+`--hosted --provider anthropic|google|openai` asks that provider's
+model from `providers.py` with its key, as for `docqa judge`.
+
+On 23 December 2026, Qwen3 4B Instruct checking Qwen3 1.7B's 49
+answers, against `evals/grades.json`:
+
+| faithful       | person | judge | same | only judge yes | only judge no |
+| -------------- | ------ | ----- | ---- | -------------- | ------------- |
+| whole answer   | 42     | 42    | 41   | 4              | 4             |
+| claim by claim | 42     | 40    | 41   | 3              | 5             |
+
+The 49 answers made 110 claims: 98 supported, 10 contradicted, 2 not
+stated. The mean share of supported claims is 0.91, while 9 of the 49
+answers have a claim that is not supported. Both checks agree with the
+person on 41 answers, but not on the same 41, and the claim-by-claim
+check says which claim failed and why. Of its eight differences, two
+come from the split (it kept "It is unknown whether…" and "I don't
+know" as claims), three from a checker that is too kind, two from one
+that is too strict, and one is a real error the person missed: the
+answer about painting a name on a mug gives passage [2] the wrong date.
+
+The same run with two judges from other publishers, on 25 December
+2026 ("same" is out of 49; in brackets, answers with no grade):
+
+| judge                  | whole answer | claim by claim | claims | not supported | mean share | answers not faithful |
+| ---------------------- | ------------ | -------------- | ------ | ------------- | ---------- | -------------------- |
+| Qwen3 4B Instruct 2507 | 41           | 41             | 110    | 12            | 0.91       | 9                    |
+| Phi-4-mini-instruct    | 8 (37)       | 40             | 110    | 15            | 0.85       | 14                   |
+| Granite 4.2 3B         | 32 (1)       | 38 (1)         | 113    | 9 (1)         | 0.90       | 7                    |
+
+Phi-4-mini gives a verdict line for every claim, though it misses the
+grade line of the whole-answer prompt on 37 answers; its checker is
+too strict (8 answers it fails and the person passes). Granite's
+checker is too kind: it passes the workshop and Saturday answers, the
+two the claim check was built to catch. The mean share hides the
+failing answers for every judge.
+
 ## Checks
 
 ```bash
