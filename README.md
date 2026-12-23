@@ -1177,7 +1177,7 @@ ranks high and can push the newer page out of the first 3.
 
 `--newest` (with `--rerank`) checks the first `DEPTH` (10) passages the
 reranker finds. An NLI model (natural language inference,
-`cross-encoder/nli-deberta-v3-small`, Apache 2.0, about 550 MB) reads
+`cross-encoder/nli-deberta-v3-small`, Apache 2.0, about 570 MB) reads
 pairs of sentences from passages of two different files and gives the
 probability that one contradicts the other. Only the sentences that
 answer the question are compared, those the reranker scores `LIKELY`

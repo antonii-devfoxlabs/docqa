@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 # An open-weight NLI cross-encoder (Apache 2.0), trained on two sets of
 # sentence pairs labelled by people, SNLI and MultiNLI. Downloaded from
-# Hugging Face the first time, about 550 MB, then run on this computer:
+# Hugging Face the first time, about 570 MB, then run on this computer:
 # no key, no cost per call.
 NLI = "cross-encoder/nli-deberta-v3-small"
 
