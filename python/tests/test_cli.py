@@ -4,7 +4,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+import httpx2
 import pytest
+from anthropic import Anthropic
 from helpers import FakeReranker
 from sentence_transformers import SentenceTransformer
 from test_database import FakeModel, fake_model, random_vector  # noqa: F401
@@ -3618,3 +3620,182 @@ def test_quality_counts_each_criterion_and_compares_the_checks(
         "answered by Qwen/Qwen3-1.7B; nothing in code checks faithful or "
         "relevant",
     ]
+
+
+def judge_reply(
+    generator: object, prompt: str, max_tokens: int, system: str = ""
+) -> str:
+    """A stand-in judge: it fails complete, gives every scale score a 2,
+    passes the rest, and answers DocQA's own prompts as answered does."""
+    if not prompt.startswith(("Grade one criterion", "Is this a good")):
+        return "I don't know."
+    if "Score: a number from 1 to 5" in prompt:
+        return "Reason: it says little.\nScore: 2"
+    if prompt.startswith("Grade one criterion only: complete."):
+        return "Reason: it names none of the points.\nGrade: no"
+    return "Reason: nothing in it is wrong.\nGrade: yes"
+
+
+def graded_cases(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> list[str]:
+    """Ingest, write the two cases with points, and grade both answers
+    ("I don't know.") as a person would: complete no, the rest yes.
+    Returns the arguments that name the cases, grades and documents."""
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_cases_with_points(cases)
+    grades = tmp_path / "grades.json"
+    arguments = [str(cases), "--grades", str(grades), "--local"]
+    arguments += ["--documents", str(documents)]
+    typed = ["y", "y", "n", "Declines.", "y"] * 2
+    monkeypatch.setattr("builtins.input", lambda prompt: typed.pop(0))
+    run(monkeypatch, "grade", *arguments)
+    return arguments
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_judge_counts_its_grades_against_the_persons(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    asked: list[str] = []
+
+    def reply(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        asked.append(prompt)
+        return judge_reply(generator, prompt, max_tokens, system)
+
+    monkeypatch.setattr("docqa.answers.reply", reply)
+    capsys.readouterr()
+    run(monkeypatch, "judge", *arguments, "--style", "examples")
+    assert capsys.readouterr().out.splitlines() == [
+        "style: examples",
+        "criterion  person  judge  same  only judge yes  only judge no"
+        "  no grade",
+        "correct         2      2     2               0              0"
+        "         0",
+        "faithful        2      2     2               0              0"
+        "         0",
+        "complete        0      0     2               0              0"
+        "         0",
+        "relevant        2      2     2               0              0"
+        "         0",
+        "all four        0      0     2               0              0"
+        "         0",
+        "",
+        "judged by Qwen/Qwen3-4B-Instruct-2507 on the answers of "
+        "Qwen/Qwen3-1.7B; 8 judgements, 8 new",
+    ]
+    assert len(asked) == 8
+    # A second run reads the saved replies and asks the judge nothing.
+    run(monkeypatch, "judge", *arguments)
+    assert capsys.readouterr().out.endswith("8 judgements, 0 new\n")
+    assert len(asked) == 8
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_judge_compares_styles_and_shows_the_scale(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    monkeypatch.setattr("docqa.answers.reply", judge_reply)
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "judge",
+        *arguments,
+        "--style",
+        "whole",
+        "--style",
+        "scale",
+        "--differ",
+    )
+    out = capsys.readouterr().out
+    whole, scale, *_ = out.split("\n\n")
+    # One question, no rubric: it calls both declines good.
+    assert whole.splitlines()[1:] == [
+        "criterion  person  judge  same  only judge yes  only judge no"
+        "  no grade",
+        "all four        0      2     0               2              0"
+        "         0",
+        "  all four, only the judge says yes:",
+        "    How many days do I have to return an unused mug?",
+        "    complaints email",
+    ]
+    # Every score is 2, below the pass score: the judge fails all four
+    # criteria, and agrees with the person on complete only.
+    assert scale.splitlines()[2] == (
+        "correct         2      0     0               0              2"
+        "         0"
+    )
+    assert "complete, person no   0  2  0  0  0" in out
+    assert "same, passing from  2  3  4  5" in out
+    assert "correct             2  0  0  0" in out
+    assert "complete            0  2  2  2" in out
+    assert out.endswith("10 judgements, 10 new\n")
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_judge_hosted_asks_claude_and_needs_a_key(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    monkeypatch.setattr("docqa.cli.load_dotenv", lambda *args: None)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "judge", *arguments, "--hosted")
+    assert str(stopped.value).startswith(
+        "docqa: ANTHROPIC_API_KEY is not set"
+    )
+    sent: list[dict[str, Any]] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        sent.append(body)
+        prompt = body["messages"][0]["content"]
+        grade = "no" if "only: complete." in prompt else "yes"
+        return httpx2.Response(
+            200,
+            json={
+                "id": "msg_judge",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-haiku-5-5",
+                "content": [
+                    {"type": "text", "text": f"Reason: x\nGrade: {grade}"}
+                ],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 300, "output_tokens": 12},
+            },
+        )
+
+    client = Anthropic(
+        api_key="sk-ant-api03-a-test-key-Ab12",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
+        max_retries=0,
+    )
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+    monkeypatch.setattr("docqa.cli.Anthropic", lambda: client)
+    capsys.readouterr()
+    run(monkeypatch, "judge", *arguments, "--hosted")
+    out = capsys.readouterr().out
+    assert len(sent) == 8
+    assert sent[0]["model"] == "claude-haiku-5-5"
+    assert sent[0]["system"].startswith("You grade answers that DocQA")
+    assert "complete        0      0     2" in out
+    assert out.endswith(
+        "judged by claude-haiku-5-5 on the answers of Qwen/Qwen3-1.7B; "
+        "8 judgements, 0 new\n"
+    )
