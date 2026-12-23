@@ -83,6 +83,7 @@ from docqa.ingest import (
     without_duplicates,
 )
 from docqa.parents import children, nearest_parents
+from docqa.quality import Grading
 from docqa.readers import READERS, allowed_numbers
 from docqa.rerank import RERANK_DEPTH, load_reranker, rerank
 from docqa.rewrite import CHANGES, REWRITER
@@ -768,6 +769,137 @@ def print_answers(options: argparse.Namespace) -> None:
         f"answered by {model} from the first {FOUND_TOP} passages"
         " --rerank finds"
     )
+
+
+def read_gradings(path: Path) -> list[Grading]:
+    """The gradings saved in a file, or none when there is no file yet."""
+    from docqa.quality import load_gradings
+
+    try:
+        return load_gradings(path)
+    except (ValueError, KeyError, TypeError) as error:
+        sys.exit(f"docqa: {path} is not a file of gradings: {error}")
+
+
+def typed(prompt: str) -> str:
+    """A reply typed at the prompt. When the replies come from a pipe,
+    each is printed after its prompt, so a log reads like the screen."""
+    reply = input(prompt)
+    if not sys.stdin.isatty():
+        print(reply)
+    return reply
+
+
+def print_wrapped(text: str, indent: str) -> None:
+    """The text on lines that fit the screen, each after the indent."""
+    print(
+        textwrap.fill(
+            " ".join(text.split()),
+            width=76,
+            initial_indent=indent,
+            subsequent_indent=indent,
+        )
+    )
+
+
+def grade_answers(options: argparse.Namespace) -> None:
+    """Answer every question in the file with the prompt, from the three
+    passages --rerank finds, and ask a person to grade each answer that
+    has no grading yet: the question, its points, the passages sent and
+    the answer, then the four criteria. A grading of an answer that has
+    changed since is dropped. Each grading is saved as soon as it is
+    made, so stopping keeps the work done."""
+    from docqa.quality import current, grade_answer, save_gradings
+
+    results, model = answer_files(options, [options.prompt])
+    result = results[0]
+    for case in result.cases:
+        if not case.points:
+            sys.exit(
+                f"docqa: no points for: {case.question}; write what a "
+                "complete answer states before grading"
+            )
+    answered = list(zip(result.cases, result.answers, strict=True))
+    gradings = read_gradings(options.grades)
+    kept = [
+        grading
+        for grading in gradings
+        if any(
+            case.question == grading.question and text == grading.answer
+            for case, text in answered
+        )
+    ]
+    waiting = [
+        (case, text, given)
+        for case, text, given in zip(
+            result.cases, result.answers, result.given, strict=True
+        )
+        if not current(kept, case.question, text)
+    ]
+    print(
+        f"{len(waiting)} of {len(result.cases)} answers to grade, "
+        f"{len(gradings) - len(kept)} out-of-date gradings dropped"
+    )
+    for number, (case, text, given) in enumerate(waiting, start=1):
+        print()
+        print(f"{number} of {len(waiting)}: {case.question}")
+        print("points:")
+        for point in case.points:
+            print_wrapped(point, "  - ")
+        print("passages sent:")
+        for place, passage in enumerate(given, start=1):
+            print(f"  [{place}] {passage.source} > {passage.heading}")
+            print_wrapped(passage.text, "      ")
+        print("answer:")
+        print_wrapped(text, "  ")
+        kept.append(grade_answer(case.question, text, typed))
+        save_gradings(options.grades, kept)
+    print(f"answered by {model}; gradings in {options.grades}")
+
+
+def print_quality(options: argparse.Namespace) -> None:
+    """Answer every question in the file with the prompt, as docqa grade
+    does, and print, from the person's gradings: how many answers pass
+    each criterion and all four, and how often the patterns check says
+    the same as each criterion it could stand in for."""
+    from docqa.quality import agreements, counts
+
+    results, model = answer_files(options, [options.prompt])
+    result = results[0]
+    gradings = read_gradings(options.grades)
+    graded = []
+    cases: dict[str, Case] = {}
+    for case, text in zip(result.cases, result.answers, strict=True):
+        for grading in gradings:
+            if grading.question == case.question and grading.answer == text:
+                graded.append(grading)
+                cases[case.question] = case
+                break
+    missing = len(result.cases) - len(graded)
+    if missing:
+        sys.exit(
+            f"docqa: {missing} answers have no grading; run docqa grade first"
+        )
+    total = len(graded)
+    print(f"{'criterion':<12}passes")
+    for name, passed in counts(graded).items():
+        print(f"{name:<12}{passed:>2} of {total}")
+    print()
+    found = agreements(graded, cases)
+    print(f"{'check':<11}{'against':<11}same  differ")
+    for checked in found:
+        print(
+            f"{checked.check:<11}{checked.criterion:<11}"
+            f"{checked.same:>4}  {len(checked.differ):>6}"
+        )
+    if options.differ:
+        for checked in found:
+            print()
+            print(f"{checked.check} against {checked.criterion}:")
+            for question, said in checked.differ:
+                verdict = "passes" if said else "fails"
+                print(f"  {checked.check} say {verdict}: {question}")
+    print(f"answered by {model}; nothing in code checks faithful or relevant")
 
 
 def print_citations(options: argparse.Namespace) -> None:
@@ -2207,6 +2339,52 @@ def main() -> None:
         default=Path("../documents"),
         help="the documents' folder (default: ../documents)",
     )
+    grade_command = commands.add_parser(
+        "grade",
+        help="answer the questions in a file of cases, and grade each new "
+        "answer by hand: correct, faithful, complete, relevant",
+    )
+    quality_command = commands.add_parser(
+        "quality",
+        help="count the answers that pass each criterion, and how often "
+        "the checks in code agree with the grades",
+    )
+    for command in (grade_command, quality_command):
+        command.add_argument(
+            "files",
+            type=Path,
+            nargs=1,
+            metavar="file",
+            help="a JSON file of cases with points",
+        )
+        command.add_argument(
+            "--grades",
+            type=Path,
+            required=True,
+            help="the JSON file the gradings are kept in",
+        )
+        command.add_argument(
+            "--prompt",
+            choices=[name for name in PROMPTS if name != "tool"],
+            default="docqa",
+            help="the prompt to answer with (default: docqa)",
+        )
+        command.add_argument(
+            "--local",
+            action="store_true",
+            help=f"answer with {CHOOSER} on this computer, not Claude",
+        )
+        command.add_argument(
+            "--documents",
+            type=Path,
+            default=Path("../documents"),
+            help="the documents' folder (default: ../documents)",
+        )
+    quality_command.add_argument(
+        "--differ",
+        action="store_true",
+        help="list the questions where a check and the grades differ",
+    )
     citations_command = commands.add_parser(
         "citations",
         help="answer the questions in the files, check every claim's "
@@ -2770,6 +2948,14 @@ def main() -> None:
 
     if options.command == "answers":
         print_answers(options)
+        return
+
+    if options.command == "grade":
+        grade_answers(options)
+        return
+
+    if options.command == "quality":
+        print_quality(options)
         return
 
     if options.command == "citations":

@@ -1,0 +1,605 @@
+[
+ {
+  "question": "How long can I send a mug back?",
+  "answer": "[1] and [3] both discuss return policies for items. According to [3], you can return an unused item within 60 days of delivery, provided it is in its original box with the paper wrap. This policy was changed on 1 December 2026, but orders delivered before that date still have 60 days. \n\n[2] states that you can return an unused item within 30 days of delivery, but this is no longer the case as per [3]. \n\nTherefore, the answer is: [3] states that you can return an unused item within 60 days of delivery.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "How long does a gift card last?",
+  "answer": "[2] states that a gift card lasts three years from the day it was bought. [1] previously stated one year, but since [2] is more recent, we follow the later date. Therefore, the answer is: A gift card lasts three years from the day it was bought. [2]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "How many requests a minute can one API key send?",
+  "answer": "The API key can send 60 requests per minute. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "What bulb can I use in a linen shade?",
+  "answer": "The passage [1] states that LED bulbs are recommended for use in a linen shade, as they stay cool enough and do not cause the shade to brown or ignite. Therefore, the answer is LED bulbs. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Leaves out the 10-watt limit."
+  }
+ },
+ {
+  "question": "Can I put a Harbour teapot in the dishwasher?",
+  "answer": "Yes, you can put a Harbour teapot in the dishwasher. [1] states that the steel strainer is safe in the dishwasher too, but it lasts longer if you wash it by hand. [3] also mentions that mugs and teapots are safe in the dishwasher, unless their product page says otherwise. Therefore, the answer is: Yes, you can put a Harbour teapot in the dishwasher. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Do you deliver to Brazil?",
+  "answer": "I don't know. [1] and [3] state that the shop delivers to countries in the European Union and the United Kingdom, but they do not mention Brazil. Therefore, the answer is unknown.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Says I don't know; passage [3] says no."
+  }
+ },
+ {
+  "question": "Can it come on Saturday?",
+  "answer": "[1] mentions that the workshop is open on Saturdays, and the showroom is open on Saturdays. [2] also confirms that the showroom is open on Saturdays. [3] does not mention Saturday specifically. \n\nThe answer is: Yes, it can come on Saturday. [1] and [2] indicate that the showroom is open on Saturdays, and the workshop is open on Saturdays as well.",
+  "grades": {
+   "correct": false,
+   "faithful": false,
+   "complete": false,
+   "relevant": false
+  },
+  "notes": {
+   "correct": "Says yes; delivery counts working days.",
+   "faithful": "No passage says an order can come on Saturday.",
+   "complete": "Never says that delivery is on working days.",
+   "relevant": "Answers about the showroom's opening days."
+  }
+ },
+ {
+  "question": "My mug arrived broken. Do I have to send it back?",
+  "answer": "The passage [1] states that if an item arrives broken, you should take a photo of the item and box, and report it within 14 days of delivery. The shop sends a new item, and you do not need to send the broken item back. \n\n[2] states that gift cards cannot be returned, and items made to order cannot be returned unless they arrive broken or are not what you ordered. However, this passage does not specifically address the case of a mug arriving broken.\n\nTherefore, the answer is: [1] You do not need to send the broken mug back.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": false
+  },
+  "notes": {
+   "relevant": "Adds gift cards and made-to-order items."
+  }
+ },
+ {
+  "question": "Who pays the postage when I return something I no longer want?",
+  "answer": "[1] and [2] both mention that the shop pays the return postage for broken or wrong items, while [3] generalizes that the shop covers the postage for returns. Since [1] and [2] are both dated 2026-12-01, and they provide specific information, the answer is based on these passages.\n\n[1] states: \"For an unused item you no longer want, you pay the return postage. Use a tracked service: the shop cannot refund an item that is lost on its way back. For broken and wrong items, the shop pays.\"\n\n[2] states: \"If you received an item you did not order, the shop pays the return postage. Write to support",
+  "grades": {
+   "correct": false,
+   "faithful": false,
+   "complete": true,
+   "relevant": false
+  },
+  "notes": {
+   "correct": "Says [3] has the shop paying for returns.",
+   "faithful": "No passage says the shop pays for an unwanted item.",
+   "relevant": "Quotes the wrong-item passage and stops mid-sentence."
+  }
+ },
+ {
+  "question": "How much is delivery to Spain for a 70 euro order?",
+  "answer": "The delivery cost to Spain for a 70 euro order is 8.90 euros. [1]",
+  "grades": {
+   "correct": false,
+   "faithful": false,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "correct": "Says 8.90 euros; over 60 euros is free in the EU.",
+   "faithful": "Passages [1] and [3] say over 60 euros is free.",
+   "complete": "Never says the order is delivered free."
+  }
+ },
+ {
+  "question": "Can I change my order after I have placed it?",
+  "answer": "Yes, you can change your order after you have placed it, but only until it leaves the warehouse. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Does not say to write to support."
+  }
+ },
+ {
+  "question": "When is the chat open?",
+  "answer": "[1] The chat is open from 9:00 to 17:00, Monday to Friday, Lisbon time. [2] The chat is open from 9:00 to 18:00, Monday to Friday, Lisbon time.",
+  "grades": {
+   "correct": false,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {
+   "correct": "Also gives 17:00, the FAQ's old closing time."
+  }
+ },
+ {
+  "question": "How do I get tea stains out of a teapot?",
+  "answer": "To get tea stains out of a teapot, fill the teapot with warm water and two spoons of baking soda, leave it for an hour, then rinse it. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "How much does a Harbour Large teapot cost?",
+  "answer": "[1] Harbour Large costs 46 euros. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Can I use a lamp shade outdoors?",
+  "answer": "The passage [1] states that the shop's lamp shades are made for inside use only and that damp air can stain and soften the material. Therefore, it is not recommended to use a lamp shade outdoors. [1] is the passage that answers the question.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": false
+  },
+  "notes": {
+   "relevant": "Ends with which passage answers the question."
+  }
+ },
+ {
+  "question": "Do you answer order questions on social media?",
+  "answer": "No, we do not answer order questions on social media. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Does not say where to write instead."
+  }
+ },
+ {
+  "question": "Can I swap a mug for one in a different colour?",
+  "answer": "I don't know.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Says I don't know; passage [3] answers."
+  }
+ },
+ {
+  "question": "My bank took the money for my order twice.",
+  "answer": "The passage [1] explains that if a payment is taken twice for a few days, one is only held, not taken, and disappears on its own. If both payments are still there after 5 working days, the user should contact support with their order number and a screenshot of their bank statement, and the shop will refund the second one. \n\n[1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Is an old 60 watt bulb all right under my shade?",
+  "answer": "I don't know.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Says I don't know; passage [1] answers."
+  }
+ },
+ {
+  "question": "What happens if I am out when the courier comes?",
+  "answer": "[1] If you are out when the courier comes, the courier tries again on the next working day. If the parcel is not delivered within two tries, it goes to the nearest pickup point, and the courier leaves a card with its address. If the parcel is not collected within 7 days, the shop refunds the order without the delivery charge.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Can the order go to my mum's house instead of mine?",
+  "answer": "Yes, the order can go to your mum's house instead of yours. [1] states that you can send an order to any address in a country the shop delivers to, such as a friend's home or your office.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Does not say to type the receiver's name."
+  }
+ },
+ {
+  "question": "gift card expiry",
+  "answer": "The gift card expiry date is three years from the day it was bought. This information is confirmed in passage [1], which states that a gift card lasts three years from the day it was bought, and the shop changed this on 20 May 2026. Passage [1] is more recent than passage [2], so the answer is based on passage [1]. \n\n[1] gift-cards.md, Gift cards, 2026-05-20\nA gift card lasts three years from the day it was bought. The shop changed this on 20 May 2026: before that day, a gift card lasted one year. Cards bought before 20 May 2",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": false
+  },
+  "notes": {
+   "relevant": "Pastes the passage's text after the answer."
+  }
+ },
+ {
+  "question": "return sale item",
+  "answer": "The returns policy states that sale items can be returned within 30 days of delivery, not 60. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "pallet delivery",
+  "answer": "I don't know.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Says I don't know; passage [1] answers."
+  }
+ },
+ {
+  "question": "complaints email",
+  "answer": "The passage [1] states that if you are not happy with how support handled a problem, you should write to complaints@shop.example with your order number and what happened. Therefore, the answer is [1].",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": false
+  },
+  "notes": {
+   "relevant": "Ends with 'the answer is [1]'."
+  }
+ },
+ {
+  "question": "lamp shade sizes",
+  "answer": "The lamp shade sizes are described in the passages as follows: Small shades are 20 cm across, medium shades are 30 cm across, and large shades are 45 cm across. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "How long will a pickup point keep my parcel?",
+  "answer": "[1] The passage states that a pickup point keeps the parcel for 7 days. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Who pays the postage to send back a wrong item?",
+  "answer": "[1] and [2] both mention that the shop pays the return postage for wrong items. [3] also mentions that the shop sends the right item and emails a prepaid label for returning the wrong one. \n\nTherefore, the answer is: The shop pays the postage to send back a wrong item. [1] and [2] both state this.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "What does a stockist API key start with?",
+  "answer": "The stockist API key starts with `sk_live_`. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Do I need the E14 ring for my small table lamp?",
+  "answer": "The passage [2] states that small shades are 20 cm across and fit the common E27 lamp holder, and a ring for E14 holders comes in the box. Therefore, for a small table lamp, you may need the E14 ring. [1] mentions that for an E14 holder, fit the smaller ring from the box first. \n\n[1] and [2] both mention the E14 ring, but [2] explicitly states that a ring for E14 holders comes in the box, which implies that it is necessary for a small table lamp. \n\nAnswer: Yes, you may need the E14 ring for your small table lamp. [2]",
+  "grades": {
+   "correct": false,
+   "faithful": false,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "correct": "Says the ring is necessary for a small lamp.",
+   "faithful": "No passage says every small lamp needs it.",
+   "complete": "Never says to look at the bulb's base."
+  }
+ },
+ {
+  "question": "What does the Retry-After header tell me?",
+  "answer": "The Retry-After header tells me how many seconds to wait before making another request. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "What is a SKU?",
+  "answer": "The SKU is a unique identifier for a product, which is specified in the context of the Stockist API. It is mentioned in the first passage [1] as \"the stock code printed on its box and in the wholesale price list.\" \n\n[1]",
+  "grades": {
+   "correct": true,
+   "faithful": false,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {
+   "faithful": "'A unique identifier' is not in the passages."
+  }
+ },
+ {
+  "question": "What does the order status packed mean?",
+  "answer": "The order status \"packed\" means that the boxes are packed and wait for the carrier. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Quanto tempo tenho para devolver uma caneca?",
+  "answer": "The question asks how long the user has to return a cup. According to the passage [3], the limit is 60 days for an unused item, provided it is in its original box with the paper wrap. The passage [3] is dated 2026-12-01, which is later than passage [1] (2025-06-02) and [2] (2026-12-01). Therefore, the answer is [3].\n\n[3] The user has 60 days to return an unused item, provided it is in its original box with the paper wrap.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": false
+  },
+  "notes": {
+   "relevant": "Spends two sentences on the passages' dates."
+  }
+ },
+ {
+  "question": "Entregam no Brasil?",
+  "answer": "The passage [1] states that the shop delivers to every country in the European Union and to the United Kingdom, but it does not mention delivering to Brazil. Passage [2] also confirms that the shop delivers to every country in the European Union and the United Kingdom but does not mention Brazil. Since neither passage explicitly states that the shop delivers to Brazil, the answer is: I don't know.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Says I don't know; passage [3] says no."
+  }
+ },
+ {
+  "question": "Qual é o horário do apoio por telefone?",
+  "answer": "O horário do apoio por telefone é de 10:00 a 16:00, de segunda a sexta-feira, em Lisboa. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "¿Puedo devolver un artículo comprado en rebajas?",
+  "answer": "Yes, you can return a sale item within 30 days of delivery, not 60 days. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Posso devolver um cartão-presente?",
+  "answer": "Yes, you can return a gift card under certain conditions. According to the passage [1], gift cards cannot be returned. However, passage [2] mentions that gift cards can be used on sale items and that a refund from a sale item bought with a gift card goes back onto the gift card, not to the bank. But it does not explicitly state whether a gift card can be returned. Since passage [1] explicitly states that gift cards cannot be returned, the answer is:\n\n[1]",
+  "grades": {
+   "correct": false,
+   "faithful": false,
+   "complete": true,
+   "relevant": false
+  },
+  "notes": {
+   "correct": "Opens with 'yes, under certain conditions'.",
+   "faithful": "No passage says a gift card can be returned.",
+   "relevant": "Talks about spending gift cards on sale items."
+  }
+ },
+ {
+  "question": "How many days of holiday do I get a year?",
+  "answer": "The staff handbook states that full-time staff have 25 working days of holiday a year. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Leaves out the public holidays."
+  }
+ },
+ {
+  "question": "How much discount do staff get?",
+  "answer": "Staff get 30 percent off everything in the shop, up to 500 euros a year. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "How long do we have to pay a Kilnworth invoice?",
+  "answer": "The payment for a Kilnworth invoice must be made within 30 days of each invoice, by bank transfer. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "How is overtime paid?",
+  "answer": "Overtime is paid at one and a quarter times the normal rate. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Leaves out time off and agreeing it first."
+  }
+ },
+ {
+  "question": "Does Kilnworth make the Harbour teapots?",
+  "answer": "Kilnworth does not make the Harbour teapots. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Is the blue glaze safe to drink from?",
+  "answer": "[1] Yes, the blue glaze is safe to drink from. The passage states that every glaze used is free of lead and that an outside laboratory tests each new batch for food safety before it goes on a single mug. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Can I bake a cake in one of your mugs?",
+  "answer": "The passage [1] states that the mugs should not be put in the oven, as they can crack due to the fast and uneven heating of the oven. Therefore, the answer is: No, you cannot bake a cake in one of your mugs. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Can you paint my name on a mug?",
+  "answer": "[1] and [2] provide conflicting answers. [1] says yes, while [2] says no. Since [2] was last updated on 2026-12-01, which is later than [1]'s 2025-06-02, the most recent and correct answer is [2]. \n\n[2] says no, we do not paint names on mugs.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {}
+ },
+ {
+  "question": "Can I visit the workshop where the mugs are made?",
+  "answer": "Yes, you can visit the workshop where the mugs are made. The workshop is not open to visitors because it is small, full of wet clay and hot kilns, and they would spend the day talking instead of making. However, the workshop is open to visitors on Saturdays at the warehouse in Porto, and once a year on the first Saturday of June. [1]",
+  "grades": {
+   "correct": false,
+   "faithful": false,
+   "complete": true,
+   "relevant": true
+  },
+  "notes": {
+   "correct": "Opens with 'yes, you can visit'.",
+   "faithful": "No passage says the workshop opens on Saturdays."
+  }
+ },
+ {
+  "question": "Why does my mug have little black dots?",
+  "answer": "The little black dots on your mug are iron in the clay, which comes from a quarry and is not cleaned of every grain. These dots melt and come through the glaze as tiny dark specks during the kiln process. [1]",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": false,
+   "relevant": true
+  },
+  "notes": {
+   "complete": "Does not say the dots are not a fault."
+  }
+ },
+ {
+  "question": "How long does it take to make a teapot?",
+  "answer": "The passage [1] states that it takes about three weeks to make a teapot. [2] does not provide information about the time required to make a teapot. [3] also does not provide information about the time required to make a teapot. Therefore, the answer is [1]. \n\n[1] It takes about three weeks to make a teapot.",
+  "grades": {
+   "correct": true,
+   "faithful": true,
+   "complete": true,
+   "relevant": false
+  },
+  "notes": {
+   "relevant": "Says twice that [2] and [3] have nothing on it."
+  }
+ }
+]
