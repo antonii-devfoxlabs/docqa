@@ -1564,6 +1564,67 @@ judge's stance was wrong once: it called a full answer about holidays
 part. Two other wordings of `STANCE` were tried and did worse (3 and 5
 of 79 wrong), one of them with worked examples.
 
+## Which of two answers is better? `docqa pairwise`
+
+```bash
+uv run docqa pairwise ../evals/questions.json ../evals/partly.json \
+  ../evals/no_answer.json --local --preferences ../evals/preferences.json
+```
+
+Every check above grades one answer on its own. To choose between two
+prompts, `docqa pairwise` answers every question with both, `--old`
+(default `docqa`) and `--new` (default `parts`), from the same three
+passages, and a model picks the better answer of each pair
+(`src/docqa/pairwise.py`). The judge reads the rules (`PICK`), the
+passages, the question, the old prompt's answer as A and the new one's
+as B, and replies with a reason and `Better: A, B or tie`. Its rules
+put the criteria in order: an answer the passages do not back loses to
+one that says it does not know; between two answers true to the
+passages, the one that answers more of the question wins; length and
+style do not count. Two answers that are the same word for word are
+counted as "same answer" and cost no call.
+
+`parts` is DocQA's instruction with a way out for each part of a
+question: "If the passages answer only part of the question, answer
+that part, then write exactly: I don't know about the rest. If they
+answer no part of it, write exactly: I don't know."
+
+`evals/preferences.json` holds a pick (`old`, `new` or `tie`) and a
+note for each of the 68 pairs where Qwen3 1.7B's two answers differ.
+Claude, the model that wrote this course, made them on 24 December
+2026 by reading each pair against its passages, by the same rules.
+They are a starting point, not a person's labels: read the notes and
+change every pick you disagree with, so the file holds your own. With
+`--preferences`, the command prints these picks against the judge's. A
+pick counts only while both answers are still the same word for word.
+`--differ` lists every pair the judge decided, with both answers and
+its reason; `--hosted` asks Claude Haiku 5.5 and needs
+`ANTHROPIC_API_KEY`.
+
+On 24 December 2026, Qwen3 4B Instruct comparing Qwen3 1.7B's answers
+to the 79 questions:
+
+| new better | old better | tie | same answer | no pick |
+| ---------- | ---------- | --- | ----------- | ------- |
+| 22         | 36         | 10  | 11          | 0       |
+
+| file says | judge new | judge old | judge tie |
+| ---------- | --------- | --------- | --------- |
+| new        | 3         | 2         | 0         |
+| old        | 3         | 27        | 2         |
+| tie        | 16        | 7         | 8         |
+
+Both say the old prompt is better: the file picks it on 32 pairs and
+the new one on 5. `parts` writes "I don't know about the rest" after
+whole answers and instead of a plain "I don't know", and still fills
+in the missing part of the partly answerable questions (`docqa abstain
+--prompt parts`: right 52 of 79, against 63 for `docqa`). The judge and
+the file pick the same on 38 of 68 pairs. The judge rarely says tie:
+of the 31 pairs the file calls a tie, it gave 16 to the new answer,
+shown second, and 7 to the old. A rule that spelled out a tie ("If both
+state the same facts, in any words, or both make the same mistake, it
+is a tie") did no better: 36 of 68.
+
 ## Checks
 
 ```bash
