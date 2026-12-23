@@ -20,8 +20,9 @@ VERSION = 2
 TURNS = 3
 
 # Sent after the conversation and the next question, as the customer's
-# own last message: Qwen3 1.7B rewrote 15 of DocQA's 18 follow-ups this
-# way, and none when the conversation came as lines of one message.
+# own last message: Qwen3 1.7B rewrote 16 of DocQA's 18 follow-ups this
+# way, and none when the conversation came as lines of one message with
+# leave to copy a question that already stands alone.
 INSTRUCTION = (
     "Write my last question again as one complete question that names"
     " everything it is about, so that someone who has not read this"
