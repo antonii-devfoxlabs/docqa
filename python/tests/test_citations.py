@@ -12,7 +12,9 @@ from docqa.citations import (
     check_answer,
     claim_text,
     find_claims,
+    locate,
     plain,
+    sentences,
     supports,
 )
 from docqa.generate import CITE, INSTRUCTION, QUOTE, QUOTED_INSTRUCTION
@@ -171,3 +173,29 @@ def test_a_claim_made_of_its_quote_alone_is_supported_when_found() -> None:
     answer = '[1] "You can return an unused item within 60 days of delivery."'
     checked = check_answer(answer, GIVEN)
     assert [verdict.said for _, verdict in checked.claims] == [QUOTED]
+
+
+# A section as the documents hold it: each sentence wrapped over lines.
+WRAPPED = Passage(
+    "order-problems.md",
+    "An item arrived broken",
+    "The shop sends a new item within\n3 working days. You do not need\n"
+    "to send the broken item back.\n\n- Keep the box.\n- Keep the photos.",
+    META,
+)
+
+
+def test_a_sentence_wrapped_over_lines_stays_one_sentence() -> None:
+    assert sentences(WRAPPED) == [
+        "The shop sends a new item within 3 working days.",
+        "You do not need to send the broken item back.",
+        "- Keep the box.",
+        "- Keep the photos.",
+    ]
+
+
+def test_locate_finds_a_wrapped_sentence_whole() -> None:
+    assert (
+        locate("You do not need to send it back.", WRAPPED)
+        == "You do not need to send the broken item back."
+    )
