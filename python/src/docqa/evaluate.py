@@ -51,7 +51,9 @@ class Case:
     documents hold one. history holds the conversation before a
     follow-up question, as chat.json holds it: none for a question
     asked on its own. points holds, in words, what a complete answer
-    states: what a person grading the answer reads it against."""
+    states: what a person grading the answer reads it against. missing
+    holds, in words, the parts of the question the documents do not
+    answer: none when they answer all of it."""
 
     question: str
     kind: str
@@ -61,13 +63,15 @@ class Case:
     old: list[str] = field(default_factory=list)
     history: list[dict[str, str]] = field(default_factory=list)
     points: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
 
 
 def load_cases(path: Path) -> list[Case]:
     """The cases in a JSON file. Each names its question, its kind, the
     passages that answer it and its patterns; its reader is customer
     unless it names another, and its old patterns, the conversation
-    before it and its points are none unless it has them."""
+    before it, its points and what it leaves unanswered are none unless
+    it has them."""
     cases = []
     for item in json.loads(path.read_text(encoding="utf-8")):
         cases.append(
@@ -87,6 +91,7 @@ def load_cases(path: Path) -> list[Case]:
                 old=item.get("old", []),
                 history=item.get("history", []),
                 points=item.get("points", []),
+                missing=item.get("missing", []),
             )
         )
     return cases
