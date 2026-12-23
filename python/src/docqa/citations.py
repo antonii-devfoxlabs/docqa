@@ -146,11 +146,32 @@ def supports(claim: str, quote: str) -> bool:
     return 2 * len(claimed & words(quote)) >= len(claimed)
 
 
+# A line that starts a list item, a table row, a heading or a code fence:
+# it begins a new piece of text instead of going on with the line above.
+STARTS_A_LINE = re.compile(r"\s*([-*+] |\d+[.)] |\||#|```)")
+
+
+def lines_joined(text: str) -> list[str]:
+    """The text's paragraphs, each on one line, and each list item, table
+    row or heading on a line of its own. The documents wrap a sentence over
+    several lines; cut at every line break, it would fall apart."""
+    joined: list[str] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            joined.append("")
+        elif joined and joined[-1] and not STARTS_A_LINE.match(line):
+            joined[-1] += f" {line}"
+        else:
+            joined.append(line)
+    return [line for line in joined if line]
+
+
 def sentences(passage: Passage) -> list[str]:
     """The passage's sentences, and each line of a list or a table."""
     found = []
-    for line in passage.text.splitlines():
-        found.extend(re.split(r"(?<=[.!?])\s+", line.strip()))
+    for line in lines_joined(passage.text):
+        found.extend(re.split(r"(?<=[.!?])\s+", line))
     return [sentence for sentence in found if words(sentence)]
 
 
