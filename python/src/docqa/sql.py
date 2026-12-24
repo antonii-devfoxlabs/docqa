@@ -330,7 +330,8 @@ def run_checked(
 ) -> Result:
     """Run a query a model wrote behind every wall: the check, then
     run_query on a connection as the reader role, with no more than
-    MOST_ROWS rows. Without check, only the database's walls stand."""
+    MOST_ROWS rows. Without check, the database's walls and the row
+    limit still stand."""
     if check:
         refused = check_query(query)
         if refused == NO_QUERY:
