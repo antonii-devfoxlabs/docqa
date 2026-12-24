@@ -3572,6 +3572,137 @@ def test_grade_refuses_a_case_without_points(
 
 
 @pytest.mark.usefixtures("fake_model", "answered")
+def test_grade_sample_asks_only_about_the_answers_the_seed_picks(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from docqa.review import sample
+
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    cases = tmp_path / "cases.json"
+    write_cases_with_points(cases)
+    grades = tmp_path / "grades.json"
+    typed = [*"yyyy"]
+    monkeypatch.setattr("builtins.input", lambda prompt: typed.pop(0))
+    arguments = ["grade", str(cases), "--grades", str(grades), "--local"]
+    arguments += ["--sample", "1", "--seed", "3"]
+    run(monkeypatch, *arguments, "--documents", str(documents))
+    out = capsys.readouterr().out
+    assert out.startswith(
+        "a sample of 1 of 2 answers, seed 3\n1 of 1 answers to grade"
+    )
+    saved = json.loads(grades.read_text())
+    questions = [case["question"] for case in json.loads(cases.read_text())]
+    assert [item["question"] for item in saved] == [
+        questions[number] for number in sample(2, 1, seed=3)
+    ]
+
+
+def write_gradings(path: Path, rows: list[tuple[str, str, str]]) -> None:
+    """A file of gradings: a question, one letter per criterion and a note
+    for the first no, if any."""
+    names = ("correct", "faithful", "complete", "relevant")
+    items = []
+    for question, letters, note in rows:
+        grades = {
+            name: letter == "y"
+            for name, letter in zip(names, letters, strict=True)
+        }
+        notes = {names[letters.index("n")]: note} if note else {}
+        items.append(
+            {
+                "question": question,
+                "answer": f"The answer to {question}",
+                "grades": grades,
+                "notes": notes,
+            }
+        )
+    path.write_text(json.dumps(items))
+
+
+def test_agree_counts_each_criterion_with_chance_and_kappa(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first, second = tmp_path / "first.json", tmp_path / "second.json"
+    write_gradings(
+        first,
+        [
+            ("one", "yyyy", ""),
+            ("two", "yyyy", ""),
+            ("three", "ynyy", "Not in the passages."),
+            ("four", "yyyy", ""),
+        ],
+    )
+    write_gradings(
+        second,
+        [
+            ("two", "ynyy", "Adds a detail."),
+            ("one", "yyyy", ""),
+            ("three", "ynyy", "Says unique."),
+            ("five", "yyyy", ""),
+        ],
+    )
+    run(monkeypatch, "agree", str(first), str(second))
+    out = capsys.readouterr().out
+    assert out.startswith(
+        "answers both graded: 3 (only in the first file: 1, only in the "
+        "second: 1)\n"
+    )
+    lines = out.splitlines()
+    # Everyone said yes on correct: chance agrees on everything, no kappa.
+    assert lines[3].split() == ["correct", "3", "0", "0", "0", "100%"] + [
+        "100%",
+        "-",
+    ]
+    # faithful: both yes 1, both no 1, the first alone yes 1.
+    assert lines[4].split() == ["faithful", "1", "1", "1", "0", "67%"] + [
+        "44%",
+        "0.40",
+    ]
+    assert "graded differently" not in out
+
+
+def test_agree_differ_shows_both_grades_and_notes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first, second = tmp_path / "first.json", tmp_path / "second.json"
+    write_gradings(first, [("one", "yyyy", ""), ("two", "yyyy", "")])
+    write_gradings(
+        second, [("one", "yyyy", ""), ("two", "ynyy", "Adds a detail.")]
+    )
+    run(monkeypatch, "agree", str(first), str(second), "--differ")
+    out = capsys.readouterr().out
+    assert out.endswith(
+        "faithful: graded differently on 1 of 2\n"
+        "  two\n"
+        "    answer: The answer to two\n"
+        "    first: yes\n"
+        "    second: no, Adds a detail.\n"
+    )
+
+
+def test_agree_refuses_files_with_no_answer_in_common(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    first, second = tmp_path / "first.json", tmp_path / "second.json"
+    write_gradings(first, [("one", "yyyy", "")])
+    write_gradings(second, [("two", "yyyy", "")])
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "agree", str(first), str(second))
+    assert (
+        str(stopped.value) == "docqa: the two files grade no answer in common"
+    )
+
+
+@pytest.mark.usefixtures("fake_model", "answered")
 def test_quality_counts_each_criterion_and_compares_the_checks(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

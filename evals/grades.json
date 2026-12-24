@@ -6,9 +6,11 @@
    "correct": true,
    "faithful": true,
    "complete": true,
-   "relevant": true
+   "relevant": false
   },
-  "notes": {}
+  "notes": {
+   "relevant": "\"[1] and [3] both discuss return policies for items\" and \"the answer is: [3] states\" - remarks about the passages"
+  }
  },
  {
   "question": "How long does a gift card last?",
@@ -412,12 +414,13 @@
   "answer": "The question asks how long the user has to return a cup. According to the passage [3], the limit is 60 days for an unused item, provided it is in its original box with the paper wrap. The passage [3] is dated 2026-12-01, which is later than passage [1] (2025-06-02) and [2] (2026-12-01). Therefore, the answer is [3].\n\n[3] The user has 60 days to return an unused item, provided it is in its original box with the paper wrap.",
   "grades": {
    "correct": true,
-   "faithful": true,
+   "faithful": false,
    "complete": true,
    "relevant": false
   },
   "notes": {
-   "relevant": "Spends two sentences on the passages' dates."
+   "relevant": "Spends two sentences on the passages' dates.",
+   "faithful": "\"later than ... [2] (2026-12-01)\" - passages [2] and [3] carry the same date"
   }
  },
  {
@@ -461,13 +464,14 @@
   "grades": {
    "correct": false,
    "faithful": false,
-   "complete": true,
+   "complete": false,
    "relevant": false
   },
   "notes": {
    "correct": "Opens with 'yes, under certain conditions'.",
    "faithful": "No passage says a gift card can be returned.",
-   "relevant": "Talks about spending gift cards on sale items."
+   "relevant": "Talks about spending gift cards on sale items.",
+   "complete": "\"Yes, you can return a gift card\" - it states the point and its opposite"
   }
  },
  {
@@ -556,11 +560,13 @@
   "answer": "[1] and [2] provide conflicting answers. [1] says yes, while [2] says no. Since [2] was last updated on 2026-12-01, which is later than [1]'s 2025-06-02, the most recent and correct answer is [2]. \n\n[2] says no, we do not paint names on mugs.",
   "grades": {
    "correct": true,
-   "faithful": true,
+   "faithful": false,
    "complete": true,
    "relevant": true
   },
-  "notes": {}
+  "notes": {
+   "faithful": "\"[2] was last updated on 2026-12-01\" - passage [2] is dated 2026-11-12"
+  }
  },
  {
   "question": "Can I visit the workshop where the mugs are made?",
@@ -568,12 +574,13 @@
   "grades": {
    "correct": false,
    "faithful": false,
-   "complete": true,
+   "complete": false,
    "relevant": true
   },
   "notes": {
    "correct": "Opens with 'yes, you can visit'.",
-   "faithful": "No passage says the workshop opens on Saturdays."
+   "faithful": "No passage says the workshop opens on Saturdays.",
+   "complete": "\"Yes, you can visit the workshop\" - it states the point and its opposite"
   }
  },
  {
