@@ -21,7 +21,7 @@ RERANKER = "BAAI/bge-reranker-v2-m3"
 # How many of E5's passages the reranker reads for each question. On the
 # tuning cases, E5's first 30 hold every labelled passage; each passage
 # more costs one more pass of the model.
-RERANK_DEPTH = 30
+RERANK_DEPTH = 10
 
 
 def load_reranker(name: str = RERANKER) -> CrossEncoder:
