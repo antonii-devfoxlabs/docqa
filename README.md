@@ -2064,6 +2064,33 @@ request from a fork never gets. Run `docqa gate` on two runs yourself
 when a change touches a prompt, the judge or the labels, with thresholds
 from that judge's own tries (`--thresholds`).
 
+## Cost and speed: saved reranker scores and `docqa calibrate --tokens`
+
+On a runner with no GPU, almost all of a search measurement is the
+reranker reading pairs of a question and a passage: 49 questions times
+30 passages is 1,470 pairs, about 29 minutes. `docqa compare` now saves
+each pair's score in `documents/.docqa/rerank/`, keyed by the SHA-256 of
+the question and the passage's text, with the reranker's name, its
+revision and `SCORES_VERSION` beside them. A pair read once is never read
+again: the base of a pull request reads every pair from the scores `main`
+saved, and the change reads only the pairs it is the first to meet. The
+base and the change read the same number for every pair they share. A new
+reranker revision, or a raised `SCORES_VERSION`, starts the file again. The
+file is in the `docqa-` cache, so the workflow needed no new step; it
+cancels a pull request's older run when a new commit arrives.
+
+`docqa calibrate --tokens` counts the tokens the judge is sent and gives
+back, so you can work out what a run would cost on a hosted model before
+you make one paid call. It counts with the tokenizer of the local judge
+it asks: DocQA's, or the one `--judge` names. With `--hosted` it counts
+with DocQA's local judge's, so the count is an estimate of the bill. A
+reply read from the saved replies counts too: a hosted judge saves
+nothing. On the 49 answers (196 calls, 26 December 2026): Qwen3 4B
+Instruct 76,894 sent and 6,479 back, Phi-4-mini 74,103 and 4,551, Granite
+4.2 3B 79,256 and 4,844. The same prompts make up to 7% more or fewer
+tokens by tokenizer; the replies differ most, by how much each judge
+writes.
+
 ## Checks
 
 ```bash

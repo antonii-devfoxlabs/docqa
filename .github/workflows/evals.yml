@@ -13,6 +13,12 @@ permissions:
   contents: read
   pull-requests: write
 
+# A new push to a pull request makes the run on its older commit useless:
+# cancel that run. The runs on main all finish, each saving its caches.
+concurrency:
+  group: evals-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   search:
     runs-on: ubuntu-24.04
@@ -22,8 +28,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
-      # The models (a 2.8 GB cache) and the context lines, which a small
-      # model writes for every chunk: both are slow to make again.
+      # The models (a 2.8 GB cache) and documents/.docqa: the context lines
+      # a small model writes for every chunk, and the reranker's score for
+      # every question and passage it has read. All slow to make again.
       - uses: actions/cache@v6
         with:
           path: ~/.cache/huggingface

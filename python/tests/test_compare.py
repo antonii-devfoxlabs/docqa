@@ -4,10 +4,11 @@ from typing import Any, cast
 
 import pytest
 from helpers import FakeReranker, read_all
-from sentence_transformers import SentenceTransformer
+from sentence_transformers import CrossEncoder, SentenceTransformer
 from test_database import FakeModel, fake_model  # noqa: F401
 
 from docqa import embed
+from docqa import rerank as rerank_module
 from docqa.compare import (
     DEFAULT,
     SETTINGS,
@@ -288,6 +289,77 @@ def test_rerank_setting_sorts_e5_first_thirty_again(
     )
     order = sorted(range(30), key=lambda index: -scores[index])
     assert reranked == [read[index] for index in order[:10]]
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_rerank_setting_reads_each_pair_once_across_runs(
+    tmp_path: Path,
+    fake_reranker: FakeReranker,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    question = "Can I swap a mug for one in a different colour?"
+    cases = [case(question, ("returns-policy.md", "Exchanges"))]
+    first, _ = search_lists(SETTINGS["rerank"], cases, passages, tmp_path)
+    assert "reranked 30 pairs, 30 new, 0 saved before" in (
+        capsys.readouterr().err
+    )
+    # A second measurement, as on a pull request's base and head: the
+    # same pairs come from the saved scores, and the order is the same.
+    second, _ = search_lists(SETTINGS["rerank"], cases, passages, tmp_path)
+    assert "reranked 30 pairs, 0 new, 30 saved before" in (
+        capsys.readouterr().err
+    )
+    assert len(fake_reranker.read) == 30
+    assert second == first
+
+
+@pytest.mark.usefixtures("fake_model")
+def test_rerank_setting_scores_again_when_the_scores_version_changes(
+    tmp_path: Path,
+    fake_reranker: FakeReranker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    documents = Path(__file__).parents[2] / "documents"
+    passages = read_all(documents)
+    cases = [case("Can I swap a mug?", ("returns-policy.md", "Exchanges"))]
+    search_lists(SETTINGS["rerank"], cases, passages, tmp_path)
+    monkeypatch.setattr(rerank_module, "SCORES_VERSION", 2)
+    search_lists(SETTINGS["rerank"], cases, passages, tmp_path)
+    assert len(fake_reranker.read) == 60
+
+
+def test_rerank_reads_only_pairs_it_has_no_saved_score_for() -> None:
+    reranker = FakeReranker()
+    found = [
+        (1, passage("a.md", "Exchanges")),
+        (2, passage("a.md", "Refunds")),
+    ]
+    saved: dict[str, float] = {}
+    first = rerank_module.rerank(
+        cast(CrossEncoder, reranker), "Swap a mug?", found, saved
+    )
+    assert len(saved) == 2
+    # The same passages at other numbers: the key is the text, not the
+    # number, so nothing is read again.
+    moved = [(7, found[0][1]), (8, found[1][1])]
+    again = rerank_module.rerank(
+        cast(CrossEncoder, reranker), "Swap a mug?", moved, saved
+    )
+    assert len(reranker.read) == 2
+    assert [score for _, score in again] == [score for _, score in first]
+    # Another question is another pair.
+    rerank_module.rerank(
+        cast(CrossEncoder, reranker), "Refund a mug?", found, saved
+    )
+    assert len(reranker.read) == 4
+
+
+def test_pair_key_keeps_the_question_and_the_text_apart() -> None:
+    assert rerank_module.pair_key("ab", "c") != rerank_module.pair_key(
+        "a", "bc"
+    )
 
 
 def test_rerank_setting_names_e5() -> None:
