@@ -1,8 +1,12 @@
 import json
+import os
 import shutil
+import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
 
+import psycopg
 import pytest
 from helpers import FakeReranker
 from sentence_transformers import CrossEncoder
@@ -18,6 +22,7 @@ from docqa import (
     tool,
 )
 from docqa import rerank as rerank_module
+from docqa.database import database_url
 
 REPOSITORY = Path(__file__).parents[2]
 # A store left by your own docqa ingest would make every file unchanged.
@@ -238,3 +243,28 @@ def chooser_calls(
     monkeypatch.setattr(tool, "load_splitter", lambda name="": None)
     monkeypatch.setattr(tool, "write_reply", write_reply)
     return calls
+
+
+@pytest.fixture
+def url(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """The database of compose.yaml, with a schema of its own for this
+    test, so your own passages table is never touched. The test is
+    skipped when no database answers: run docker compose up -d first."""
+    base = database_url()
+    try:
+        with psycopg.connect(base, connect_timeout=3) as connection:
+            # The vector type lives in the public schema, which the test
+            # schema is searched before.
+            connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            schema = f"test_{uuid.uuid4().hex}"
+            connection.execute(f"CREATE SCHEMA {schema}")
+    except psycopg.OperationalError:
+        # In CI the database must answer: a skip would hide a broken one.
+        if os.environ.get("CI"):
+            raise
+        pytest.skip("no database; run: docker compose up -d --wait")
+    url = f"{base}?options=-csearch_path%3D{schema},public"
+    monkeypatch.setenv("DATABASE_URL", url)
+    yield url
+    with psycopg.connect(base) as connection:
+        connection.execute(f"DROP SCHEMA {schema} CASCADE")
