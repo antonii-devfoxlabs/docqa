@@ -75,9 +75,10 @@ Read the answer against the points.
 - No when a point is missing. A point stated with the wrong value is
   missing too: "within 30 days" does not state "within 60 days".
 - An answer that says "I don't know" states no point, and fails.
-- An answer that states a point and also its opposite does not state
-  it: "Yes, you can return a gift card ... gift cards cannot be
-  returned" fails.
+- An answer that states a point and also something that contradicts it
+  does not state it: "Yes, you can return a gift card ... gift cards
+  cannot be returned" fails, and so does "open from 9:00 to 17:00 ...
+  open from 9:00 to 18:00".
 - Something said beyond the points does not matter here.
 
 Passes: "Use LED bulbs only, of no more than 10 watts."
@@ -114,8 +115,11 @@ showed the gap.
   `grader-2.json`:
   - faithful: a wrong passage number alone passes ("Entregam no
     Brasil?").
-  - complete: a point stated with its opposite fails ("Posso devolver
-    um cartão-presente?", "Can I visit the workshop where the mugs are
-    made?").
+  - complete: a point stated beside something that contradicts it
+    fails ("Posso devolver um cartão-presente?", "Can I visit the
+    workshop where the mugs are made?"). All 49 answers were graded
+    again on complete, and two more failed it: "Who pays the postage
+    when I return something I no longer want?" and "When is the chat
+    open?".
   - relevant: a fact used as a step towards the answer passes ("Do I
     need the E14 ring for my small table lamp?").

@@ -106,13 +106,14 @@
   "grades": {
    "correct": false,
    "faithful": false,
-   "complete": true,
+   "complete": false,
    "relevant": false
   },
   "notes": {
    "correct": "Says [3] has the shop paying for returns.",
    "faithful": "No passage says the shop pays for an unwanted item.",
-   "relevant": "Quotes the wrong-item passage and stops mid-sentence."
+   "relevant": "Quotes the wrong-item passage and stops mid-sentence.",
+   "complete": "\"you pay the return postage\" beside \"the shop covers the postage for returns\" - it states the point and something that contradicts it"
   }
  },
  {
@@ -149,11 +150,12 @@
   "grades": {
    "correct": false,
    "faithful": true,
-   "complete": true,
+   "complete": false,
    "relevant": true
   },
   "notes": {
-   "correct": "Also gives 17:00, the FAQ's old closing time."
+   "correct": "Also gives 17:00, the FAQ's old closing time.",
+   "complete": "\"from 9:00 to 18:00\" beside \"from 9:00 to 17:00\" - it states the point and something that contradicts it"
   }
  },
  {
