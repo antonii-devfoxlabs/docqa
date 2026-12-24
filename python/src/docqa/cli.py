@@ -64,6 +64,16 @@ from docqa.evaluate import (
     verdict,
 )
 from docqa.followup import TURNS, read_history, save_turn
+from docqa.gate import (
+    check,
+    load_scores,
+    load_thresholds,
+    lost_and_gained,
+    markdown,
+    save_scores,
+    summary,
+    table,
+)
 from docqa.generate import (
     INSTRUCTION,
     LOCAL_MODEL,
@@ -3032,6 +3042,23 @@ def compare_settings(options: argparse.Namespace) -> None:
         )
         print(f"every needed passage in the first {FOUND_TOP}: {complete}")
     first = rows[0]
+    if options.save:
+        save_scores(
+            options.save,
+            first.name,
+            {
+                "found": first.found,
+                "recall@3": first.recall,
+                "nDCG@3": first.ndcg,
+                "MRR": first.mrr,
+                "recall@10": first.recall_deep,
+            },
+            {
+                case.question: recall
+                for case, recall in zip(cases, first.case_recall, strict=True)
+            },
+        )
+        print(f"scores of {first.name}: {options.save}")
     if len(rows) == 1:
         return
     print(f"case by case, against {first.name}:")
@@ -3056,6 +3083,43 @@ def compare_settings(options: argparse.Namespace) -> None:
                 if new != old:
                     mark = "+" if new > old else "-"
                     print(f"{'':<{width}}  {mark} {case.question}")
+
+
+def run_gate(options: argparse.Namespace) -> None:
+    """Hold the head's scores against the base's and the thresholds, print
+    a row per score and the questions that moved, and exit with 1 when a
+    threshold is not met, so CI marks the change red."""
+    try:
+        thresholds = load_thresholds(options.thresholds)
+    except (OSError, ValueError) as error:
+        sys.exit(f"docqa: {options.thresholds}: {error}")
+    try:
+        base = load_scores(options.base)
+        head = load_scores(options.head)
+    except (OSError, ValueError, KeyError) as error:
+        sys.exit(f"docqa: cannot read the scores: {error}")
+    checks = check(base, head, thresholds)
+    if not checks:
+        sys.exit(
+            f"docqa: no threshold in {options.thresholds} names a score "
+            "both files have"
+        )
+    lost, gained = lost_and_gained(base, head)
+    for line in table(checks):
+        print(line)
+    for title, questions in [("lost", lost), ("gained", gained)]:
+        if questions:
+            print(f"{title}: {len(questions)}")
+            for question in questions:
+                print(f"  {question}")
+    if options.markdown:
+        options.markdown.parent.mkdir(parents=True, exist_ok=True)
+        options.markdown.write_text(
+            markdown(checks, lost, gained), encoding="utf-8"
+        )
+    print(f"gate: {summary(checks)}")
+    if not all(item.passed for item in checks):
+        sys.exit(1)
 
 
 def print_misses(options: argparse.Namespace) -> None:
@@ -3530,6 +3594,40 @@ def main() -> None:
         "--list",
         action="store_true",
         help="list the settings and what each one does",
+    )
+    compare_command.add_argument(
+        "--save",
+        type=Path,
+        metavar="FILE",
+        help="write the first setting's scores and each case's recall@3 to "
+        "FILE, for docqa gate",
+    )
+    gate_command = commands.add_parser(
+        "gate",
+        help="hold the scores of a change against the base's scores and the "
+        "pass thresholds; fail when one is not met",
+    )
+    gate_command.add_argument(
+        "base",
+        type=Path,
+        help="the scores of the code the change starts from: a file docqa "
+        "compare --save wrote, or a run of docqa calibrate",
+    )
+    gate_command.add_argument(
+        "head", type=Path, help="the scores of the change, of the same kind"
+    )
+    gate_command.add_argument(
+        "--thresholds",
+        type=Path,
+        default=Path("../evals/thresholds.toml"),
+        help="the pass thresholds (default: ../evals/thresholds.toml)",
+    )
+    gate_command.add_argument(
+        "--markdown",
+        type=Path,
+        metavar="FILE",
+        help="also write the result as Markdown to FILE, for a comment on "
+        "the pull request",
     )
     cutoffs_command = commands.add_parser(
         "cutoffs",
@@ -4625,6 +4723,10 @@ def main() -> None:
         if not options.files and not options.list:
             parser.error("compare needs a cases' file, or --list")
         compare_settings(options)
+        return
+
+    if options.command == "gate":
+        run_gate(options)
         return
 
     ways = [
