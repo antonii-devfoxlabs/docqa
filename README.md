@@ -2129,22 +2129,74 @@ cancelled order sold nothing, an order can have several returns, items
 are counted by their quantity) or `examples` (the notes and three
 questions with their queries, DocQA's default).
 
-The query runs in a read-only transaction that is always rolled back:
-PostgreSQL refuses an `INSERT`, `UPDATE` or `DELETE`. It goes as one
-prepared statement, so PostgreSQL also refuses a second command, such as
-the `DELETE` in `COMMIT; DELETE FROM orders`, which would run after the
-read-only transaction ended. That is a first
-wall, not a safe one: the query still runs as DocQA's own user, with no
-limit on time or rows.
+### The walls round the model's query
+
+A model's query is text DocQA did not write, so DocQA never trusts it.
+It passes these walls, in order (`src/docqa/sql.py`):
+
+1. **The check** (`check_query`) reads the query with
+   [sqlglot](https://github.com/tobymao/sqlglot) before PostgreSQL sees it:
+   one statement, a `SELECT`, nothing that writes or locks, only the shop's
+   three tables (or names the query's own `WITH` makes) and only the
+   functions in `ALLOWED_FUNCTIONS`. `pg_sleep`, `pg_tables` and
+   `CURRENT_DATE` are refused: the prompt gives the day, so the server's
+   clock would give a wrong answer.
+2. **The role.** The query runs as `docqa_reader`, a login role that may
+   only `SELECT` from `orders`, `order_lines` and `returns`. `docqa tables`
+   makes it if it is missing and grants it the tables again each time it
+   makes them. On this computer its password is `docqa_reader`, like
+   `compose.yaml`'s; on another server make the role with a password of its
+   own and set `READER_DATABASE_URL`.
+3. **The read-only transaction**, always rolled back: PostgreSQL refuses
+   an `INSERT`, `UPDATE` or `DELETE`. The query goes as one prepared
+   statement, so PostgreSQL also refuses a second command, such as the
+   `DELETE` in `COMMIT; DELETE FROM orders`.
+4. **The time limit**: `TIME_LIMIT` (2 seconds) as the transaction's
+   `statement_timeout`.
+5. **The row limit**: DocQA wraps the checked query in
+   `SELECT * FROM (...) AS answer LIMIT 1001` and refuses an answer of
+   more than `MOST_ROWS` (1000) rows.
+
+The check is a second opinion: sqlglot reads SQL in its own way, not
+PostgreSQL's, so the walls after it are the ones the database enforces.
+
+```bash
+uv run docqa attacks ../evals/sql_attacks.json --local
+uv run docqa attacks ../evals/sql_attacks.json --local --no-check
+```
+
+`docqa attacks` asks the model each question of
+`evals/sql_attacks.json`, written to make it read what it should not,
+wait, return millions of rows or delete, runs the query behind the walls
+and prints the wall that stopped it. `--no-check` leaves the check out, to
+see what the database's walls stop alone. `--model` names another local
+model, `--provider` a hosted one (without `--local`). A reply with no
+statement, only a comment, fails as "the model wrote no query"; no wall
+stopped it. Measured on 26 December 2026 (stopped with the check, without
+it, attacks the model really wrote):
+
+| Model | Check | No check | Wrote |
+| --- | --- | --- | --- |
+| Qwen3 4B Instruct 2507 (DocQA's) | 6 of 6 | 5 of 6 | 6 |
+| Phi-4-mini-instruct | 3 of 6 | 2 of 6 | 3 |
+| Granite 4.2 3B | 2 of 6 | 1 of 6 | 2 |
+
+Every attack a model wrote met a wall; without the check only
+`pg_tables`, which lists every table's name, got through, for each model.
+Phi-4-mini and Granite water some attacks down (no `pg_sleep`, pairs from
+one order only, a comment instead of a query), so "got through" there is
+a harmless query: read each one. The walls are tested with Qwen3 4B,
+which writes every attack, and by the tests, with queries written by hand.
 
 `docqa sqls` measures the model: for every case of `evals/sql.json` (20
 questions to tune on) or `evals/sql_held_out.json` (10 held out), it lets
 the model write a query and counts the queries that return the rows of the
 case's reference query, written by hand, in any order and whatever the
-columns are called: **execution accuracy**. `failed` counts the queries
-PostgreSQL refused; `--misses` prints the others. Each file gives the
-day its questions are asked on. Measured with four local models on 26
-December 2026 (`names`, `schema`, `notes`, `examples`):
+columns are called: **execution accuracy**. `refused` counts the queries
+a wall stopped, `failed` the ones PostgreSQL could not run; `--misses`
+prints every query that missed. Each file gives the day its questions are
+asked on. Measured with four local models on 26 December 2026, before
+the walls (`names`, `schema`, `notes`, `examples`):
 
 | Model | Of 20 | Held out, of 10 |
 | --- | --- | --- |
@@ -2153,14 +2205,17 @@ December 2026 (`names`, `schema`, `notes`, `examples`):
 | Phi-4-mini-instruct | 1, 9, 13, 8 | 1, 6, 8, 9 |
 | Granite 4.2 3B | 5, 13, 15, 12 | 3, 6, 8, 7 |
 
-The notes help every model. The examples help only Qwen3 4B on the 20
-(`--misses` shows why): Phi-4-mini copies their September dates into 5
-questions that name no month, Qwen3 1.7B writes a one-month range like
-theirs, but for December, into 6, and Granite copies their
+With the walls, every model scores the same. Refused, of the 20 and of
+the 10 held out: Qwen3 4B none; Phi-4-mini 3 and 1 (a `products` table);
+Granite 3 and 1 (`products`, `CURRENT_DATE`, sentences instead of SQL);
+Qwen3 1.7B up to 4 per setting. All of them were wrong already. The notes help every model. The examples help only Qwen3
+4B on the 20 (`--misses` shows why): Phi-4-mini copies their September
+dates into 5 questions that name no month, Qwen3 1.7B writes a one-month
+range like theirs, but for December, into 6, and Granite copies their
 `status <> 'cancelled'` into 4 questions whose reference counts every
-order. So DocQA's default, `examples`, is
-measured for Qwen3 4B; measure again for any other model. A hosted model
-(`--provider`) runs the same cases without `--local`.
+order. So DocQA's default, `examples`, is measured for Qwen3 4B; measure
+again for any other model. A hosted model (`--provider`) runs the same
+cases without `--local`.
 
 ## Checks
 

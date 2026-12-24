@@ -5,6 +5,7 @@ from pathlib import Path
 
 import psycopg
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
 
 # The tables, with a note on each column the names alone do not explain.
 # docqa tables runs this SQL, and docqa sql shows it to the model: the
@@ -57,10 +58,13 @@ def plain_schema(schema: str = SCHEMA) -> str:
     return "\n".join(lines)
 
 
-def load_tables(connection: psycopg.Connection, folder: Path) -> list[int]:
+def load_tables(
+    connection: psycopg.Connection, folder: Path, reader: str | None = None
+) -> list[int]:
     """Make the tables again from SCHEMA and fill each from its CSV file in
     folder, in one transaction: other connections see the old tables until
-    it commits. Return how many rows each table got."""
+    it commits. With reader, a connection string, let its role read the
+    tables. Return how many rows each table got."""
     # Only the connection's own schema, the first on its search path: a
     # bare DROP TABLE would find a table of that name further down the
     # path, such as yours in public while the tests run. A name goes into
@@ -85,5 +89,38 @@ def load_tables(connection: psycopg.Connection, folder: Path) -> list[int]:
             with cursor.copy(command) as copy:
                 copy.write(path.read_bytes())
             counts.append(cursor.rowcount)
+    if reader:
+        allow_reader(connection, schema, reader)
     connection.commit()
     return counts
+
+
+def allow_reader(
+    connection: psycopg.Connection, schema: str, reader: str
+) -> None:
+    """Make the reader's role if it is missing, and let it read the
+    shop's tables in schema: SELECT on these three, and nothing on any
+    other table, the passages and their vectors included. A table made
+    again has no grants, so every load gives them again."""
+    login = conninfo_to_dict(reader)
+    role = sql.Identifier(str(login["user"]))
+    found = connection.execute(
+        "SELECT 1 FROM pg_roles WHERE rolname = %s", (login["user"],)
+    ).fetchone()
+    if found is None:
+        connection.execute(
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                role, sql.Literal(str(login.get("password", "")))
+            )
+        )
+    connection.execute(
+        sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
+            sql.Identifier(schema), role
+        )
+    )
+    tables = sql.SQL(", ").join(
+        sql.Identifier(schema, table) for table in TABLES
+    )
+    connection.execute(
+        sql.SQL("GRANT SELECT ON {} TO {}").format(tables, role)
+    )

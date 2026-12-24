@@ -9,12 +9,19 @@ import numpy
 import psycopg
 from pgvector.psycopg import register_vector
 from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
 from docqa.ingest import Passage
 
 # The database compose.yaml starts on this computer. Set DATABASE_URL to
 # use another one, and keep its password in your .env file.
 LOCAL_URL = "postgresql://docqa:docqa@localhost:5433/docqa"
+
+# The role a model's query runs as: it logs in on its own and may read the
+# shop's tables, nothing else. docqa tables makes it. On another server,
+# make it there with a password of its own, and set READER_DATABASE_URL.
+READER = "docqa_reader"
+READER_LOCAL_PASSWORD = "docqa_reader"
 
 # Each table docqa db builds, and the indexes PostgreSQL names after it.
 # A search reads the live tables, "passages" and "children". docqa db
@@ -80,6 +87,15 @@ LIMIT %(k)s
 def database_url() -> str:
     """DATABASE_URL if it is set, or the database on this computer."""
     return os.environ.get("DATABASE_URL", "").strip() or LOCAL_URL
+
+
+def reader_url() -> str:
+    """READER_DATABASE_URL if it is set, or DocQA's database with the
+    reader role's name and password in place of DocQA's own."""
+    url = os.environ.get("READER_DATABASE_URL", "").strip()
+    return url or make_conninfo(
+        database_url(), user=READER, password=READER_LOCAL_PASSWORD
+    )
 
 
 def create_tables(connection: psycopg.Connection, suffix: str = LIVE) -> None:
