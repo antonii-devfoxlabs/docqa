@@ -2,10 +2,12 @@ import pytest
 
 from docqa.ingest import Metadata, Passage
 from docqa.judge import (
+    CALIBRATED,
     PASS_SCORE,
     RULES,
     Judgement,
     Material,
+    as_grading,
     build_prompt,
     build_whole_prompt,
     judge_answer,
@@ -239,3 +241,60 @@ def test_reason_for_one_criterion_and_not_for_all_four() -> None:
     ]
     assert reason_for(judgements, "complete") == "no watts."
     assert reason_for(judgements, "all four") is None
+
+
+def test_the_calibrated_style_takes_the_calibrated_rules() -> None:
+    for name in NAMES:
+        prompt = build_prompt(BY_NAME[name], MATERIAL, "calibrated")
+        assert CALIBRATED[name] in prompt
+        assert f"An answer that passes: {BY_NAME[name].passes}" in prompt
+    # Only faithful and relevant were changed by the calibration.
+    changed = [name for name in NAMES if CALIBRATED[name] != RULES[name]]
+    assert changed == ["faithful", "relevant"]
+
+
+def test_the_calibrated_style_shows_the_passages_dates() -> None:
+    # The examples style shows no date, so a judge could not check a
+    # claim about one ("[2] was last updated on ...").
+    examples = build_prompt(BY_NAME["faithful"], MATERIAL, "examples")
+    calibrated = build_prompt(BY_NAME["faithful"], MATERIAL, "calibrated")
+    assert "2026-12-01" not in examples
+    assert (
+        "[1] returns-policy.md, Returns policy, 2026-12-01\nUnused items\n"
+        "Within 60 days." in calibrated
+    )
+    correct = build_prompt(BY_NAME["correct"], MATERIAL, "calibrated")
+    assert (
+        "Reference passages:\n[1] returns-policy.md, Returns policy, "
+        "2026-12-01" in correct
+    )
+
+
+def test_as_grading_turns_the_judges_replies_into_a_grading() -> None:
+    judgements = [
+        Judgement("correct", "Reason: true.\nGrade: yes", True),
+        Judgement("faithful", "Reason: true.\nGrade: yes", True),
+        Judgement("complete", "Reason: no box.\nGrade: no", False),
+        Judgement("relevant", "Reason: on topic.\nGrade: yes", True),
+    ]
+    grading = as_grading("Q?", "A.", judgements)
+    assert grading == Grading(
+        "Q?",
+        "A.",
+        {
+            "correct": True,
+            "faithful": True,
+            "complete": False,
+            "relevant": True,
+        },
+        {"complete": "no box."},
+    )
+
+
+def test_as_grading_leaves_out_an_answer_with_no_grade() -> None:
+    judgements = [
+        Judgement(name, "Reason: fine.\nGrade: yes", True) for name in NAMES
+    ]
+    judgements[1] = Judgement("faithful", "It depends.", None)
+    assert as_grading("Q?", "A.", judgements) is None
+    assert as_grading("Q?", "A.", judgements[:2]) is None
