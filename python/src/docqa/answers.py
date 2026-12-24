@@ -2,6 +2,7 @@
 answer, a prompt should not make the model refuse. On a question they do
 not answer, it should make the model say so, in words code can count."""
 
+import gc
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -138,6 +139,18 @@ def answers_path(folder: Path, generator_name: str) -> Path:
     return folder / ".docqa" / "answers" / f"{name}.json"
 
 
+def free_memory() -> None:
+    """Give back the memory of models nothing points to any more."""
+    gc.collect()
+    # Imported here, so the tests, which load no model, never need it.
+    import torch
+
+    # The chip's graphics part keeps freed memory for later unless it is
+    # told to give it back.
+    if torch.backends.mps.is_available():
+        torch.mps.empty_cache()
+
+
 class Answerer:
     """Qwen3's answers to a system prompt and a user message, saved in a
     file beside the store, so a second run asks the model nothing new.
@@ -170,6 +183,16 @@ class Answerer:
             self.saved[key] = reply(self.generator, message, tokens, system)
             self.written += 1
         return self.saved[key]
+
+    def unload(self) -> None:
+        """Save the answers and let go of the model, so the next model
+        has its memory. Two models of 4 billion parameters do not fit
+        in 16 GB beside each other."""
+        self.save()
+        if self.generator is None:
+            return
+        self.generator = None
+        free_memory()
 
     def save(self) -> None:
         """Write the answers to the file, if any is new."""
