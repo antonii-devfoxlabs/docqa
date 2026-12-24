@@ -1865,10 +1865,41 @@ kappa against `grades.json` (graders: `grader-1.json` against
 
 On the check half the calibrated judge grades complete (0.63); correct,
 faithful and relevant stay by hand. Faithful's gain on the tune half did
-not carry to the check half, and on relevant the judge still caught 1 of
-the 5 failures there. The check half holds few failures (2 on correct, 3
-on faithful), so one answer moves its kappa a lot: label more answers
-before you trust a verdict near the bar.
+not carry to the check half: it came from three answers the new rule
+was not about (two newly failed, one newly passed), and the judge still
+passes both answers that make a false claim about a passage's date. On
+relevant the judge caught only 1 of the 5 failures there. The check half
+holds few failures (2 on correct, 3 on faithful), so one answer moves
+its kappa a lot: label more answers before you trust a verdict near the
+bar.
+
+The same runs with two judges from other publishers, `--judge
+microsoft/Phi-4-mini-instruct` and `--judge ibm-granite/granite-4.2-3b`,
+on 25 December 2026. Granite 4.2 3B, kappa against `grades.json`:
+
+| criterion | examples, all | examples, tune | calibrated, tune | examples, check | calibrated, check |
+| --------- | ------------- | -------------- | ---------------- | --------------- | ----------------- |
+| correct   | 0.46          | 0.50           | 0.29             | 0.43            | 0.26              |
+| faithful  | 0.37          | 0.40           | 0.61             | 0.33            | 0.33              |
+| complete  | 0.35          | 0.53           | 0.53             | 0.22            | 0.22              |
+| relevant  | 0.06          | -0.05          | 0.05             | 0.17            | -0.19             |
+| all four  | 0.28          | 0.45           | 0.45             | 0.21            | 0.28              |
+
+Granite errs the other way from Qwen: it catches most failures (on all
+49, faithful 8 of 9 and complete 17 of 18) and fails many good answers
+(complete keeps 14 of 30). No criterion reaches the bar on the check
+half. Its faithful gain on the tune half (0.40 to 0.61, 0.606 before
+rounding) is gone on the check half, as Qwen's was. Some of its catches
+come with a wrong reason, so read the notes in its file, not only the
+counts. Phi-4-mini-instruct gives all four grades on only 3 of the 49
+answers in the examples style, and on 2 of 25 and 1 of 24 in the
+calibrated style; `calibrate` leaves out an answer with a missing grade,
+so this judge cannot be calibrated until its replies keep the format.
+
+The calibrated rules were written from Qwen's tune half: a prompt is
+tuned for one judge, so calibrate another judge from its own tune half.
+A hosted judge runs the same commands with `--hosted --provider
+anthropic|google|openai`; no hosted numbers are given here.
 
 ## Checks
 
