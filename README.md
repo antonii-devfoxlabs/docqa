@@ -2130,7 +2130,10 @@ are counted by their quantity) or `examples` (the notes and three
 questions with their queries, DocQA's default).
 
 The query runs in a read-only transaction that is always rolled back:
-PostgreSQL refuses an `INSERT`, `UPDATE` or `DELETE`. That is a first
+PostgreSQL refuses an `INSERT`, `UPDATE` or `DELETE`. It goes as one
+prepared statement, so PostgreSQL also refuses a second command, such as
+the `DELETE` in `COMMIT; DELETE FROM orders`, which would run after the
+read-only transaction ended. That is a first
 wall, not a safe one: the query still runs as DocQA's own user, with no
 limit on time or rows.
 
@@ -2140,9 +2143,24 @@ the model write a query and counts the queries that return the rows of the
 case's reference query, written by hand, in any order and whatever the
 columns are called: **execution accuracy**. `failed` counts the queries
 PostgreSQL refused; `--misses` prints the others. Each file gives the
-day its questions are asked on. On 24 December 2026, with Qwen3 4B
-Instruct: `names` 2 of 20, `schema` 12, `notes` 14, `examples` 16; on the
-held-out cases 1, 7, 8 and 10 of 10. Qwen3 1.7B: 3, 5, 10 and 7 of 20.
+day its questions are asked on. Measured with four local models on 26
+December 2026 (`names`, `schema`, `notes`, `examples`):
+
+| Model | Of 20 | Held out, of 10 |
+| --- | --- | --- |
+| Qwen3 4B Instruct 2507 (DocQA's) | 2, 12, 14, 16 | 2, 7, 8, 8 |
+| Qwen3 1.7B | 3, 5, 10, 7 | 2, 3, 5, 6 |
+| Phi-4-mini-instruct | 1, 9, 13, 8 | 1, 6, 8, 9 |
+| Granite 4.2 3B | 5, 13, 15, 12 | 3, 6, 8, 7 |
+
+The notes help every model. The examples help only Qwen3 4B on the 20
+(`--misses` shows why): Phi-4-mini copies their September dates into 5
+questions that name no month, Qwen3 1.7B writes a one-month range like
+theirs, but for December, into 6, and Granite copies their
+`status <> 'cancelled'` into 4 questions whose reference counts every
+order. So DocQA's default, `examples`, is
+measured for Qwen3 4B; measure again for any other model. A hosted model
+(`--provider`) runs the same cases without `--local`.
 
 ## Checks
 
