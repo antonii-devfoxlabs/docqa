@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -3907,7 +3908,9 @@ def test_calibrate_puts_the_judge_beside_the_labels_and_the_graders(
     capsys.readouterr()
     command = [*arguments, "--graders", str(grades), str(other)]
     run(monkeypatch, "calibrate", *command, "--differ")
-    assert capsys.readouterr().out.splitlines() == [
+    *lines, version = capsys.readouterr().out.splitlines()
+    assert re.fullmatch(r"version: [0-9a-f]{12}", version)
+    assert lines == [
         "style: calibrated",
         "part all: 2 of 2 answers, 0 with no label, 0 with no judge grade",
         "",
@@ -3939,7 +3942,7 @@ def test_calibrate_puts_the_judge_beside_the_labels_and_the_graders(
         "label, 0 with no judge grade\n"
     )
     assert "graders" not in out
-    assert out.endswith("4 judgements, 0 new\n")
+    assert "4 judgements, 0 new\nversion: " in out
     # A reply with no grade leaves its answer out, counted. The examples
     # style asks other prompts, so the judge is asked again.
     monkeypatch.setattr("docqa.answers.reply", reply)
@@ -3959,6 +3962,101 @@ def test_calibrate_puts_the_judge_beside_the_labels_and_the_graders(
     )
     assert "relevant       -  0 of 0  1 of 1  by hand" in out
     assert "verdict: the judge grades it from a kappa of 0.0" in out
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_calibrate_saves_its_versions_and_versions_says_what_changed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    monkeypatch.setattr("docqa.answers.reply", judge_reply)
+    # The tests download no model: every model gets the same revision.
+    monkeypatch.setattr(
+        "docqa.versions.model_revision", lambda name: "a1b2c3d4e5f6" * 4
+    )
+    first, second, third = (tmp_path / f"v{n}.json" for n in (1, 2, 3))
+    run(monkeypatch, "calibrate", *arguments, "--versions", str(first))
+    out = capsys.readouterr().out
+    saved = json.loads(first.read_text(encoding="utf-8"))
+    assert out.endswith(
+        f"version: {saved['version'][:12]}\nversions: {first} (11 parts)\n"
+    )
+    run(monkeypatch, "versions", str(first))
+    shown = capsys.readouterr().out.splitlines()
+    assert shown[0] == f"version: {saved['version'][:12]}"
+    assert shown[2].split() == ["part", "kind", "fingerprint", "what"]
+    assert [line.split()[0] for line in shown[3:6]] == [
+        "questions",
+        "labels",
+        "documents",
+    ]
+    assert "Qwen/Qwen3-4B-Instruct-2507 at a1b2c3d4e5f6" in shown[9]
+    assert shown[-1] == (
+        "settings: answer_tokens 150, judge_tokens 120, min_kappa 0.61, "
+        "part all, passages 3, search rerank, seed 1"
+    )
+    # Another style changes only the judge's prompt: the style is no
+    # setting of its own.
+    run(
+        monkeypatch,
+        "calibrate",
+        *arguments,
+        "--style",
+        "examples",
+        "--versions",
+        str(second),
+    )
+    capsys.readouterr()
+    run(monkeypatch, "versions", str(first), str(second))
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("first: ") and lines[0].endswith(str(first))
+    assert lines[3:] == [
+        "part          kind    first         second",
+        "judge prompt  prompt  "
+        + f"{saved['parts'][4]['fingerprint'][:12]}  "
+        + json.loads(second.read_text(encoding="utf-8"))["parts"][4][
+            "fingerprint"
+        ][:12],
+        "1 of 11 parts differ",
+    ]
+    # A regraded label and a new seed: the labels and the settings.
+    grades = Path(arguments[2])
+    labels = json.loads(grades.read_text(encoding="utf-8"))
+    labels[1]["grades"]["relevant"] = False
+    grades.write_text(json.dumps(labels), encoding="utf-8")
+    run(
+        monkeypatch,
+        "calibrate",
+        *arguments,
+        "--seed",
+        "2",
+        "--versions",
+        str(third),
+    )
+    capsys.readouterr()
+    run(monkeypatch, "versions", str(first), str(third))
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split()[0] for line in lines[4:6]] == ["labels", "settings"]
+    assert lines[6:] == ["2 of 11 parts differ", "setting seed: 1 -> 2"]
+    # The same run twice is the same version.
+    run(monkeypatch, "versions", str(first), str(first))
+    assert capsys.readouterr().out.endswith("same version: no part differs\n")
+
+
+def test_versions_refuses_three_files_and_a_file_of_something_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = tmp_path / "grades.json"
+    other.write_text("[]", encoding="utf-8")
+    with pytest.raises(SystemExit, match="one file or two"):
+        run(monkeypatch, "versions", str(other), str(other), str(other))
+    with pytest.raises(SystemExit, match="is not a file of versions"):
+        run(monkeypatch, "versions", str(other))
+    with pytest.raises(SystemExit, match="cannot read"):
+        run(monkeypatch, "versions", str(tmp_path / "missing.json"))
 
 
 @pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
