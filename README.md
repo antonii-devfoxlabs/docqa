@@ -2154,6 +2154,63 @@ asked on. On 24 December 2026, with Qwen3 4B Instruct: `names` 2 of 20,
 2, 7, 8 and 8 of 10. Qwen3 1.7B: 3, 5, 10 and 7 of 20; the walls refused
 up to 4 of its queries, all of them wrong already.
 
+## Text, tables or both: `docqa ask --tables` and `docqa places`
+
+Some questions are answered by a passage, some by a count over the
+shop's tables, and some need both: "How many orders went to Norway, and
+can the shop refund customs charges?" holds one of each, and "How many
+orders went to countries whose customers may pay customs charges?" needs
+the shipping page to know which countries to count.
+
+```bash
+uv run docqa ask "How many orders went to Norway, and can the shop refund customs charges?" \
+  --tables --rerank --reader staff --local --today 2026-12-01
+```
+
+`--tables` lets `PLACER`, the router's model (Qwen3 1.7B), choose the
+question's place first (`src/docqa/where.py`): `tables`, `text` or
+`both`, from the probability of each name's first token, as `--route`
+does for the parts of the documents. The instruction lists the places in
+`ORDER`; below `SURE` (0.5) the place is `both`. Then:
+
+- **tables**: the query path of `docqa sql`, behind every wall;
+- **text**: the search and answer of `ask`, as without `--tables`;
+- **both**: the search first, then a query written with the passages it
+  found (`build_query_prompt`; they name the countries, the products, the
+  rules), with every column the model only typed dropped (`data_only`),
+  run behind every wall. Its rows become one more passage, dated
+  `--today`, cited as `the shop's tables`. When a wall stops the query,
+  the answer reads the passages alone.
+
+Only staff may query the tables (`TABLE_READERS`): a customer's question
+always goes to the text, and no model is asked. `place:` on stderr says
+what was chosen.
+
+```bash
+uv run docqa places ../evals/questions.json ../evals/held_out.json \
+  ../evals/several.json ../evals/sql.json ../evals/sql_held_out.json \
+  ../evals/both.json
+```
+
+`docqa places` chooses the place of every case, as staff ask it: a case
+with a reference query and labelled passages belongs in both places
+(`evals/both.json`, 12 cases written for the course), a case with a query
+only in the tables, any other in the text. It prints how many of each
+went to each place, the totals at three thresholds, and every question
+sent to a wrong place. `--order text,tables,both` lists the places in
+another order. On 24 December 2026, sure at 0.5: 110 of 131 to the right
+place, 15 to both instead, 6 to a wrong place; with the text listed
+first, the same words gave 62, 45 and 24. Sure at 0.9 sent 8 more
+questions to both and saved one from a wrong place; both is not free (a
+query beside a text question, passages beside a tables question), so
+`SURE` is 0.5.
+
+`docqa sqls --passages` searches each question first, as staff, and
+shows the model the first 3 passages beside the tables. On 24 December
+2026, with Qwen3 4B Instruct: `evals/both.json` 1 of 12 without the
+passages, 8 with them; `evals/sql.json` 16 of 20 without, 14 with. So
+the passages go only to a question placed in both.
+
 ## Checks
 
 ```bash
