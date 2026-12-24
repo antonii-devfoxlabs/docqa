@@ -4005,6 +4005,39 @@ def test_calibrate_puts_the_judge_beside_the_labels_and_the_graders(
 
 
 @pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_calibrate_tokens_counts_what_the_judge_is_sent_and_gives_back(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    monkeypatch.setattr("docqa.answers.reply", judge_reply)
+    # Words stand in for tokens, so no tokenizer is downloaded.
+    monkeypatch.setattr(
+        "docqa.cost.tokenizer_count",
+        lambda name: lambda text: len(text.split()),
+    )
+    capsys.readouterr()
+    run(monkeypatch, "calibrate", *arguments, "--tokens")
+    first = capsys.readouterr().out
+    [line] = [row for row in first.splitlines() if row.startswith("tokens")]
+    assert re.fullmatch(
+        r"tokens: 8 calls, [\d,]+ sent, [\d,]+ got back, counted with "
+        r"Qwen/Qwen3-4B-Instruct-2507's tokenizer",
+        line,
+    )
+    # From the saved replies the run is free here, but a hosted judge saves
+    # nothing: the count is the same, as its bill would be.
+    run(monkeypatch, "calibrate", *arguments, "--tokens")
+    second = capsys.readouterr().out
+    assert "8 judgements, 0 new" in second
+    assert line in second.splitlines()
+    run(monkeypatch, "calibrate", *arguments)
+    assert "tokens:" not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
 def test_calibrate_saves_its_versions_and_versions_says_what_changed(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
