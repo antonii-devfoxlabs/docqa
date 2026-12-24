@@ -1925,6 +1925,55 @@ back, with the local judge's tokenizer, so you can work out what a run
 would cost on a hosted model before you make one paid call. A reply read
 from the saved replies counts too: a hosted judge saves nothing.
 
+## Questions about the tables: `docqa sql`
+
+Some questions are not answered by any passage: "How many orders were
+returned last month?" needs a count over the shop's orders. `data/` holds
+three CSV files, written for the course: 357 orders placed from 1
+September to 30 November 2026, their 518 order lines, and 32 returns.
+
+```bash
+uv run docqa tables ../data
+uv run docqa sql "How many orders were returned last month?" --local
+uv run docqa sqls ../evals/sql.json --local \
+  --setting names --setting schema --setting notes --setting examples
+```
+
+`docqa tables` makes the tables `orders`, `order_lines` and `returns` in
+the database of `compose.yaml` from `SCHEMA` in `src/docqa/tables.py`, and
+fills them from the CSV files, in one transaction. Run it again after the
+files change: it makes the tables again.
+
+`docqa sql` is text-to-SQL (`src/docqa/sql.py`): a model reads the tables
+and writes one PostgreSQL query for the question, DocQA runs it, prints
+the query and its rows, and the model answers in one sentence from those
+rows. `--local` writes with Qwen3 4B Instruct on this computer, its
+replies saved with the judge's in `documents/.docqa/answers/`; without it,
+Claude Haiku 5.5 writes through Anthropic's SDK and needs
+`ANTHROPIC_API_KEY`. `--model` picks another local model. The prompt
+gives today's date (`--today`, default today), so "last month" means
+something. `--setting` says what the prompt tells the model about the
+tables: `names` (only their names), `schema` (their columns and types),
+`notes` (`SCHEMA` with its notes, which say what the names do not: a
+cancelled order sold nothing, an order can have several returns, items
+are counted by their quantity) or `examples` (the notes and three
+questions with their queries, DocQA's default).
+
+The query runs in a read-only transaction that is always rolled back:
+PostgreSQL refuses an `INSERT`, `UPDATE` or `DELETE`. That is a first
+wall, not a safe one: the query still runs as DocQA's own user, with no
+limit on time or rows.
+
+`docqa sqls` measures the model: for every case of `evals/sql.json` (20
+questions to tune on) or `evals/sql_held_out.json` (10 held out), it lets
+the model write a query and counts the queries that return the rows of the
+case's reference query, written by hand, in any order and whatever the
+columns are called: **execution accuracy**. `failed` counts the queries
+PostgreSQL refused; `--misses` prints the others. Each file gives the
+day its questions are asked on. On 24 December 2026, with Qwen3 4B
+Instruct: `names` 2 of 20, `schema` 12, `notes` 14, `examples` 16; on the
+held-out cases 1, 7, 8 and 10 of 10. Qwen3 1.7B: 3, 5, 10 and 7 of 20.
+
 ## Checks
 
 ```bash
@@ -1939,8 +1988,8 @@ use a stand-in model, so they download nothing. Ingest scores the
 transcript's gaps with Granite; the tests read the scores it
 gave from `tests/talk_scores.json` instead. Record them again with
 `uv run python tests/record_scores.py` when the transcript, `GRANITE` or
-`WINDOW` changes. The tests in `tests/test_database.py` need the database
-of `compose.yaml` and are skipped when it is not running; each works in a
-schema of its own and drops it, so your own `passages` table is never
-touched. GitHub Actions runs the same checks on every push, with the same
+`WINDOW` changes. The tests in `tests/test_database.py` and
+`tests/test_sql.py` need the database of `compose.yaml` and are skipped
+when it is not running; each works in a schema of its own and drops it,
+so your own tables are never touched. GitHub Actions runs the same checks on every push, with the same
 database.
