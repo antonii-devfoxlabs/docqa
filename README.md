@@ -2217,6 +2217,98 @@ order. So DocQA's default, `examples`, is measured for Qwen3 4B; measure
 again for any other model. A hosted model (`--provider`) runs the same
 cases without `--local`.
 
+## Text, tables or both: `docqa ask --tables` and `docqa places`
+
+Some questions are answered by a passage, some by a count over the
+shop's tables, and some need both: "How many orders went to Norway, and
+can the shop refund customs charges?" holds one of each, and "How many
+orders went to countries whose customers may pay customs charges?" needs
+the shipping page to know which countries to count.
+
+```bash
+uv run docqa ask "How many orders went to Norway, and can the shop refund customs charges?" \
+  --tables --rerank --reader staff --local --today 2026-12-01
+```
+
+`--tables` lets `PLACER`, the router's model (Qwen3 1.7B), choose the
+question's place first (`src/docqa/where.py`): `tables`, `text` or
+`both`, from the probability of each name's first token, as `--route`
+does for the parts of the documents. The instruction lists the places in
+`ORDER`; below `SURE` (0.5) the place is `both`. Then:
+
+- **tables**: the query path of `docqa sql`, behind every wall;
+- **text**: the search and answer of `ask`, as without `--tables`;
+- **both**: the search first, then a query written with the passages it
+  found (`build_query_prompt`; they name the countries, the products, the
+  rules), with every column the model only typed dropped (`data_only`),
+  run behind every wall. Its rows become one more passage, dated
+  `--today`, cited as `the shop's tables`. When a wall stops the query,
+  the answer reads the passages alone.
+
+Only staff may query the tables (`TABLE_READERS`): a customer's question
+always goes to the text, and no model is asked. `place:` on stderr says
+what was chosen.
+
+Without `--local`, a hosted model writes the query and the answer:
+`--provider anthropic` (the default), `google` or `openai`, each the model
+in `HOSTED` of `src/docqa/providers.py`, with the key in `KEYS`, as for
+`docqa sql`. The place is still chosen on this computer.
+
+```bash
+uv run docqa ask "How many orders were cancelled?" \
+  --tables --rerank --reader staff --provider google --today 2026-12-01
+```
+
+```bash
+uv run docqa places ../evals/questions.json ../evals/held_out.json \
+  ../evals/several.json ../evals/sql.json ../evals/sql_held_out.json \
+  ../evals/both.json
+```
+
+`docqa places` chooses the place of every case, as staff ask it: a case
+with a reference query and labelled passages belongs in both places
+(`evals/both.json`, 12 cases written for the course), a case with a query
+only in the tables, any other in the text. It prints how many of each
+went to each place, the totals at three thresholds, and every question
+sent to a wrong place. `--order text,tables,both` lists the places in
+another order, and `--model` lets another model decide; each model's
+scores are saved apart. The placer is loaded with two bytes a weight
+(`PLACER_DTYPE`), so a 4 B model fits in about 8 GB.
+
+On 26 December 2026 (M2 Pro), sure at 0.5, right place / both instead /
+wrong place of 131:
+
+| Placer                 | Tables first   | Text first     |
+| ---------------------- | -------------- | -------------- |
+| Qwen3 1.7B (`PLACER`)  | 109 / 12 / 10  | 68 / 35 / 28   |
+| Qwen3 4B Instruct 2507 | 110 / 18 / 3   | 29 / 100 / 2   |
+| Phi-4-mini-instruct    | 68 / 31 / 32   | 31 / 99 / 1    |
+| Granite 4.2 3B         | 107 / 21 / 3   | 26 / 105 / 0   |
+
+The tables-first `ORDER` wins for every model. Every model sent "How many
+orders went to countries whose customers may pay customs charges?" to the
+tables, where no search names the countries. Phi-4-mini never chose both.
+Sure at 0.9 sent 7 more of Qwen3 1.7B's questions to both and saved 5
+from a wrong place (Granite: 26 more, 3 saved; Qwen3 4B: 4 more, none);
+both is not free (a query beside a text question, passages beside a
+tables question: "How many orders were cancelled?" lost its answer in
+both), so `SURE` is 0.5.
+
+`docqa sqls --passages` searches each question first, as staff, and
+shows the model the first 3 passages beside the tables. Right queries on
+26 December 2026, without / with the passages (`sql.json` without them
+from `docqa sql` above):
+
+| Query writer           | `evals/both.json`, of 12 | `evals/sql.json`, of 20 |
+| ---------------------- | ------------------------ | ----------------------- |
+| Qwen3 4B Instruct 2507 | 1 / 8                    | 16 / 14                 |
+| Phi-4-mini-instruct    | 0 / 2                    | 8 / 9                   |
+| Granite 4.2 3B         | 1 / 1                    | 12 / 9                  |
+
+The passages never cost a both question, and they cost the tables
+questions of two writers of three, DocQA's own among them. So the
+passages go only to a question placed in both.
+
 ## Checks
 
 ```bash
