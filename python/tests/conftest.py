@@ -139,22 +139,34 @@ def router_calls(
 ) -> list[tuple[str, list[str]]]:
     """Routing asks a generator model for each label's probability. In
     the tests, no model is loaded: a question that names a label gets it
-    at 0.95, or at 0.6 when it also says "maybe"; any other question gets
-    none at 0.97. Every (question, labels) scored is kept."""
+    at 0.95, at 0.6 when it also says "maybe", or at 0.4 when it says
+    "unsure"; any other question gets
+    none at 0.97, or the first label when none is not offered. Every
+    (question, labels) scored is kept."""
     calls: list[tuple[str, list[str]]] = []
 
-    def label_scores(
-        generator: object, question: str, labels: list[str]
+    def prompt_scores(
+        generator: object, prompt: str, labels: list[str]
     ) -> dict[str, float]:
+        question = prompt.rsplit("Question: ", 1)[1]
         calls.append((question, labels))
         named = [label for label in labels if label in question.lower()]
-        best = named[0] if named else route.NONE
-        top = 0.97 if not named else 0.6 if "maybe" in question else 0.95
+        unnamed = route.NONE if route.NONE in labels else labels[0]
+        best = named[0] if named else unnamed
+        top = (
+            0.97
+            if not named
+            else 0.4
+            if "unsure" in question
+            else 0.6
+            if "maybe" in question
+            else 0.95
+        )
         rest = (1 - top) / (len(labels) - 1)
         return {label: top if label == best else rest for label in labels}
 
     monkeypatch.setattr(route, "load_router", lambda name="": None)
-    monkeypatch.setattr(route, "label_scores", label_scores)
+    monkeypatch.setattr(route, "prompt_scores", prompt_scores)
     return calls
 
 
