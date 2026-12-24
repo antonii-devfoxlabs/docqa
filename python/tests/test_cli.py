@@ -4120,6 +4120,121 @@ def test_another_judge_changes_only_the_judge_model_part(
         assert lines[5:] == ["1 of 11 parts differ"]
 
 
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_calibrate_keeps_runs_and_runs_lists_and_compares_them(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    monkeypatch.setattr("docqa.answers.reply", judge_reply)
+    monkeypatch.setattr(
+        "docqa.versions.model_revision", lambda name: "a1b2c3d4e5f6" * 4
+    )
+    folder = tmp_path / "runs"
+    capsys.readouterr()
+    run(monkeypatch, "runs", str(folder))
+    assert capsys.readouterr().out == f"no runs in {folder}\n"
+    run(
+        monkeypatch,
+        "calibrate",
+        *arguments,
+        "--runs",
+        str(folder),
+        "--note",
+        "first labels",
+    )
+    out = capsys.readouterr().out
+    assert out.endswith(f"run 1: {folder / '001.json'}\n")
+    saved = json.loads((folder / "001.json").read_text(encoding="utf-8"))
+    assert saved["note"] == "first labels"
+    assert saved["command"] == "calibrate"
+    assert saved["scores"]["complete"] == {
+        "kappa": None,
+        "caught": 2,
+        "failures": 2,
+        "kept": 0,
+        "passes": 0,
+        "verdict": "by hand",
+    }
+    assert [answer["question"] for answer in saved["answers"]] == [
+        "How many days do I have to return an unused mug?",
+        "complaints email",
+    ]
+    assert saved["answers"][1]["judge"]["relevant"] is True
+    # The labels fail the second answer on relevant now: the judge, which
+    # passes it, no longer agrees there. Only the labels part differs.
+    grades = Path(arguments[2])
+    labels = json.loads(grades.read_text(encoding="utf-8"))
+    labels[1]["grades"]["relevant"] = False
+    grades.write_text(json.dumps(labels), encoding="utf-8")
+    run(monkeypatch, "calibrate", *arguments, "--runs", str(folder))
+    assert capsys.readouterr().out.endswith(f"run 2: {folder / '002.json'}\n")
+    run(monkeypatch, "runs", str(folder))
+    listed = capsys.readouterr().out.splitlines()
+    assert listed[0].split() == [
+        "run",
+        "when",
+        "version",
+        "note",
+        "correct",
+        "faithful",
+        "complete",
+        "relevant",
+    ]
+    assert listed[1].split()[4:] == ["first", "labels", "-", "-", "-", "-"]
+    assert listed[2].split()[4:] == ["-", "-", "-", "-", "0.00"]
+    assert listed[3] == "kappa of the judge against the labels, per criterion"
+    run(monkeypatch, "runs", str(folder), "1", "2")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("first:  run 1  ")
+    assert lines[0].endswith("  first labels")
+    assert lines[1].startswith("second: run 2  ")
+    assert lines[3].split() == ["part", "kind", "first", "second"]
+    assert lines[4].split()[:2] == ["labels", "data"]
+    assert lines[5:] == [
+        "1 of 11 parts differ",
+        "",
+        "2 answers in both runs, 0 only in the first, 0 only in the second",
+        "",
+        "criterion  first  second  change  fixed  broken",
+        "correct        -       -       -      0       0",
+        "faithful       -       -       -      0       0",
+        "complete       -       -       -      0       0",
+        "relevant       -    0.00       -      0       1",
+        "all four       -       -       -      0       0",
+        "fixed: the judge and the labels disagreed in the first run and "
+        "agree in the second; broken: the other way round",
+        "",
+        "relevant, broken: 1",
+        "  complaints email",
+        "    labels yes -> no, judge yes",
+    ]
+    # The same run twice: nothing differs and nothing moved.
+    run(monkeypatch, "runs", str(folder), "2", "2", "--criterion", "faithful")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[2] == "same version: no part differs"
+    assert lines[-1].startswith("fixed: the judge and the labels")
+    # docqa versions reads a run, as it reads a file of versions.
+    run(monkeypatch, "versions", str(folder / "001.json"))
+    assert capsys.readouterr().out.startswith(
+        f"version: {saved['version'][:12]}\n"
+    )
+
+
+def test_runs_refuses_one_number_a_missing_run_and_another_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(SystemExit, match="no run number to list, or two"):
+        run(monkeypatch, "runs", str(tmp_path), "1")
+    with pytest.raises(SystemExit, match="cannot read a run"):
+        run(monkeypatch, "runs", str(tmp_path), "1", "2")
+    (tmp_path / "001.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(SystemExit, match="holds a file that is not a run"):
+        run(monkeypatch, "runs", str(tmp_path))
+
+
 def test_versions_refuses_three_files_and_a_file_of_something_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
