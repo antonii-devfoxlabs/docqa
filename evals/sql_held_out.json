@@ -1,0 +1,25 @@
+{
+ "today": "2026-12-01",
+ "cases": [
+  {"question": "How many orders did the shop get in September 2026?",
+   "sql": "SELECT count(*) FROM orders WHERE placed_on >= '2026-09-01' AND placed_on < '2026-10-01'"},
+  {"question": "How many orders came back in October 2026?",
+   "sql": "SELECT count(DISTINCT order_id) FROM returns WHERE received_on >= '2026-10-01' AND received_on < '2026-11-01'"},
+  {"question": "How many paper shades were sold in November 2026?",
+   "sql": "SELECT sum(l.quantity) FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE l.product = 'paper shade' AND o.status <> 'cancelled' AND o.placed_on >= '2026-11-01' AND o.placed_on < '2026-12-01'"},
+  {"question": "How many orders were sent to France?",
+   "sql": "SELECT count(*) FROM orders WHERE country = 'France'"},
+  {"question": "How many returns were unwanted items?",
+   "sql": "SELECT count(*) FROM returns WHERE reason = 'unwanted'"},
+  {"question": "What was the total refunded for broken items?",
+   "sql": "SELECT sum(refund) FROM returns WHERE reason = 'broken'"},
+  {"question": "How many mugs were sold last month, not counting gold-rim mugs?",
+   "sql": "SELECT sum(l.quantity) FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE l.product = 'mug' AND o.status <> 'cancelled' AND o.placed_on >= '2026-11-01' AND o.placed_on < '2026-12-01'"},
+  {"question": "What is the smallest order total?",
+   "sql": "SELECT min(total) FROM orders"},
+  {"question": "How many orders to Germany were returned?",
+   "sql": "SELECT count(DISTINCT r.order_id) FROM returns r JOIN orders o ON o.id = r.order_id WHERE o.country = 'Germany'"},
+  {"question": "How much did orders to Portugal pay for delivery, leaving out cancelled ones?",
+   "sql": "SELECT sum(delivery) FROM orders WHERE country = 'Portugal' AND status <> 'cancelled'"}
+ ]
+}

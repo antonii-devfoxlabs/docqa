@@ -5,6 +5,7 @@ import sys
 import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -124,8 +125,22 @@ from docqa.search import (
     search,
 )
 from docqa.similarity import nearest
+from docqa.sql import (
+    SQL_MODEL,
+    SQL_SETTINGS,
+    SQL_TOKENS,
+    Result,
+    build_answer_prompt,
+    build_sql_prompt,
+    read_sql,
+    read_sql_cases,
+    result_text,
+    run_query,
+    same_rows,
+)
 from docqa.store import load_store, refresh, store_path, stored_passages
 from docqa.synthetic import QUESTION_TOKENS, draft_cases
+from docqa.tables import TABLES, load_tables
 from docqa.tool import CHOOSER, MOST_SEARCHES, STARTS, Searched
 from docqa.versions import Part
 
@@ -1050,14 +1065,17 @@ def print_quality(options: argparse.Namespace) -> None:
     print(f"answered by {model}; nothing in code checks faithful or relevant")
 
 
-def hosted_asker(provider: str) -> Hosted:
+def hosted_asker(
+    provider: str, instead: str = "judge without --hosted"
+) -> Hosted:
     """How a hosted model is asked: the provider's SDK, with the key from
-    the environment or a .env file. Stops when the key is not set."""
+    the environment or a .env file. Stops when the key is not set, and
+    says what to do instead."""
     load_dotenv(find_dotenv(usecwd=True))
     if not has_key(provider):
         sys.exit(
             f"docqa: {KEYS[provider]} is not set; put it in a .env "
-            "file, or judge without --hosted"
+            f"file, or {instead}"
         )
     # Each SDK is imported only when its provider is asked.
     if provider == "google":
@@ -3361,6 +3379,120 @@ def count_cases(options: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def query_writer(
+    options: argparse.Namespace,
+) -> tuple[Callable[[str], str], Callable[[], None]]:
+    """A function that sends a prompt to the model that writes queries and
+    returns its reply, and one to call when every query is written: the
+    --provider's hosted model through its own SDK, or with --local, the
+    open-weight model on this computer, whose replies are saved beside the
+    store."""
+    if options.local:
+        if options.provider:
+            sys.exit(
+                "docqa: --provider picks a hosted model; leave out --local"
+            )
+        saved = Answerer(options.documents, options.model or SQL_MODEL)
+        return (
+            lambda prompt: saved.answer("", prompt, SQL_TOKENS),
+            saved.unload,
+        )
+    if options.model:
+        sys.exit("docqa: --model names a local model; add --local")
+    asker = hosted_asker(
+        options.provider or "anthropic", "write the queries with --local"
+    )
+    return lambda prompt: asker("", prompt, SQL_TOKENS), lambda: None
+
+
+def connect() -> psycopg.Connection:
+    """A connection to DocQA's database, or a way out that says how to
+    start it."""
+    load_dotenv(find_dotenv(usecwd=True))
+    try:
+        return psycopg.connect(database_url())
+    except psycopg.OperationalError:
+        sys.exit("docqa: no database; run: docker compose up -d --wait")
+
+
+def print_sql(options: argparse.Namespace) -> None:
+    """Let the model write a query for the question, run it, print the
+    query and its rows, then the model's answer from those rows."""
+    write, done = query_writer(options)
+    prompt = build_sql_prompt(
+        options.question, options.today, options.setting
+    )
+    query = read_sql(write(prompt))
+    with connect() as connection:
+        result = run_query(connection, query)
+    print(query)
+    print()
+    print(result_text(result))
+    if result.error:
+        done()
+        sys.exit("docqa: the database refused the model's query")
+    answer = write(build_answer_prompt(options.question, query, result))
+    done()
+    print()
+    print(answer)
+
+
+def print_sqls(options: argparse.Namespace) -> None:
+    """Let the model write a query for every case, once per setting, and
+    print how many returned the rows of the case's reference query."""
+    cases = [
+        (today, case)
+        for path in options.files
+        for today, file_cases in [read_sql_cases(path)]
+        for case in file_cases
+    ]
+    settings = options.setting or ["examples"]
+    write, done = query_writer(options)
+    table = []
+    misses = []
+    with connect() as connection:
+        for setting in settings:
+            right = failed = 0
+            for today, case in cases:
+                wanted = run_query(connection, case.sql)
+                if wanted.error:
+                    done()
+                    sys.exit(
+                        f"docqa: the reference query of {case.question!r} "
+                        f"failed: {wanted.error}"
+                    )
+                prompt = build_sql_prompt(case.question, today, setting)
+                query = read_sql(write(prompt))
+                got = run_query(connection, query)
+                if same_rows(got, wanted):
+                    right += 1
+                    continue
+                failed += got.error is not None
+                misses.append((setting, case.question, query, got, wanted))
+            table.append([setting, str(right), str(failed), str(len(cases))])
+    done()
+    print_table(["setting", "right", "failed", "of"], table)
+    print(
+        "right: the query returned the reference query's rows, in any "
+        "order; failed: the database refused it"
+    )
+    if not options.misses:
+        return
+    for setting, question, query, got, wanted in misses:
+        print()
+        print(f"{setting}: {question}")
+        print(textwrap.indent(query, "  "))
+        print(textwrap.indent("got:      " + one_line(got), "  "))
+        print(textwrap.indent("expected: " + one_line(wanted), "  "))
+
+
+def one_line(result: Result) -> str:
+    """A result's rows on one line, or its error."""
+    if result.error:
+        return f"error: {result.error}"
+    return "; ".join(result_text(result).splitlines()[1:]) or "no rows"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="docqa",
@@ -4267,6 +4399,78 @@ def main() -> None:
         default=Path("../documents"),
         help="the documents' folder (default: ../documents)",
     )
+    tables_command = commands.add_parser(
+        "tables",
+        help="load the shop's orders, order lines and returns into tables",
+    )
+    tables_command.add_argument(
+        "folder",
+        type=Path,
+        help="the folder of CSV files, one per table",
+    )
+    sql_command = commands.add_parser(
+        "sql",
+        help="answer a question about the tables with a query a model writes",
+    )
+    sql_command.add_argument("question", help="the question, in quotes")
+    sqls_command = commands.add_parser(
+        "sqls",
+        help="let a model write a query for every case and count how many "
+        "return the reference query's rows",
+    )
+    sqls_command.add_argument(
+        "files", type=Path, nargs="+", help="the SQL cases' JSON files"
+    )
+    sqls_command.add_argument(
+        "--setting",
+        choices=SQL_SETTINGS,
+        action="append",
+        help="what the prompt says about the tables; give it again for "
+        "more (default: examples)",
+    )
+    sqls_command.add_argument(
+        "--misses",
+        action="store_true",
+        help="print each query that did not return the reference's rows",
+    )
+    sql_command.add_argument(
+        "--setting",
+        choices=SQL_SETTINGS,
+        default="examples",
+        help="what the prompt says about the tables (default: examples)",
+    )
+    sql_command.add_argument(
+        "--today",
+        type=date.fromisoformat,
+        default=date.today(),
+        help="the day the question is asked on, as 2026-12-01 (default: "
+        "today)",
+    )
+    for command in (sql_command, sqls_command):
+        command.add_argument(
+            "--local",
+            action="store_true",
+            help="write the queries with an open-weight model on this "
+            "computer instead of a hosted one",
+        )
+        command.add_argument(
+            "--model",
+            help=f"the local model, with --local (default: {SQL_MODEL})",
+        )
+        command.add_argument(
+            "--provider",
+            choices=PROVIDERS,
+            help="the hosted model's provider, without --local: "
+            + ", ".join(f"{name} ({model})" for name, model in HOSTED.items())
+            + " (default: anthropic)",
+        )
+        command.add_argument(
+            "--documents",
+            type=Path,
+            default=Path("../documents"),
+            help="the documents' folder, where local replies are saved "
+            "(default: ../documents)",
+        )
     routes_command = commands.add_parser(
         "routes",
         help="route the cases and the questions with no answer, and print "
@@ -4732,6 +4936,21 @@ def main() -> None:
 
     if options.command == "routes":
         print_routes(options)
+        return
+
+    if options.command == "tables":
+        with connect() as connection:
+            loaded = load_tables(connection, options.folder)
+        for name, rows in zip(TABLES, loaded, strict=True):
+            print(f"{name}: {rows} rows")
+        return
+
+    if options.command == "sql":
+        print_sql(options)
+        return
+
+    if options.command == "sqls":
+        print_sqls(options)
         return
 
     if options.command == "layouts":
