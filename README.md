@@ -2055,7 +2055,8 @@ again: the base of a pull request reads every pair from the scores `main`
 saved, and the change reads only the pairs it is the first to meet. The
 base and the change read the same number for every pair they share. A new
 reranker revision, or a raised `SCORES_VERSION`, starts the file again. The
-file is in the `docqa-` cache, so the workflow needed no new step; it
+file is in the `docqa-` cache, whose key now names `evals/questions.json`
+too, so `main` saves the scores of a new question's pairs. The workflow
 cancels a pull request's older run when a new commit arrives.
 
 `docqa calibrate --tokens` counts the tokens the judge is sent and gives
