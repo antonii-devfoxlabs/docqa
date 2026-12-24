@@ -218,6 +218,29 @@ def test_the_database_refuses_a_query_that_writes(shop: str) -> None:
     assert left.rows == [(32,)]
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        # COMMIT ends the read-only transaction, so the DELETE after it
+        # would run in a new one, outside the wall.
+        "COMMIT; DELETE FROM returns",
+        "SET TRANSACTION READ WRITE; DELETE FROM returns",
+        "SELECT 1; DELETE FROM returns",
+    ],
+)
+def test_a_second_statement_never_gets_past_the_read_only_wall(
+    shop: str, query: str
+) -> None:
+    with psycopg.connect(shop) as connection:
+        result = run_query(connection, query)
+        assert result.error is not None
+        left = run_query(connection, "SELECT count(*) FROM returns")
+    assert left.rows == [(32,)]
+    with psycopg.connect(shop) as connection:
+        fresh = run_query(connection, "SELECT count(*) FROM returns")
+    assert fresh.rows == [(32,)]
+
+
 def test_a_query_is_rolled_back_even_when_it_works(shop: str) -> None:
     with psycopg.connect(shop) as connection:
         run_query(connection, "SELECT count(*) FROM orders")
