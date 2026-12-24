@@ -1897,6 +1897,34 @@ side that moved. Answers are matched by question and answer, so the
 counts cover only the answers both runs graded. Git ignores
 `evals/runs/`: runs name models by their revision on one computer.
 
+## Noise: asking the judge again, and reading a change
+
+```bash
+uv run docqa calibrate ../evals/questions.json --local \
+  --grades ../evals/grades.json --runs ../evals/runs --again 1 \
+  --note "calibrated prompt, asked again, try 1"
+uv run docqa runs ../evals/runs 2 1
+```
+
+The local judge takes its likeliest next word (greedy decoding), so on one
+computer it gives the same grade every time: its noise is hidden, not
+gone. `--again N` asks it again: it samples with seed N and the settings
+its publisher ships in the model's `generation_config.json` (for Qwen3 4B
+Instruct: temperature 0.7, top_p 0.8, top_k 20), and keeps the replies in
+a file of their own, `documents/.docqa/answers/<judge>.again-N.json`. Each
+N is one more try; the same N again is read from that file. The setting
+`again` goes into the run's version. `--again` is refused with `--hosted`:
+a hosted judge's replies are not saved, so every run asks it again.
+
+`docqa runs FOLDER FIRST SECOND` prints two more columns per criterion:
+**chance**, lesson 2.6.5's sign test (`compare.sign_test`) on the answers
+fixed and broken, and a **95% interval** of the change in kappa from a
+paired bootstrap (`src/docqa/noise.py`): the shared answers are drawn
+again with replacement, 1000 times with seed 1, the change is worked out
+on each draw, and the middle 95% is kept. An interval that holds zero
+says the answers cannot tell the change from none. Compare a change with
+how far the same prompt moves between tries, too.
+
 ## Checks
 
 ```bash
