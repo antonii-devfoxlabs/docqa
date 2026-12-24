@@ -5208,3 +5208,159 @@ def test_pairwise_hosted_asks_claude_and_needs_a_key(
         "judged by claude-haiku-5-5 on the answers of Qwen/Qwen3-1.7B; "
         "1 calls, 0 new\n"
     )
+
+
+def test_compare_saves_the_first_settings_scores_for_the_gate(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    saved = tmp_path / "scores.json"
+    capsys.readouterr()
+    run(
+        monkeypatch,
+        "compare",
+        str(cases),
+        "--documents",
+        str(documents),
+        "--setting",
+        "keywords",
+        "--setting",
+        "bm25",
+        "--save",
+        str(saved),
+    )
+    assert f"scores of keywords: {saved}" in capsys.readouterr().out
+    data = json.loads(saved.read_text(encoding="utf-8"))
+    assert data["setting"] == "keywords"
+    assert data["scores"]["found"] == 1
+    assert data["scores"]["recall@3"] == 0.5
+    assert set(data["scores"]) == {
+        "found",
+        "recall@3",
+        "nDCG@3",
+        "MRR",
+        "recall@10",
+    }
+    assert data["cases"] == {
+        "How many days do I have to return an unused mug?": 1.0,
+        "complaints email": 0.0,
+    }
+
+
+def write_scores(path: Path, recall: float, **cases: float) -> Path:
+    path.write_text(
+        json.dumps(
+            {
+                "setting": "rerank",
+                "scores": {"recall@3": recall, "MRR": 0.89},
+                "cases": cases,
+            }
+        )
+    )
+    return path
+
+
+def write_gate_thresholds(path: Path) -> Path:
+    path.write_text(
+        '["recall@3"]\nfloor = 0.9\ndrop = 0\n\n[MRR]\nfloor = 0.8\n'
+    )
+    return path
+
+
+def test_gate_fails_a_change_that_lost_a_question_and_exits_with_1(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base = write_scores(tmp_path / "base.json", 0.97, a=1.0, b=1.0)
+    head = write_scores(tmp_path / "head.json", 0.93, a=1.0, b=0.0)
+    thresholds = write_gate_thresholds(tmp_path / "thresholds.toml")
+    comment = tmp_path / "gate.md"
+    # Exit code 1 is what turns the check red on the pull request.
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "gate",
+            str(base),
+            str(head),
+            "--thresholds",
+            str(thresholds),
+            "--markdown",
+            str(comment),
+        )
+    assert stopped.value.code == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "score      base   head  change  floor  drop  result",
+        "recall@3   0.97   0.93   -0.04   0.90  0.00  fail: dropped 0.04, "
+        "more than 0.00",
+        "MRR        0.89   0.89   +0.00   0.80     -  pass",
+        "lost: 1",
+        "  b",
+        "gate: fail, 1 of 2 scores",
+    ]
+    assert comment.read_text(encoding="utf-8").startswith(
+        "### DocQA evals: fail\n"
+    )
+
+
+def test_gate_passes_a_change_that_meets_every_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base = write_scores(tmp_path / "base.json", 0.93, a=0.0)
+    head = write_scores(tmp_path / "head.json", 0.97, a=1.0)
+    thresholds = write_gate_thresholds(tmp_path / "thresholds.toml")
+    run(
+        monkeypatch,
+        "gate",
+        str(base),
+        str(head),
+        "--thresholds",
+        str(thresholds),
+    )
+    out = capsys.readouterr().out.splitlines()
+    assert out[-3:] == ["gained: 1", "  a", "gate: pass, 2 of 2 scores"]
+
+
+def test_gate_refuses_thresholds_that_name_no_score_of_the_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    base = write_scores(tmp_path / "base.json", 0.97)
+    thresholds = tmp_path / "thresholds.toml"
+    thresholds.write_text("[faithful]\ndrop = 0.15\n")
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "gate",
+            str(base),
+            str(base),
+            "--thresholds",
+            str(thresholds),
+        )
+    assert str(stopped.value.code).startswith(
+        f"docqa: no threshold in {thresholds} names a score"
+    )
+
+
+def test_gate_names_a_mistake_in_the_thresholds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    base = write_scores(tmp_path / "base.json", 0.97)
+    thresholds = tmp_path / "thresholds.toml"
+    thresholds.write_text("[MRR]\nflor = 0.8\n")
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "gate",
+            str(base),
+            str(base),
+            "--thresholds",
+            str(thresholds),
+        )
+    assert stopped.value.code == f"docqa: {thresholds}: MRR has flor"
