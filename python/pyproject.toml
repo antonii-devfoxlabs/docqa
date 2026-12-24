@@ -12,6 +12,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "scikit-learn>=1.10.0",
     "sentence-transformers>=6.3.0",
+    "sqlglot>=30.41.0",
     "torch>=2.16.0",
 ]
 
