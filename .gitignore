@@ -7,3 +7,4 @@ __pycache__/
 .docqa/
 map.svg
 evals/versions*.json
+evals/runs/
