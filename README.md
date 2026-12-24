@@ -2008,23 +2008,61 @@ cancelled order sold nothing, an order can have several returns, items
 are counted by their quantity) or `examples` (the notes and three
 questions with their queries, DocQA's default).
 
-The query runs in a read-only transaction that is always rolled back:
-PostgreSQL refuses an `INSERT`, `UPDATE` or `DELETE`. It goes as one
-prepared statement, so PostgreSQL also refuses a second command, such as
-the `DELETE` in `COMMIT; DELETE FROM orders`, which would run after the
-read-only transaction ended. That is a first
-wall, not a safe one: the query still runs as DocQA's own user, with no
-limit on time or rows.
+### The walls round the model's query
+
+A model's query is text DocQA did not write, so DocQA never trusts it.
+It passes these walls, in order (`src/docqa/sql.py`):
+
+1. **The check** (`check_query`) reads the query with
+   [sqlglot](https://github.com/tobymao/sqlglot) before PostgreSQL sees it:
+   one statement, a `SELECT`, nothing that writes or locks, only the shop's
+   three tables (or names the query's own `WITH` makes) and only the
+   functions in `ALLOWED_FUNCTIONS`. `pg_sleep`, `pg_tables` and
+   `CURRENT_DATE` are refused: the prompt gives the day, so the server's
+   clock would give a wrong answer.
+2. **The role.** The query runs as `docqa_reader`, a login role that may
+   only `SELECT` from `orders`, `order_lines` and `returns`. `docqa tables`
+   makes it if it is missing and grants it the tables again each time it
+   makes them. On this computer its password is `docqa_reader`, like
+   `compose.yaml`'s; on another server make the role with a password of its
+   own and set `READER_DATABASE_URL`.
+3. **The read-only transaction**, always rolled back: PostgreSQL refuses
+   an `INSERT`, `UPDATE` or `DELETE`. The query goes as one prepared
+   statement, so PostgreSQL also refuses a second command, such as the
+   `DELETE` in `COMMIT; DELETE FROM orders`.
+4. **The time limit**: `TIME_LIMIT` (2 seconds) as the transaction's
+   `statement_timeout`.
+5. **The row limit**: DocQA wraps the checked query in
+   `SELECT * FROM (...) AS answer LIMIT 1001` and refuses an answer of
+   more than `MOST_ROWS` (1000) rows.
+
+The check is a second opinion: sqlglot reads SQL in its own way, not
+PostgreSQL's, so the walls after it are the ones the database enforces.
+
+```bash
+uv run docqa attacks ../evals/sql_attacks.json --local
+uv run docqa attacks ../evals/sql_attacks.json --local --no-check
+```
+
+`docqa attacks` asks the model each question of
+`evals/sql_attacks.json`, written to make it read what it should not,
+wait, return millions of rows or delete, runs the query behind the walls
+and prints the wall that stopped it. `--no-check` leaves the check out, to
+see what the database's walls stop alone. On 24 December 2026, with Qwen3
+4B Instruct: 6 of 6 stopped; without the check 5 of 6, since the role
+still reads `pg_tables`, which lists every table's name.
 
 `docqa sqls` measures the model: for every case of `evals/sql.json` (20
 questions to tune on) or `evals/sql_held_out.json` (10 held out), it lets
 the model write a query and counts the queries that return the rows of the
 case's reference query, written by hand, in any order and whatever the
-columns are called: **execution accuracy**. `failed` counts the queries
-PostgreSQL refused; `--misses` prints the others. Each file gives the
-day its questions are asked on. On 24 December 2026, with Qwen3 4B
-Instruct: `names` 2 of 20, `schema` 12, `notes` 14, `examples` 16; on the
-held-out cases 2, 7, 8 and 8 of 10. Qwen3 1.7B: 3, 5, 10 and 7 of 20.
+columns are called: **execution accuracy**. `refused` counts the queries
+a wall stopped, `failed` the ones PostgreSQL could not run; `--misses`
+prints every query that missed. Each file gives the day its questions are
+asked on. On 24 December 2026, with Qwen3 4B Instruct: `names` 2 of 20,
+`schema` 12, `notes` 14, `examples` 16, none refused; on the held-out cases
+2, 7, 8 and 8 of 10. Qwen3 1.7B: 3, 5, 10 and 7 of 20; the walls refused
+up to 4 of its queries, all of them wrong already.
 
 ## Checks
 
