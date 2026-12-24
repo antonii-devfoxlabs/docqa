@@ -1,0 +1,32 @@
+# The pass thresholds of docqa gate. A score fails when it falls under its
+# floor, or drops by more than drop below the base: the scores of the code
+# the change starts from. A score with no floor or no drop is not held to
+# one.
+
+# Search, from docqa compare --save. On one computer it gives the same
+# result every time, and CI measures the base and the change on the same
+# computer, so any drop is the change's own: recall@3 may not drop at all.
+["recall@3"]
+floor = 0.90
+drop = 0.0
+
+# MRR also falls when a right passage moves from first to second place,
+# which the model still reads: up to two such moves are allowed.
+[MRR]
+floor = 0.80
+drop = 0.03
+
+# The judge's kappa against the labels, from two runs of docqa calibrate.
+# Asked again with nothing changed, the judge moved faithful by up to 0.14
+# and correct by up to 0.11, so only a larger drop says something changed.
+[correct]
+drop = 0.15
+
+[faithful]
+drop = 0.15
+
+[complete]
+drop = 0.10
+
+[relevant]
+drop = 0.10

@@ -1857,6 +1857,49 @@ on each draw, and the middle 95% is kept. An interval that holds zero
 says the answers cannot tell the change from none. Compare a change with
 how far the same prompt moves between tries, too.
 
+## Evals on every pull request: `docqa gate`
+
+```bash
+uv run docqa compare ../evals/questions.json --setting rerank \
+  --save ../evals/gate/base.json
+uv run docqa compare ../evals/questions.json --setting rerank \
+  --save ../evals/gate/head.json
+uv run docqa gate ../evals/gate/base.json ../evals/gate/head.json
+uv run docqa gate ../evals/runs/001.json ../evals/runs/006.json
+```
+
+`docqa compare --save FILE` writes the first setting's scores (found,
+recall@3, nDCG@3, MRR, recall@10) and each question's recall@3.
+`docqa gate BASE HEAD` (`src/docqa/gate.py`) holds the scores of a change
+(the head) against the scores of the code it starts from (the base) and
+the pass thresholds in `evals/thresholds.toml`. Each score may have a
+**floor**, the lowest it may be, and a **drop**, how far it may fall below
+the base. It prints one row per score, then the questions whose recall@3
+fell (lost) or rose (gained), and exits with 1 when a threshold is not
+met. Scores are checked as printed, to two decimals. `--markdown FILE`
+writes the same as Markdown. Given two runs of `docqa calibrate`, it holds
+each criterion's kappa to its drop instead.
+
+`.github/workflows/evals.yml` runs it on every pull request. It measures
+search with the `rerank` setting twice on the same runner: on the base, in
+a Git worktree of the pull request's base commit, then on the change. It
+holds the change to the base's thresholds, so a pull request cannot loosen
+its own gate, posts the table as a comment on the pull request and in the
+run's summary, and fails the check when a threshold is not met. On a push
+to `main` it measures `main` and saves its caches (the models, about 5 GB,
+and `documents/.docqa`), which every pull request can read; a cache made
+by a pull request is only for that pull request. A pull request from a
+fork gets a read-only token: its run still fails or passes, with the table
+in the summary, but posts no comment.
+
+Search gives the same result every time on one computer, so recall@3 may
+not drop at all. The judge's answers are not measured in CI: the two
+local models need more memory and time than a free runner has, and a
+judge asked again moves faithful's kappa by up to 0.14 by itself. Its
+thresholds allow a drop of 0.15 for correct and faithful, 0.10 for
+complete and relevant; run `docqa gate` on two runs yourself when a
+change touches a prompt, the judge or the labels.
+
 ## Checks
 
 ```bash
