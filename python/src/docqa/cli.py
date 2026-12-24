@@ -1069,13 +1069,19 @@ def judge_asker(
     and, for the local judge, where its replies are saved. --hosted asks
     the --provider's model, whose replies are not saved; --judge names
     another local judge."""
-    # Not every command that asks the judge has both options.
+    # Not every command that asks the judge has these options.
     judge = getattr(options, "judge", None)
     provider = getattr(options, "provider", None)
+    again = getattr(options, "again", None)
     if options.hosted and judge not in (None, JUDGE):
         sys.exit("docqa: --judge names a local judge; leave out --hosted")
     if provider and not options.hosted:
         sys.exit("docqa: --provider picks a hosted judge; add --hosted")
+    if options.hosted and again is not None:
+        sys.exit(
+            "docqa: --again is for the local judge; a hosted judge's "
+            "replies are not saved, so every run asks it again"
+        )
     if options.hosted:
         provider = provider or "anthropic"
         asker = hosted_asker(provider)
@@ -1085,7 +1091,7 @@ def judge_asker(
 
         return ask_hosted, HOSTED[provider], None
     judge = judge or JUDGE
-    replies = Answerer(options.documents, judge)
+    replies = Answerer(options.documents, judge, again)
 
     def ask_local(system: str, prompt: str, tokens: int) -> str:
         return replies.answer(system, prompt, tokens)
@@ -1420,6 +1426,11 @@ def calibrate_parts(
         "answer_tokens": LOCAL_TOKENS,
         "judge_tokens": JUDGE_TOKENS,
     }
+    # Only a run that asked the judge again has the setting, so a run
+    # with the judge's likeliest replies keeps the settings it had.
+    again = getattr(options, "again", None)
+    if again is not None:
+        settings["again"] = again
     parts = [
         Part(
             "questions", "data", file_fingerprint(questions), str(questions)
@@ -1535,7 +1546,7 @@ def print_versions(options: argparse.Namespace) -> None:
     )
     print(f"{len(names)} of {len(second)} parts differ")
     for name, old, new in changed_settings(first_settings, second_settings):
-        print(f"setting {name}: {old} -> {new}")
+        print(f"setting {name}: {show_setting(old)} -> {show_setting(new)}")
 
 
 def print_runs(options: argparse.Namespace) -> None:
@@ -1593,8 +1604,11 @@ def print_run_list(folder: Path, runs: list[Run]) -> None:
 
 def print_run_diff(first: Run, second: Run, criterion: str | None) -> None:
     """Two runs: their notes, which parts differ, the scores side by side
-    with how many answers each criterion fixed and broke, and the answers
-    that moved, with their grades in each run."""
+    with how many answers each criterion fixed and broke, how often a
+    coin splits those that unevenly, the range the change is likely in,
+    and the answers that moved, with their grades in each run."""
+    from docqa.compare import sign_test
+    from docqa.noise import DRAWS, interval
     from docqa.runs import fixed_and_broken, shared_answers
     from docqa.versions import SHOWN, changed_parts, changed_settings
 
@@ -1627,7 +1641,9 @@ def print_run_diff(first: Run, second: Run, criterion: str | None) -> None:
         for name, old, new in changed_settings(
             first.settings, second.settings
         ):
-            print(f"setting {name}: {old} -> {new}")
+            print(
+                f"setting {name}: {show_setting(old)} -> {show_setting(new)}"
+            )
     else:
         print("same version: no part differs")
     both, only_first, only_second = shared_answers(first, second)
@@ -1650,6 +1666,7 @@ def print_run_diff(first: Run, second: Run, criterion: str | None) -> None:
             else f"{round(after, 2) - round(before, 2):+.2f}"
         )
         fixed, broken = moved[name]
+        likely = interval(both, name)
         rows.append(
             [
                 name,
@@ -1658,15 +1675,36 @@ def print_run_diff(first: Run, second: Run, criterion: str | None) -> None:
                 change,
                 str(len(fixed)),
                 str(len(broken)),
+                f"{sign_test(len(fixed), len(broken)):.3f}",
+                "-"
+                if likely is None
+                else f"{likely[0]:+.2f} to {likely[1]:+.2f}",
             ]
         )
     print_table(
-        ["criterion", "first", "second", "change", "fixed", "broken"],
+        [
+            "criterion",
+            "first",
+            "second",
+            "change",
+            "fixed",
+            "broken",
+            "chance",
+            "95% interval",
+        ],
         rows,
     )
     print(
         "fixed: the judge and the labels disagreed in the first run and "
         "agree in the second; broken: the other way round"
+    )
+    print(
+        "chance: how often a fair coin, one flip per moved answer, splits "
+        "them at least this unevenly"
+    )
+    print(
+        f"95% interval: the middle 95% of the change over {DRAWS} draws of "
+        "the shared answers, with replacement"
     )
     for name in [criterion] if criterion else criteria:
         for heading, pairs in zip(
@@ -1697,6 +1735,11 @@ def moved_grades(pair: Moved, criterion: str) -> str:
         f"labels {shown(pair.first.labels, pair.second.labels)}, "
         f"judge {shown(pair.first.judge, pair.second.judge)}"
     )
+
+
+def show_setting(value: object) -> str:
+    """A setting's value, or - for a setting only one run has."""
+    return "-" if value is None else str(value)
 
 
 def show_kappa(kappa: float | None) -> str:
@@ -3737,6 +3780,14 @@ def main() -> None:
         "--note",
         default="",
         help="why this run was made, kept with it in the folder of runs",
+    )
+    calibrate_command.add_argument(
+        "--again",
+        type=int,
+        metavar="N",
+        help="ask the local judge again: it samples its replies with the "
+        "model's own settings and seed N, instead of always taking its "
+        "likeliest next word; each N is one more try, saved apart",
     )
     calibrate_command.add_argument(
         "--min-kappa",

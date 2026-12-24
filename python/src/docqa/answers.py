@@ -139,9 +139,14 @@ def count(answers: list[str], cases: list[Case]) -> Counts:
     )
 
 
-def answers_path(folder: Path, generator_name: str) -> Path:
-    """One file of answers per model, beside the store."""
+def answers_path(
+    folder: Path, generator_name: str, again: int | None = None
+) -> Path:
+    """One file of answers per model, beside the store, and one more per
+    try when the model is asked again."""
     name = generator_name.replace("/", "--")
+    if again is not None:
+        name += f".again-{again}"
     return folder / ".docqa" / "answers" / f"{name}.json"
 
 
@@ -160,15 +165,25 @@ def free_memory() -> None:
 class Answerer:
     """Qwen3's answers to a system prompt and a user message, saved in a
     file beside the store, so a second run asks the model nothing new.
-    The model is loaded the first time a message has no saved answer."""
+    The model is loaded the first time a message has no saved answer.
+    again, a number, asks the model again: it samples with that seed, and
+    its answers are saved in a file of their own."""
 
-    def __init__(self, folder: Path, generator_name: str = SPLITTER):
-        self.path = answers_path(folder, generator_name)
+    def __init__(
+        self,
+        folder: Path,
+        generator_name: str = SPLITTER,
+        again: int | None = None,
+    ):
+        self.path = answers_path(folder, generator_name, again)
         self.generator_name = generator_name
+        self.again = again
         self.made_by: dict[str, str | int] = {
             "version": VERSION,
             "generator": generator_name,
         }
+        if again is not None:
+            self.made_by["again"] = again
         self.saved: dict[str, str] = {}
         if self.path.is_file():
             stored = json.loads(self.path.read_text(encoding="utf-8"))
@@ -186,7 +201,9 @@ class Answerer:
         if key not in self.saved:
             if self.generator is None:
                 self.generator = load_splitter(self.generator_name)
-            self.saved[key] = reply(self.generator, message, tokens, system)
+            self.saved[key] = reply(
+                self.generator, message, tokens, system, self.again
+            )
             self.written += 1
         return self.saved[key]
 
