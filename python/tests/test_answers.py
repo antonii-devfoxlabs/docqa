@@ -92,7 +92,11 @@ def written(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     calls: list[tuple[str, str]] = []
 
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         calls.append((system, prompt))
         return f"Answer after {system.split(' ')[0] or 'nothing'}."
