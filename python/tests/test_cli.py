@@ -2341,7 +2341,11 @@ def answered(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     calls: list[tuple[str, str]] = []
 
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         calls.append((system, prompt))
         if "I don't know" in f"{system}{prompt}":
@@ -2445,7 +2449,11 @@ def test_citations_counts_each_verdict_and_both_sides_after_the_check(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         if "Do you make candles?" in prompt:
             return 'Yes, we make candles. [1] "We make candles"'
@@ -2710,7 +2718,11 @@ def test_declines_counts_each_kind_of_reply_on_both_sides(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         return "I don't know."
 
@@ -2776,7 +2788,11 @@ def test_layouts_answers_under_every_layout_and_compares_with_docqas(
     given: list[str] = []
 
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         given.append(prompt)
         # Right only when the passage that holds 60 days comes first.
@@ -3027,7 +3043,11 @@ def test_conflicts_counts_the_answers_an_old_page_gave(
     given: list[str] = []
 
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         given.append(prompt)
         # The old time wins whenever the old page is there to read.
@@ -3317,7 +3337,11 @@ def test_followups_counts_each_way_for_each_kind(
     given: list[str] = []
 
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         given.append(prompt.rsplit("Question: ", 1)[1])
         if "within 60 days of delivery" in prompt:
@@ -3756,7 +3780,11 @@ def test_quality_counts_each_criterion_and_compares_the_checks(
 
 
 def judge_reply(
-    generator: object, prompt: str, max_tokens: int, system: str = ""
+    generator: object,
+    prompt: str,
+    max_tokens: int,
+    system: str = "",
+    seed: int | None = None,
 ) -> str:
     """A stand-in judge: it fails complete, gives every scale score a 2,
     passes the rest, and answers DocQA's own prompts as answered does."""
@@ -3798,7 +3826,11 @@ def test_judge_counts_its_grades_against_the_persons(
     asked: list[str] = []
 
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         asked.append(prompt)
         return judge_reply(generator, prompt, max_tokens, system)
@@ -3898,7 +3930,11 @@ def test_calibrate_puts_the_judge_beside_the_labels_and_the_graders(
     other.write_text(json.dumps(labels), encoding="utf-8")
 
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         if "only: relevant" in prompt and "complaints email" in prompt:
             return "Reason: nothing.\nGrade: maybe"
@@ -4143,14 +4179,24 @@ def test_calibrate_keeps_runs_and_runs_lists_and_compares_them(
         "",
         "2 answers in both runs, 0 only in the first, 0 only in the second",
         "",
-        "criterion  first  second  change  fixed  broken",
-        "correct        -       -       -      0       0",
-        "faithful       -       -       -      0       0",
-        "complete       -       -       -      0       0",
-        "relevant       -    0.00       -      0       1",
-        "all four       -       -       -      0       0",
+        "criterion  first  second  change  fixed  broken "
+        " chance  95% interval",
+        "correct        -       -       -      0       0 "
+        "  1.000             -",
+        "faithful       -       -       -      0       0 "
+        "  1.000             -",
+        "complete       -       -       -      0       0 "
+        "  1.000             -",
+        "relevant       -    0.00       -      0       1 "
+        "  1.000             -",
+        "all four       -       -       -      0       0 "
+        "  1.000             -",
         "fixed: the judge and the labels disagreed in the first run and "
         "agree in the second; broken: the other way round",
+        "chance: how often a fair coin, one flip per moved answer, splits "
+        "them at least this unevenly",
+        "95% interval: the middle 95% of the change over 1000 draws of the "
+        "shared answers, with replacement",
         "",
         "relevant, broken: 1",
         "  complaints email",
@@ -4160,11 +4206,86 @@ def test_calibrate_keeps_runs_and_runs_lists_and_compares_them(
     run(monkeypatch, "runs", str(folder), "2", "2", "--criterion", "faithful")
     lines = capsys.readouterr().out.splitlines()
     assert lines[2] == "same version: no part differs"
-    assert lines[-1].startswith("fixed: the judge and the labels")
+    assert lines[-3].startswith("fixed: the judge and the labels")
     # docqa versions reads a run, as it reads a file of versions.
     run(monkeypatch, "versions", str(folder / "001.json"))
     assert capsys.readouterr().out.startswith(
         f"version: {saved['version'][:12]}\n"
+    )
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_calibrate_again_asks_the_judge_again_and_keeps_its_replies_apart(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    seeds: list[int | None] = []
+
+    def sampled(
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
+    ) -> str:
+        if prompt.startswith("Grade one criterion"):
+            seeds.append(seed)
+        # On its second try, the judge fails relevant.
+        if seed == 2 and prompt.startswith("Grade one criterion only: rel"):
+            return "Reason: it does not say.\nGrade: no"
+        return judge_reply(generator, prompt, max_tokens, system, seed)
+
+    monkeypatch.setattr("docqa.answers.reply", sampled)
+    monkeypatch.setattr(
+        "docqa.versions.model_revision", lambda name: "a1b2c3d4e5f6" * 4
+    )
+    folder = tmp_path / "runs"
+    for again in ("1", "2"):
+        run(
+            monkeypatch,
+            "calibrate",
+            *arguments,
+            "--runs",
+            str(folder),
+            "--again",
+            again,
+        )
+    # Eight judgements per run, each sent with its try's seed.
+    assert seeds == [1] * 8 + [2] * 8
+    replies = documents / ".docqa" / "answers"
+    assert {path.name for path in replies.glob("*again*")} == {
+        "Qwen--Qwen3-4B-Instruct-2507.again-1.json",
+        "Qwen--Qwen3-4B-Instruct-2507.again-2.json",
+    }
+    saved = json.loads((folder / "002.json").read_text(encoding="utf-8"))
+    assert saved["settings"]["again"] == 2
+    # The first try again: every reply is saved, so nothing is asked.
+    run(monkeypatch, "calibrate", *arguments, "--again", "1")
+    assert seeds == [1] * 8 + [2] * 8
+    assert "8 judgements, 0 new" in capsys.readouterr().out
+    run(monkeypatch, "runs", str(folder), "1", "2", "--criterion", "relevant")
+    lines = capsys.readouterr().out.splitlines()
+    assert "setting again: 1 -> 2" in lines
+    assert "relevant, broken: 2" in lines
+    row = next(line for line in lines if line.startswith("relevant "))
+    # Two answers broken, none fixed: a coin splits two flips that
+    # unevenly half the time.
+    assert row.split()[4:7] == ["0", "2", "0.500"]
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_calibrate_again_refuses_the_hosted_judge(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "calibrate", *arguments, "--hosted", "--again", "1")
+    assert str(stopped.value) == (
+        "docqa: --again is for the local judge; a hosted judge's replies "
+        "are not saved, so every run asks it again"
     )
 
 
@@ -4301,7 +4422,11 @@ def test_judge_hosted_asks_claude_and_needs_a_key(
 
 
 def faithful_reply(
-    generator: object, prompt: str, max_tokens: int, system: str = ""
+    generator: object,
+    prompt: str,
+    max_tokens: int,
+    system: str = "",
+    seed: int | None = None,
 ) -> str:
     """A stand-in checker: one claim for the mug question, none for the
     other, and every claim not stated; the judge's faithful grade is
@@ -4328,7 +4453,11 @@ def test_faithful_checks_claim_by_claim_against_the_grades(
     asked: list[str] = []
 
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         asked.append(prompt)
         return faithful_reply(generator, prompt, max_tokens, system)
@@ -4427,7 +4556,11 @@ def test_faithful_hosted_asks_claude_and_needs_a_key(
 
 
 def abstain_reply(
-    generator: object, prompt: str, max_tokens: int, system: str = ""
+    generator: object,
+    prompt: str,
+    max_tokens: int,
+    system: str = "",
+    seed: int | None = None,
 ) -> str:
     """A stand-in judge of stances: an answer that holds "I don't know"
     declines, any other answers; DocQA's own prompts are answered as
@@ -4456,7 +4589,11 @@ def test_abstain_counts_answers_by_what_docqa_should_have_done(
     asked: list[str] = []
 
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         asked.append(prompt)
         # The complaints question's passage is not among the three the
@@ -4569,7 +4706,11 @@ def test_abstain_hosted_asks_claude_and_needs_a_key(
 
 
 def pairwise_reply(
-    generator: object, prompt: str, max_tokens: int, system: str = ""
+    generator: object,
+    prompt: str,
+    max_tokens: int,
+    system: str = "",
+    seed: int | None = None,
 ) -> str:
     """A stand-in for both models: the judge picks the answer that gives
     a number of days, and reads stances as abstain_reply does; the parts
@@ -4600,7 +4741,11 @@ def test_pairwise_counts_the_pairs_each_prompt_won(
     asked: list[str] = []
 
     def reply(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         asked.append(prompt)
         return pairwise_reply(generator, prompt, max_tokens, system)
@@ -4710,7 +4855,11 @@ def test_pairwise_both_orders_counts_flips_and_the_place_picked(
     write_two_cases(cases)
 
     def second_always(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         # A judge that always picks the second answer, whatever it says.
         if prompt.startswith("Which answer is better"):
@@ -4761,7 +4910,11 @@ def test_pairwise_pads_the_new_answers_of_the_same_prompt(
     asked: list[str] = []
 
     def longer_wins(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         if prompt.startswith("Which answer is better"):
             asked.append(prompt)
@@ -4805,7 +4958,11 @@ def test_pairwise_answers_with_two_models_and_names_the_judge(
         return name
 
     def by_model(
-        generator: object, prompt: str, max_tokens: int, system: str = ""
+        generator: object,
+        prompt: str,
+        max_tokens: int,
+        system: str = "",
+        seed: int | None = None,
     ) -> str:
         if prompt.startswith("Which answer is better"):
             judged_by.append(generator)
