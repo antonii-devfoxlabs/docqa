@@ -348,20 +348,52 @@ def reranked_lists(
     """For each case, the first RANK_DEPTH of the RERANK_DEPTH passages a
     search by meaning finds, after the reranker sorted them again, and how
     many vectors the search by meaning searched."""
-    from docqa.rerank import RERANK_DEPTH, load_reranker, rerank
+    from docqa.rerank import (
+        RERANK_DEPTH,
+        RERANKER,
+        SCORES_VERSION,
+        load_pair_scores,
+        load_reranker,
+        rerank,
+        save_pair_scores,
+        scores_path,
+    )
+    from docqa.versions import model_revision
 
     by_meaning, vectors = meaning_lists(
         setting, cases, passages, folder, RERANK_DEPTH, allowed_each
     )
     model = load_reranker()
+    # The reranker's scores are saved by question and passage text, so a
+    # pair it read in an earlier run, on this commit or another, is not
+    # read again: on CPU each pair is the slowest part of a measurement.
+    path = scores_path(folder, RERANKER)
+    made_by: dict[str, str | int | None] = {
+        "version": SCORES_VERSION,
+        "model": RERANKER,
+        "revision": model_revision(RERANKER),
+    }
+    saved = load_pair_scores(path, made_by)
+    before = len(saved)
+    pairs = 0
     numbers = []
     for case, found in zip(cases, by_meaning, strict=True):
         reranked = rerank(
             model,
             case.question,
             [(number, passages[number - 1]) for number in found],
+            saved,
         )
+        pairs += len(reranked)
         numbers.append([number for number, _ in reranked[:RANK_DEPTH]])
+    scored = len(saved) - before
+    if scored:
+        save_pair_scores(path, made_by, saved)
+    print(
+        f"{setting.name}: reranked {pairs} pairs, {scored} new, "
+        f"{pairs - scored} saved before",
+        file=sys.stderr,
+    )
     return numbers, vectors
 
 
