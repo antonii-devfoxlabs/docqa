@@ -1776,9 +1776,11 @@ were settled the second grader's way in `grades.json` (a remark about
 the passages missed; two answers that misdate a passage; two answers
 that state a point and its opposite) and 2 the first grader's way (a
 wrong passage number alone; a fact used as a step towards the answer).
-Three rules went into the guide. With the settled grades, `docqa
-quality` passes correct 42, faithful 40, complete 32, relevant 39 and
-all four 21 of 49.
+Three rules went into the guide. Every answer was then graded again on
+each criterion whose rules changed, and two more answers failed complete
+(each states a point beside something that contradicts it). With the
+settled grades, `docqa quality` passes correct 42, faithful 40, complete
+30, relevant 39 and all four 21 of 49.
 
 ## Checks
 
