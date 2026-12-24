@@ -1460,7 +1460,7 @@ def print_versions(options: argparse.Namespace) -> None:
         ("first", options.files[0], first),
         ("second", options.files[1], second),
     ):
-        print(f"{label}: {combined(parts)[:SHOWN]}  {path}")
+        print(f"{label + ':':7} {combined(parts)[:SHOWN]}  {path}")
     names = changed_parts(first, second)
     if not names:
         print("same version: no part differs")
