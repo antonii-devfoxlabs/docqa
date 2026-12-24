@@ -24,7 +24,7 @@ RERANKER = "BAAI/bge-reranker-v2-m3"
 # How many of E5's passages the reranker reads for each question. On the
 # tuning cases, E5's first 30 hold every labelled passage; each passage
 # more costs one more pass of the model.
-RERANK_DEPTH = 30
+RERANK_DEPTH = 10
 
 # Saved with the scores. Raise it when DocQA changes what the reranker
 # reads of a pair or how it scores one: scores saved by older code are
