@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from docqa.generate import numbered_passages
 from docqa.ingest import Passage
 from docqa.quality import CRITERIA, NAMES, Criterion, Grading
 
@@ -23,8 +24,10 @@ JUDGE_TOKENS = 120
 # with no rubric. "bare": the four criteria, yes or no, with their rules
 # but no examples. "examples": the same, with an answer that passes and
 # one that fails each criterion. "scale": the same rules and examples,
-# with a score from 1 to 5 instead of yes or no.
-STYLES = ("whole", "bare", "examples", "scale")
+# with a score from 1 to 5 instead of yes or no. "calibrated": examples,
+# with the rules CALIBRATED changed and the passages' dates shown, after
+# docqa calibrate measured the judge against the labels.
+STYLES = ("whole", "bare", "examples", "scale", "calibrated")
 # A score from the scale passes from this number up.
 PASS_SCORE = 4
 
@@ -69,6 +72,35 @@ RULES = {
     ),
 }
 
+# The rules after calibration: docqa calibrate put the judge beside the
+# settled grades in evals/grades.json, and these two rules were changed
+# on the tune half, from the answers the judge graded differently there.
+# They say what evals/guide.md says. Keep the two in step: when the guide
+# gets a rule, the judge gets it here, and docqa calibrate runs again.
+CALIBRATED = {
+    **RULES,
+    "faithful": (
+        "Read each claim against the passages DocQA sent, and nothing"
+        " else: not the reference, not what you know. Every claim must be"
+        " stated in those passages. A claim that is true but not in them"
+        " fails. A claim about a passage, such as its date or what it says,"
+        " must match the passage as sent. An answer that only says it does"
+        " not know claims nothing, and passes."
+    ),
+    "relevant": (
+        "Read the answer against the question. Every sentence must help"
+        " answer this question. A passage number such as [1] after a fact"
+        " is a citation, and is fine. A reason given for the answer, such"
+        " as why it declines, or that an older page said otherwise, is"
+        " about the question, and passes. An answer that says it does not"
+        " know, and why, passes too. A sentence about the passages instead"
+        " of the question fails: which passage holds the answer ('[1] is"
+        " the passage that answers', 'the answer is [3]'), that a passage"
+        " has nothing on it ('[2] does not provide information'), or a"
+        " passage's text pasted after the answer."
+    ),
+}
+
 YES_OR_NO = (
     "Reply in exactly two lines:\n"
     "Reason: one sentence on what decides the grade\n"
@@ -104,22 +136,31 @@ class Material:
     points: list[str]
 
 
-def passages_text(passages: list[Passage]) -> str:
-    """Each passage with its number, file and heading, then its text."""
+def passages_text(passages: list[Passage], dated: bool = False) -> str:
+    """Each passage with its number, file and heading, then its text.
+    Dated, each passage is shown as DocQA's own prompt showed it, with
+    its title and date: without the date, the judge cannot check a claim
+    about it."""
+    if dated:
+        return numbered_passages(passages)
     return "\n\n".join(
         f"[{number}] {passage.source} > {passage.heading}\n{passage.text}"
         for number, passage in enumerate(passages, start=1)
     )
 
 
-def yardstick(criterion: Criterion, material: Material) -> str:
+def yardstick(
+    criterion: Criterion, material: Material, dated: bool = False
+) -> str:
     """The part of the material this criterion reads the answer against.
     Relevant reads it against the question alone, which every prompt
     holds."""
     if criterion.name == "correct":
-        return "Reference passages:\n" + passages_text(material.reference)
+        return "Reference passages:\n" + passages_text(
+            material.reference, dated
+        )
     if criterion.name == "faithful":
-        return "Passages DocQA sent:\n" + passages_text(material.sent)
+        return "Passages DocQA sent:\n" + passages_text(material.sent, dated)
     if criterion.name == "complete":
         listed = [f"- {point}" for point in material.points]
         return "Points:\n" + "\n".join(listed)
@@ -129,17 +170,20 @@ def yardstick(criterion: Criterion, material: Material) -> str:
 def build_prompt(criterion: Criterion, material: Material, style: str) -> str:
     """The judge's prompt for one criterion: its question and rule, an
     example each way unless the style is bare, the yardstick, the
-    question and the answer, then how to reply."""
+    question and the answer, then how to reply. The calibrated style
+    takes its rule from CALIBRATED and shows the passages' dates."""
+    calibrated = style == "calibrated"
+    rules = CALIBRATED if calibrated else RULES
     parts = [
         f"Grade one criterion only: {criterion.name}.",
-        f"{criterion.name}: {criterion.asks}\n{RULES[criterion.name]}",
+        f"{criterion.name}: {criterion.asks}\n{rules[criterion.name]}",
     ]
     if style != "bare":
         parts.append(
             f"An answer that passes: {criterion.passes}\n"
             f"An answer that fails: {criterion.fails}"
         )
-    shown = yardstick(criterion, material)
+    shown = yardstick(criterion, material, dated=calibrated)
     if shown:
         parts.append(shown)
     parts.append(
@@ -274,6 +318,27 @@ def tally(
         else:
             result.only_judge_no.append(grading.question)
     return result
+
+
+def as_grading(
+    question: str, answer: str, judgements: list[Judgement]
+) -> Grading | None:
+    """The judge's grades on one answer, in the form of a person's
+    grading, so a judge's file can be put beside a person's with docqa
+    agree. Each no gets the judge's reason as its note. None when a reply
+    had no grade: a grade filled in by code would be counted as the
+    judge's."""
+    found = {judgement.criterion: judgement for judgement in judgements}
+    grades: dict[str, bool] = {}
+    notes: dict[str, str] = {}
+    for name in NAMES:
+        passed = found[name].passed if name in found else None
+        if passed is None:
+            return None
+        grades[name] = passed
+        if not passed:
+            notes[name] = read_reason(found[name].reply)
+    return Grading(question, answer, grades, notes)
 
 
 def reason_for(judgements: list[Judgement], criterion: str) -> str | None:
