@@ -4042,6 +4042,25 @@ def test_calibrate_saves_its_versions_and_versions_says_what_changed(
     lines = capsys.readouterr().out.splitlines()
     assert [line.split()[0] for line in lines[4:6]] == ["labels", "settings"]
     assert lines[6:] == ["2 of 11 parts differ", "setting seed: 1 -> 2"]
+    # access.toml is part of the documents: it decides who reads what.
+    access = documents / "access.toml"
+    before = access.read_text(encoding="utf-8") if access.is_file() else ""
+    access.write_text(before + "# reviewed\n", encoding="utf-8")
+    fourth = tmp_path / "v4.json"
+    run(
+        monkeypatch,
+        "calibrate",
+        *arguments,
+        "--seed",
+        "2",
+        "--versions",
+        str(fourth),
+    )
+    capsys.readouterr()
+    run(monkeypatch, "versions", str(third), str(fourth))
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split()[0] for line in lines[4:5]] == ["documents"]
+    assert lines[5:] == ["1 of 11 parts differ"]
     # The same run twice is the same version.
     run(monkeypatch, "versions", str(first), str(first))
     assert capsys.readouterr().out.endswith("same version: no part differs\n")

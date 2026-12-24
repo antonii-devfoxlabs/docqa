@@ -76,6 +76,7 @@ from docqa.generate import (
     generate_local,
 )
 from docqa.ingest import (
+    ACCESS_FILE,
     Metadata,
     Passage,
     readable_files,
@@ -1355,6 +1356,11 @@ def calibrate_parts(
 
     questions, labels = options.files[0], options.grades
     documents = readable_files(options.documents)
+    # access.toml decides which passages a customer's search may return,
+    # so it changes answers as much as a document does.
+    access = options.documents / ACCESS_FILE
+    if access.is_file():
+        documents.append(access)
     settings: dict[str, Any] = {
         "part": options.part,
         "seed": options.seed,
