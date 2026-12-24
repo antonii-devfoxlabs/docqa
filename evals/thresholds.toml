@@ -19,6 +19,7 @@ drop = 0.03
 # The judge's kappa against the labels, from two runs of docqa calibrate.
 # Asked again with nothing changed, the judge moved faithful by up to 0.14
 # and correct by up to 0.11, so only a larger drop says something changed.
+# Complete and relevant moved by 0.04 at most.
 [correct]
 drop = 0.15
 

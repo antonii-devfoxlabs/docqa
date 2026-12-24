@@ -22,8 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
-      # The models (about 5 GB) and the context lines, which a small model
-      # writes for every chunk: both are slow to make again on every run.
+      # The models (a 2.8 GB cache) and the context lines, which a small
+      # model writes for every chunk: both are slow to make again.
       - uses: actions/cache@v6
         with:
           path: ~/.cache/huggingface

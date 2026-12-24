@@ -1886,7 +1886,7 @@ a Git worktree of the pull request's base commit, then on the change. It
 holds the change to the base's thresholds, so a pull request cannot loosen
 its own gate, posts the table as a comment on the pull request and in the
 run's summary, and fails the check when a threshold is not met. On a push
-to `main` it measures `main` and saves its caches (the models, about 5 GB,
+to `main` it measures `main` and saves its caches (the models, a 2.8 GB cache,
 and `documents/.docqa`), which every pull request can read; a cache made
 by a pull request is only for that pull request. A pull request from a
 fork gets a read-only token: its run still fails or passes, with the table
