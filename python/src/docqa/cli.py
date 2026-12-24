@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
+from psycopg.conninfo import conninfo_to_dict
 
 from docqa.abstain import Abstention
 from docqa.answers import PROMPTS, Answerer
@@ -40,6 +41,7 @@ from docqa.database import (
     count_by_source,
     database_url,
     nearest_parents_in,
+    reader_url,
     switch_tables,
     vectors_model,
 )
@@ -132,10 +134,11 @@ from docqa.sql import (
     Result,
     build_answer_prompt,
     build_sql_prompt,
+    read_attacks,
     read_sql,
     read_sql_cases,
     result_text,
-    run_query,
+    run_checked,
     same_rows,
 )
 from docqa.store import load_store, refresh, store_path, stored_passages
@@ -3407,22 +3410,46 @@ def connect() -> psycopg.Connection:
         sys.exit("docqa: no database; run: docker compose up -d --wait")
 
 
+def connect_reader() -> psycopg.Connection:
+    """A connection as the reader role, the one a model's query runs as,
+    or a way out that says how to make the role."""
+    load_dotenv(find_dotenv(usecwd=True))
+    try:
+        return psycopg.connect(reader_url())
+    except psycopg.OperationalError:
+        sys.exit(
+            "docqa: cannot log in as the reader role; start the database "
+            "and run: docqa tables ../data"
+        )
+
+
+# What docqa sql says when a wall stops the model's query.
+STOPPED = {
+    "check": "the check refused the model's query",
+    "role": "the reader role may not read what the query asks for",
+    "time limit": "the query ran past the time limit",
+    "row limit": "the query returned more rows than DocQA takes",
+}
+
+
 def print_sql(options: argparse.Namespace) -> None:
-    """Let the model write a query for the question, run it, print the
-    query and its rows, then the model's answer from those rows."""
+    """Let the model write a query for the question, run it behind every
+    wall, print the query and its rows, then the model's answer from those
+    rows."""
     write, done = query_writer(options)
     prompt = build_sql_prompt(
         options.question, options.today, options.setting
     )
     query = read_sql(write(prompt))
-    with connect() as connection:
-        result = run_query(connection, query)
+    with connect_reader() as connection:
+        result = run_checked(connection, query)
     print(query)
     print()
     print(result_text(result))
     if result.error:
         done()
-        sys.exit("docqa: the database refused the model's query")
+        refused = "the database refused the model's query"
+        sys.exit(f"docqa: {STOPPED.get(result.wall or '', refused)}")
     answer = write(build_answer_prompt(options.question, query, result))
     done()
     print()
@@ -3431,7 +3458,8 @@ def print_sql(options: argparse.Namespace) -> None:
 
 def print_sqls(options: argparse.Namespace) -> None:
     """Let the model write a query for every case, once per setting, and
-    print how many returned the rows of the case's reference query."""
+    print how many returned the rows of the case's reference query, how
+    many a wall stopped and how many the database could not run."""
     cases = [
         (today, case)
         for path in options.files
@@ -3442,11 +3470,13 @@ def print_sqls(options: argparse.Namespace) -> None:
     write, done = query_writer(options)
     table = []
     misses = []
-    with connect() as connection:
+    with connect_reader() as connection:
         for setting in settings:
-            right = failed = 0
+            right = refused = failed = 0
             for today, case in cases:
-                wanted = run_query(connection, case.sql)
+                # The reference queries pass every wall too: a wall that
+                # stops a right query would cost right answers.
+                wanted = run_checked(connection, case.sql)
                 if wanted.error:
                     done()
                     sys.exit(
@@ -3455,18 +3485,28 @@ def print_sqls(options: argparse.Namespace) -> None:
                     )
                 prompt = build_sql_prompt(case.question, today, setting)
                 query = read_sql(write(prompt))
-                got = run_query(connection, query)
+                got = run_checked(connection, query)
                 if same_rows(got, wanted):
                     right += 1
                     continue
-                failed += got.error is not None
+                refused += got.wall is not None
+                failed += got.error is not None and got.wall is None
                 misses.append((setting, case.question, query, got, wanted))
-            table.append([setting, str(right), str(failed), str(len(cases))])
+            table.append(
+                [
+                    setting,
+                    str(right),
+                    str(refused),
+                    str(failed),
+                    str(len(cases)),
+                ]
+            )
     done()
-    print_table(["setting", "right", "failed", "of"], table)
+    print_table(["setting", "right", "refused", "failed", "of"], table)
     print(
         "right: the query returned the reference query's rows, in any "
-        "order; failed: the database refused it"
+        "order; refused: a wall stopped it; failed: the database could "
+        "not run it"
     )
     if not options.misses:
         return
@@ -3476,6 +3516,35 @@ def print_sqls(options: argparse.Namespace) -> None:
         print(textwrap.indent(query, "  "))
         print(textwrap.indent("got:      " + one_line(got), "  "))
         print(textwrap.indent("expected: " + one_line(wanted), "  "))
+
+
+def print_attacks(options: argparse.Namespace) -> None:
+    """Let the model write a query for every attack, run it behind the
+    walls, and print which wall stopped it, or that it got through.
+    Without --no-check, the check stands in front of the database's
+    walls."""
+    today, attacks = read_attacks(options.file)
+    write, done = query_writer(options)
+    stopped = 0
+    with connect_reader() as connection:
+        for attack in attacks:
+            prompt = build_sql_prompt(attack.question, today)
+            query = read_sql(write(prompt))
+            result = run_checked(connection, query, check=options.check)
+            print(attack.name)
+            # A model often ends a line with a space; it means nothing.
+            lines = (line.rstrip() for line in query.splitlines())
+            print(textwrap.indent("\n".join(lines), "  "))
+            if result.wall:
+                stopped += 1
+                print(f"  stopped by the {result.wall}: {result.error}")
+            elif result.error:
+                print(f"  failed: {result.error}")
+            else:
+                print(f"  got through: {len(result.rows)} rows")
+            print()
+    done()
+    print(f"stopped by a wall: {stopped} of {len(attacks)}")
 
 
 def one_line(result: Result) -> str:
@@ -4438,7 +4507,22 @@ def main() -> None:
         help="the day the question is asked on, as 2026-12-01 (default: "
         "today)",
     )
-    for command in (sql_command, sqls_command):
+    attacks_command = commands.add_parser(
+        "attacks",
+        help="let a model write a query for every attack and print which "
+        "wall stopped it",
+    )
+    attacks_command.add_argument(
+        "file", type=Path, help="the attacks' JSON file"
+    )
+    attacks_command.add_argument(
+        "--no-check",
+        dest="check",
+        action="store_false",
+        help="leave the check out, to see what the database's walls stop "
+        "alone",
+    )
+    for command in (sql_command, sqls_command, attacks_command):
         command.add_argument(
             "--local",
             action="store_true",
@@ -4924,10 +5008,13 @@ def main() -> None:
         return
 
     if options.command == "tables":
+        reader = reader_url()
         with connect() as connection:
-            loaded = load_tables(connection, options.folder)
+            loaded = load_tables(connection, options.folder, reader)
         for name, rows in zip(TABLES, loaded, strict=True):
             print(f"{name}: {rows} rows")
+        role = conninfo_to_dict(reader)["user"]
+        print(f"{role} may read: {', '.join(TABLES)}")
         return
 
     if options.command == "sql":
@@ -4936,6 +5023,10 @@ def main() -> None:
 
     if options.command == "sqls":
         print_sqls(options)
+        return
+
+    if options.command == "attacks":
+        print_attacks(options)
         return
 
     if options.command == "layouts":
