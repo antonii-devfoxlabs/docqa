@@ -1373,7 +1373,12 @@ It needs a grading for every answer: run `docqa grade` first.
   passing from `PASS_SCORE` (4), with a table of the scores given and of
   the agreement for each pass score;
 - `whole`: one question for the whole answer, "Is this a good answer?",
-  with no rubric.
+  with no rubric;
+- `calibrated`: the rubric with the rules `docqa calibrate` changed and
+  the passages' dates shown (see "Calibrating the judge" below).
+
+`--save <file>` writes the judge's grades as a file of gradings, in the
+same form as a person's, for `docqa agree`.
 
 The judge is Qwen3 4B Instruct 2507 (`JUDGE`), on your own machine, a
 different and larger model than the one that wrote the answers.
@@ -1743,6 +1748,67 @@ each criterion whose rules changed, and two more answers failed complete
 (each states a point beside something that contradicts it). With the
 settled grades, `docqa quality` passes correct 42, faithful 40, complete
 30, relevant 39 and all four 21 of 49.
+
+## Calibrating the judge: `docqa calibrate`
+
+```bash
+uv run docqa judge ../evals/questions.json --local \
+  --grades ../evals/grades.json --save ../evals/judge.json
+uv run docqa agree ../evals/grades.json ../evals/judge.json
+uv run docqa calibrate ../evals/questions.json --local \
+  --grades ../evals/grades.json \
+  --graders ../evals/grader-1.json ../evals/grader-2.json \
+  --style examples --part tune --differ
+uv run docqa calibrate ../evals/questions.json --local \
+  --grades ../evals/grades.json \
+  --graders ../evals/grader-1.json ../evals/grader-2.json --part check
+```
+
+A judge is one more grader, so it is measured the way two graders are:
+against the labels (the settled grades), criterion by criterion, with
+Cohen's kappa. `docqa judge --save` writes the judge's grades in the same
+form as a person's gradings, a no's note being the judge's reason, so
+`docqa agree` reads them like any other file.
+
+`docqa calibrate` (`src/docqa/calibrate.py`) does it in one run, on part
+of the answers. For each criterion it prints the judge's kappa against
+the labels; with `--graders`, the kappa the two graders reach on the same
+answers, the most a judge can be held to; how many of the labels'
+failures the judge failed too (caught) and how many of their passes it
+passed too (kept); and a verdict: `judge` where the kappa reaches
+`--min-kappa` (default 0.61, where Landis and Koch's "substantial"
+starts), `by hand` elsewhere.
+
+`--part tune` and `--part check` split the answers into two halves by
+`--seed` (default 1): 25 and 24 of the 49. Change the judge's prompt from
+what the tune half shows, then measure it once on the check half, whose
+answers the change was not written for. `--style` picks the prompt:
+`examples` (the rules of `docqa judge`) or `calibrated` (the default), the
+style the calibration made. It shows each passage's title and date, as
+DocQA's own prompt does, so a claim about a date can be checked, and it
+takes two rules from `CALIBRATED` in `judge.py`, written on the tune half
+in step with `evals/guide.md`: a claim about a passage must match it
+(faithful); a declined answer passes, and a sentence about the passages
+instead of the question fails (relevant).
+
+On 24 December 2026, Qwen3 4B Instruct judging Qwen3 1.7B's answers,
+kappa against `grades.json` (graders: `grader-1.json` against
+`grader-2.json` on the same answers):
+
+| criterion | graders, all | examples, tune | calibrated, tune | examples, check | calibrated, check |
+| --------- | ------------ | -------------- | ---------------- | --------------- | ----------------- |
+| correct   | 1.00         | 0.86           | 0.86             | 0.25            | 0.33              |
+| faithful  | 0.79         | 0.15           | 0.60             | 0.41            | 0.33              |
+| complete  | 0.91         | 0.68           | 0.68             | 0.63            | 0.63              |
+| relevant  | 0.87         | -0.00          | -0.07            | -0.19           | 0.28              |
+| all four  | 0.92         | 0.68           | 0.68             | 0.75            | 0.75              |
+
+On the check half the calibrated judge grades complete (0.63); correct,
+faithful and relevant stay by hand. Faithful's gain on the tune half did
+not carry to the check half, and on relevant the judge still caught 1 of
+the 5 failures there. The check half holds few failures (2 on correct, 3
+on faithful), so one answer moves its kappa a lot: label more answers
+before you trust a verdict near the bar.
 
 ## Checks
 
