@@ -1944,6 +1944,35 @@ on each draw, and the middle 95% is kept. An interval that holds zero
 says the answers cannot tell the change from none. Compare a change with
 how far the same prompt moves between tries, too.
 
+## Pass thresholds: `docqa gate`
+
+```bash
+uv run docqa compare ../evals/questions.json --setting rerank \
+  --save ../evals/gate/base.json
+uv run docqa compare ../evals/questions.json --setting rerank \
+  --save ../evals/gate/head.json
+uv run docqa gate ../evals/gate/base.json ../evals/gate/head.json
+uv run docqa gate ../evals/runs/001.json ../evals/runs/006.json
+```
+
+`docqa compare --save FILE` writes the first setting's scores (found,
+recall@3, nDCG@3, MRR, recall@10) and each question's recall@3.
+`docqa gate BASE HEAD` (`src/docqa/gate.py`) holds the scores of a change
+(the head) against the scores of the code it starts from (the base) and
+the pass thresholds in `evals/thresholds.toml`. Each score may have a
+**floor**, the lowest it may be, and a **drop**, how far it may fall below
+the base. It prints one row per score, then the questions whose recall@3
+fell (lost) or rose (gained), and exits with 1 when a threshold is not
+met. Scores are checked as printed, to two decimals. `--markdown FILE`
+writes the same as Markdown. Given two runs of `docqa calibrate`, it holds
+each criterion's kappa to its drop instead.
+
+Search gives the same result every time on one computer, so when the
+base and the head are measured on the same computer, recall@3 may not
+drop at all. A judge asked again moves faithful's kappa by up to 0.14 by
+itself, so the thresholds allow a drop of 0.15 for correct and faithful,
+0.10 for complete and relevant.
+
 ## Checks
 
 ```bash
