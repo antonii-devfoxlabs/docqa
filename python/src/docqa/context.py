@@ -124,7 +124,7 @@ def reply_to(
             top_k=None,
         )
     else:
-        # Imported here, so the tests, which write no lines, never load it.
+        # Imported here, so tests that never run the model never load it.
         import torch
 
         # Seeded before every call, so an answer depends on its prompt and
