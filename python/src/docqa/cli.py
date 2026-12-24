@@ -146,6 +146,19 @@ from docqa.synthetic import QUESTION_TOKENS, draft_cases
 from docqa.tables import TABLES, load_tables
 from docqa.tool import CHOOSER, MOST_SEARCHES, STARTS, Searched
 from docqa.versions import Part
+from docqa.where import BOTH as PLACE_BOTH
+from docqa.where import ORDER as PLACE_ORDER
+from docqa.where import (
+    PLACER,
+    PLACES,
+    TABLE_SOURCE,
+    build_query_prompt,
+    data_only,
+)
+from docqa.where import SURE as PLACE_SURE
+from docqa.where import SURES as PLACE_SURES
+from docqa.where import TABLES as PLACE_TABLES
+from docqa.where import TEXT as PLACE_TEXT
 
 # Only for the type checker: importing sentence_transformers loads
 # PyTorch, which ingest and keyword search do not need.
@@ -438,6 +451,80 @@ def routed_allowed(
         file=sys.stderr,
     )
     return narrowed(passages, allowed, route)
+
+
+def placed(options: argparse.Namespace) -> str:
+    """ask --tables: the place the model gives the question, among those
+    this reader may use: the text, the tables or both. The choice goes to
+    stderr."""
+    from docqa.where import choose, place_scores, places_for
+
+    places = places_for(options.reader)
+    [scores], _ = place_scores(options.documents, [options.question], places)
+    chosen = choose(scores)
+    doing = {
+        PLACE_TEXT: "searching the text",
+        PLACE_TABLES: "querying the tables",
+        PLACE_BOTH: "searching the text and querying the tables",
+    }[chosen.place]
+    if len(places) == 1:
+        said = f"{chosen.place}, a {options.reader} may not query the tables"
+    elif chosen.place != chosen.label:
+        said = (
+            f"{chosen.label} {chosen.probability:.2f}, below {PLACE_SURE:g}"
+        )
+    else:
+        said = f"{chosen.label} {chosen.probability:.2f}"
+    print(f"place: {said}, {doing}", file=sys.stderr)
+    return chosen.place
+
+
+def tables_options(options: argparse.Namespace) -> argparse.Namespace:
+    """The options docqa sql takes, from ask's: its question and day, and
+    the model that writes queries, never ask's own answer model."""
+    return argparse.Namespace(
+        question=options.question,
+        today=options.today,
+        setting="examples",
+        local=options.local,
+        model=None,
+        documents=options.documents,
+    )
+
+
+def with_rows(
+    options: argparse.Namespace, context: list[Passage]
+) -> list[Passage]:
+    """ask --tables, when the question needs both places: let the model
+    write a query that may use what the passages say, drop the columns it
+    only typed, run it behind every wall, print it with its rows, and add
+    the rows to the passages as one more. When a wall stops it or it
+    fails, the passages stay as they were, and stderr says why."""
+    from docqa.where import build_query_prompt, table_passage
+
+    write, done = query_writer(tables_options(options))
+    query = data_only(
+        read_sql(
+            write(
+                build_query_prompt(options.question, options.today, context)
+            )
+        )
+    )
+    done()
+    with connect_reader() as connection:
+        result = run_checked(connection, query)
+    print(query)
+    print()
+    print(result_text(result))
+    print()
+    if result.error:
+        why = STOPPED.get(result.wall or "", "the database refused it")
+        print(
+            f"tables: {why}; answering from the passages only",
+            file=sys.stderr,
+        )
+        return context
+    return [*context, table_passage(query, result, options.today)]
 
 
 def changed_search(
@@ -3464,13 +3551,18 @@ def print_sqls(options: argparse.Namespace) -> None:
         for case in file_cases
     ]
     settings = options.setting or ["examples"]
+    found_each = (
+        searched_first(options, [case.question for _, case in cases])
+        if options.passages
+        else [[] for _ in cases]
+    )
     write, done = query_writer(options)
     table = []
     misses = []
     with connect_reader() as connection:
         for setting in settings:
             right = refused = failed = 0
-            for today, case in cases:
+            for (today, case), found in zip(cases, found_each, strict=True):
                 # The reference queries pass every wall too: a wall that
                 # stops a right query would cost right answers.
                 wanted = run_checked(connection, case.sql)
@@ -3480,8 +3572,12 @@ def print_sqls(options: argparse.Namespace) -> None:
                         f"docqa: the reference query of {case.question!r} "
                         f"failed: {wanted.error}"
                     )
-                prompt = build_sql_prompt(case.question, today, setting)
+                prompt = build_query_prompt(
+                    case.question, today, found, setting
+                )
                 query = read_sql(write(prompt))
+                if found:
+                    query = data_only(query)
                 got = run_checked(connection, query)
                 if same_rows(got, wanted):
                     right += 1
@@ -3515,6 +3611,23 @@ def print_sqls(options: argparse.Namespace) -> None:
         print(textwrap.indent("expected: " + one_line(wanted), "  "))
 
 
+def searched_first(
+    options: argparse.Namespace, questions: list[str]
+) -> list[list[Passage]]:
+    """sqls --passages: for each question, the first 3 passages a search
+    finds for staff, as ask --rerank finds them."""
+    from docqa.compare import SETTINGS, reranked_lists
+
+    passages = read_store(options.documents)
+    asked = [Case(question, "sql", "staff", [], []) for question in questions]
+    numbers, _ = reranked_lists(
+        SETTINGS["rerank"], asked, passages, options.documents
+    )
+    return [
+        [passages[number - 1] for number in found[:3]] for found in numbers
+    ]
+
+
 def print_attacks(options: argparse.Namespace) -> None:
     """Let the model write a query for every attack, run it behind the
     walls, and print which wall stopped it, or that it got through.
@@ -3542,6 +3655,90 @@ def print_attacks(options: argparse.Namespace) -> None:
             print()
     done()
     print(f"stopped by a wall: {stopped} of {len(attacks)}")
+
+
+def place_order(text: str) -> list[str]:
+    """--order: the three places, each once, in the order given."""
+    order = [place.strip() for place in text.split(",")]
+    if sorted(order) != sorted(PLACES):
+        raise argparse.ArgumentTypeError(
+            "give the three places once each, such as "
+            + ",".join(PLACE_ORDER)
+        )
+    return order
+
+
+def print_places(options: argparse.Namespace) -> None:
+    """Decide the place of every case's question, as staff ask it, and
+    print for each right place how many went to the text, the tables and
+    both, what each probability threshold changes, and every question that
+    went to a wrong place."""
+    from docqa.where import BOTH, choose, place_scores, read_questions_of
+
+    if not 0 <= options.sure <= 1:
+        sys.exit("docqa: --sure must be from 0 to 1")
+    asked: list[tuple[str, str]] = []
+    for path in options.files:
+        try:
+            place, questions = read_questions_of(path)
+        except OSError as error:
+            sys.exit(f"docqa: cannot read {path}: {error.strerror}")
+        except ValueError, KeyError, TypeError:
+            sys.exit(f"docqa: {path} is not a file of cases")
+        asked.extend((place, question) for question in questions)
+    places = options.order
+    scores, _ = place_scores(
+        options.documents,
+        [question for _, question in asked],
+        places,
+        options.model,
+    )
+    table = []
+    for row in places:
+        counts = {place: 0 for place in places}
+        for (belongs, _), question_scores in zip(asked, scores, strict=True):
+            if belongs == row:
+                counts[choose(question_scores, options.sure).place] += 1
+        table.append(
+            [row, str(sum(counts.values()))]
+            + [str(counts[place]) for place in places]
+        )
+    print_table(["right place", "cases", *places], table)
+
+    def tally(sure: float) -> tuple[int, int, int]:
+        right = unsure = wrong = 0
+        for (place, _), question_scores in zip(asked, scores, strict=True):
+            chosen = choose(question_scores, sure).place
+            if chosen == place:
+                right += 1
+            elif chosen == BOTH:
+                unsure += 1
+            else:
+                wrong += 1
+        return right, unsure, wrong
+
+    print()
+    for sure in sorted({*PLACE_SURES, options.sure}):
+        right, unsure, wrong = tally(sure)
+        print(
+            f"sure at {sure:g}: right place {right}, both instead {unsure}, "
+            f"wrong place {wrong}, of {len(asked)}"
+        )
+    wrongs = [
+        (place, choose(question_scores, options.sure), question)
+        for (place, question), question_scores in zip(
+            asked, scores, strict=True
+        )
+        if choose(question_scores, options.sure).place not in (place, BOTH)
+    ]
+    if wrongs:
+        print()
+        print(f"wrong place at {options.sure:g}:")
+        for place, chosen, question in wrongs:
+            print(
+                f"  {place} -> {chosen.place} {chosen.probability:.2f}  "
+                f"{question}"
+            )
 
 
 def one_line(result: Result) -> str:
@@ -3724,6 +3921,21 @@ def main() -> None:
                 f"{FLOOR:g}, and show a passage's own words when the "
                 f"model declines but the best passage scores {LIKELY:g} "
                 "or more",
+            )
+            command.add_argument(
+                "--tables",
+                action="store_true",
+                help=f"let {PLACER} decide first whether the answer is in "
+                f"the text, in the shop's tables or in both, and search, "
+                f"query or do both; both when it is less than "
+                f"{PLACE_SURE:g} sure. Only staff may query the tables",
+            )
+            command.add_argument(
+                "--today",
+                type=date.fromisoformat,
+                default=date.today(),
+                help="with --tables: the day the question is asked on, as "
+                "2026-12-01 (default: today)",
             )
             command.add_argument(
                 "--newest",
@@ -4500,6 +4712,13 @@ def main() -> None:
         help="leave the check out, to see what the database's walls stop "
         "alone",
     )
+    sqls_command.add_argument(
+        "--passages",
+        action="store_true",
+        help="search the documents for each question first, as ask "
+        "--rerank does for staff, and show the model the first 3 passages "
+        "beside the tables",
+    )
     for command in (sql_command, sqls_command, attacks_command):
         command.add_argument(
             "--local",
@@ -4518,6 +4737,45 @@ def main() -> None:
             help="the documents' folder, where local replies are saved "
             "(default: ../documents)",
         )
+    places_command = commands.add_parser(
+        "places",
+        help="decide for every case whether its answer is in the text, the "
+        "tables or both, and print how many go to the right place",
+    )
+    places_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="case files: a case with a reference query and labelled "
+        "passages belongs in both places, one with a query only in the "
+        "tables, any other in the text",
+    )
+    places_command.add_argument(
+        "--sure",
+        type=float,
+        default=PLACE_SURE,
+        help=f"below this probability the question goes to both "
+        f"(default: {PLACE_SURE:g})",
+    )
+    places_command.add_argument(
+        "--order",
+        type=place_order,
+        default=PLACE_ORDER,
+        help="the order the instruction lists the places in, such as "
+        f"text,tables,both (default: {','.join(PLACE_ORDER)})",
+    )
+    places_command.add_argument(
+        "--model",
+        default=PLACER,
+        help=f"the model that decides (default: {PLACER})",
+    )
+    places_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder, where the scores are saved "
+        "(default: ../documents)",
+    )
     routes_command = commands.add_parser(
         "routes",
         help="route the cases and the questions with no answer, and print "
@@ -5007,6 +5265,10 @@ def main() -> None:
         print_attacks(options)
         return
 
+    if options.command == "places":
+        print_places(options)
+        return
+
     if options.command == "layouts":
         print_layouts(options)
         return
@@ -5097,6 +5359,18 @@ def main() -> None:
             "--history rewrites the question before the search; leave out "
             "--tool and --change"
         )
+    tables = options.command == "ask" and options.tables
+    if tables and (
+        options.tool
+        or options.check
+        or options.decline
+        or options.route
+        or options.history
+    ):
+        parser.error(
+            "--tables decides where to look before the search; leave out "
+            "--tool, --check, --decline, --route and --history"
+        )
     passages = read_store(options.documents)
     # The customer's own words, as typed: the chat file keeps these, and
     # the search gets the standalone question.
@@ -5131,6 +5405,12 @@ def main() -> None:
         sys.exit(f"docqa: a {options.reader} may read none of these passages")
     if options.route:
         allowed = routed_allowed(options, passages, allowed)
+    place = placed(options) if tables else ""
+    if place == PLACE_TABLES:
+        print_sql(tables_options(options))
+        print()
+        print(f"Sources: {TABLE_SOURCE}")
+        return
     # Ask reads three passages; a search can show more, to find every
     # passage that answers a question when you label it.
     top = options.top if options.command == "search" else 3
@@ -5266,6 +5546,8 @@ def main() -> None:
         return
 
     context = arranged(options, passages, found, reranker)
+    if place == PLACE_BOTH:
+        context = with_rows(options, context)
     if options.command == "ask" and options.check:
         shown = print_checked(options, context)
         remember(options, history, typed, shown)
