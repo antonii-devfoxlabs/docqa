@@ -1904,6 +1904,26 @@ The judge's answers are not measured in CI: the two local models need
 more memory and time than a free runner has. Run `docqa gate` on two
 runs yourself when a change touches a prompt, the judge or the labels.
 
+## Cost and speed: saved reranker scores and `docqa calibrate --tokens`
+
+On a runner with no GPU, almost all of a search measurement is the
+reranker reading pairs of a question and a passage: 49 questions times
+30 passages is 1,470 pairs, about 29 minutes. `docqa compare` now saves
+each pair's score in `documents/.docqa/rerank/`, keyed by the SHA-256 of
+the question and the passage's text, with the reranker's name, its
+revision and `SCORES_VERSION` beside them. A pair read once is never read
+again: the base of a pull request reads every pair from the scores `main`
+saved, and the change reads only the pairs it is the first to meet. The
+base and the change read the same number for every pair they share. A new
+reranker revision, or a raised `SCORES_VERSION`, starts the file again. The
+file is in the `docqa-` cache, so the workflow needed no new step; it
+cancels a pull request's older run when a new commit arrives.
+
+`docqa calibrate --tokens` counts the tokens the judge is sent and gives
+back, with the local judge's tokenizer, so you can work out what a run
+would cost on a hosted model before you make one paid call. A reply read
+from the saved replies counts too: a hosted judge saves nothing.
+
 ## Checks
 
 ```bash
