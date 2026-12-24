@@ -98,6 +98,12 @@ def build_messages(
     return "", asked
 
 
+def prompt_words(name: str) -> str:
+    """Every word the prompt called name sends, with the question and the
+    passages left out: the prompt itself, whatever the question."""
+    return "\n\n".join(build_messages(name, "{question}", []))
+
+
 def declined(answer: str) -> bool:
     """The answer says, in the exact words asked for, that the passages
     do not answer the question."""
