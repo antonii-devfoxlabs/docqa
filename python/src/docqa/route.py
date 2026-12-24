@@ -142,17 +142,25 @@ def first_tokens(generator: Generator, labels: list[str]) -> list[int]:
 def label_scores(
     generator: Generator, question: str, labels: list[str]
 ) -> dict[str, float]:
-    """Each label's probability of being the model's answer, from 0 to 1,
-    summing to 1. One pass of the model, nothing written: the probability
-    of each label's first token at the first place of the answer, over
-    the labels only. Any other token the model might write is left out,
-    as a schema with an enum leaves it out (Level 1, Module 4)."""
+    """Each label's probability of being the model's answer to the routing
+    prompt, from 0 to 1, summing to 1."""
+    return prompt_scores(generator, build_prompt(question, labels), labels)
+
+
+def prompt_scores(
+    generator: Generator, prompt: str, labels: list[str]
+) -> dict[str, float]:
+    """Each label's probability of being the model's answer to prompt,
+    from 0 to 1, summing to 1. One pass of the model, nothing written: the
+    probability of each label's first token at the first place of the
+    answer, over the labels only. Any other token the model might write is
+    left out, as a schema with an enum leaves it out (Level 1, Module 4)."""
     # Imported here, so the tests, which load no model, never load PyTorch.
     import torch
 
     tokenizer, model = generator
     text = tokenizer.apply_chat_template(
-        [{"role": "user", "content": build_prompt(question, labels)}],
+        [{"role": "user", "content": prompt}],
         add_generation_prompt=True,
         tokenize=False,
         enable_thinking=False,
@@ -192,26 +200,41 @@ def routed_scores(
     """The label scores for each (question, labels) pair, in order, and
     how many the model had to work out. Scores saved by an earlier run are
     used again: the eval asks the same questions every run."""
-    path = scores_path(folder, router_name)
     made_by: dict[str, str | int] = {
         "version": VERSION,
         "router": router_name,
     }
+    prompts = [
+        (build_prompt(question, labels), labels) for question, labels in asked
+    ]
+    return saved_scores(
+        scores_path(folder, router_name), made_by, prompts, router_name
+    )
+
+
+def saved_scores(
+    path: Path,
+    made_by: dict[str, str | int],
+    prompts: list[tuple[str, list[str]]],
+    router_name: str,
+) -> tuple[list[dict[str, float]], int]:
+    """The label scores for each (prompt, labels) pair, in order, and how
+    many the model had to work out. Scores are saved in path, keyed by the
+    prompt, and used again while made_by is the same: a new version or a
+    new model works them all out again."""
     saved: dict[str, dict[str, float]] = {}
     if path.is_file():
         stored = json.loads(path.read_text(encoding="utf-8"))
         if stored["made_by"] == made_by:
             saved = stored["scores"]
-    keys = [
-        text_key(build_prompt(question, labels)) for question, labels in asked
-    ]
+    keys = [text_key(prompt) for prompt, _ in prompts]
     generator = None
     count = 0
-    for key, (question, labels) in zip(keys, asked, strict=True):
+    for key, (prompt, labels) in zip(keys, prompts, strict=True):
         if key not in saved:
             if generator is None:
                 generator = load_router(router_name)
-            saved[key] = label_scores(generator, question, labels)
+            saved[key] = prompt_scores(generator, prompt, labels)
             count += 1
     if count:
         path.parent.mkdir(parents=True, exist_ok=True)
