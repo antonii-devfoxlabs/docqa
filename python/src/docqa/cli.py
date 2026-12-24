@@ -1237,6 +1237,7 @@ def print_calibrate(options: argparse.Namespace) -> None:
     the judge caught and of their passes it kept, and who should grade
     the criterion."""
     from docqa.calibrate import Calibration, part_of
+    from docqa.cost import TokenTally, counting, tokenizer_count
     from docqa.evaluate import labelled
     from docqa.judge import JUDGE_TOKENS, Material, as_grading, judge_answer
     from docqa.quality import NAMES
@@ -1253,9 +1254,16 @@ def print_calibrate(options: argparse.Namespace) -> None:
     passages = read_store(options.documents)
     asker, judge_name, replies = judge_asker(options)
 
-    def ask(system: str, prompt: str) -> str:
+    def ask_judge(system: str, prompt: str) -> str:
         return asker(system, prompt, JUDGE_TOKENS)
 
+    ask: Callable[[str, str], str] = ask_judge
+    tally = TokenTally()
+    if options.tokens:
+        # Counted with the local judge's tokenizer even for --hosted: a
+        # hosted model counts its own way, so the numbers are an estimate
+        # of its bill, close but not exact.
+        ask = counting(ask_judge, tokenizer_count(JUDGE), tally)
     paired = []
     unlabelled = 0
     no_grade = 0
@@ -1353,6 +1361,11 @@ def print_calibrate(options: argparse.Namespace) -> None:
         f"judged by {judge_name} on the answers of {model}; "
         f"{calls} judgements, {new} new"
     )
+    if options.tokens:
+        print(
+            f"tokens: {tally.calls} calls, {tally.sent:,} sent, "
+            f"{tally.received:,} got back, counted with {JUDGE}'s tokenizer"
+        )
     parts, settings = calibrate_parts(options)
     print(f"version: {combined(parts)[:SHOWN]}")
     if options.versions:
@@ -3833,6 +3846,12 @@ def main() -> None:
         type=Path,
         help="write the judge's grades to this file, in the same form as a "
         "person's gradings",
+    )
+    calibrate_command.add_argument(
+        "--tokens",
+        action="store_true",
+        help="count the tokens the judge is sent and gives back, to work "
+        "out what a run would cost on a hosted model",
     )
     calibrate_command.add_argument(
         "--graders",
