@@ -203,6 +203,20 @@ def build_whole_prompt(material: Material) -> str:
     )
 
 
+def style_words(style: str) -> str:
+    """Every word the judge is sent in a style, with the question, the
+    answer, the passages and the points left out: the style's prompt,
+    whatever the answer it grades."""
+    material = Material("{question}", "{answer}", [], [], [])
+    if style == "whole":
+        prompts = [build_whole_prompt(material)]
+    else:
+        prompts = [
+            build_prompt(criterion, material, style) for criterion in CRITERIA
+        ]
+    return "\n\n".join([SYSTEM, *prompts])
+
+
 def read_grade(reply: str) -> bool | None:
     """yes or no from the reply's last Grade line; None when it has none,
     so a judge that wrote something else is counted, not guessed."""
