@@ -6,7 +6,7 @@ import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 from anthropic import Anthropic
@@ -99,7 +99,7 @@ from docqa.providers import (
 )
 from docqa.quality import Grading
 from docqa.readers import READERS, allowed_numbers
-from docqa.rerank import RERANK_DEPTH, load_reranker, rerank
+from docqa.rerank import RERANK_DEPTH, RERANKER, load_reranker, rerank
 from docqa.rewrite import CHANGES, REWRITER
 from docqa.route import NONE, PARTS, ROUTER, SURE, SURES
 from docqa.search import (
@@ -114,6 +114,7 @@ from docqa.similarity import nearest
 from docqa.store import load_store, refresh, store_path, stored_passages
 from docqa.synthetic import QUESTION_TOKENS, draft_cases
 from docqa.tool import CHOOSER, MOST_SEARCHES, STARTS, Searched
+from docqa.versions import Part
 
 # Only for the type checker: importing sentence_transformers loads
 # PyTorch, which ingest and keyword search do not need.
@@ -1220,6 +1221,7 @@ def print_calibrate(options: argparse.Namespace) -> None:
     from docqa.judge import JUDGE_TOKENS, Material, as_grading, judge_answer
     from docqa.quality import NAMES
     from docqa.review import ALL_FOUR, Paired, pair_gradings, table
+    from docqa.versions import SHOWN, combined, save_versions
 
     results, model = answer_files(options, [options.prompt])
     result = results[0]
@@ -1322,6 +1324,162 @@ def print_calibrate(options: argparse.Namespace) -> None:
         f"judged by {judge_name} on the answers of {model}; "
         f"{calls} judgements, {new} new"
     )
+    parts, settings = calibrate_parts(options)
+    print(f"version: {combined(parts)[:SHOWN]}")
+    if options.versions:
+        save_versions(options.versions, parts, settings)
+        print(f"versions: {options.versions} ({len(parts)} parts)")
+
+
+def calibrate_parts(
+    options: argparse.Namespace,
+) -> tuple[list[Part], dict[str, Any]]:
+    """Every part a docqa calibrate run depends on, with its fingerprint,
+    and the settings' values."""
+    import docqa
+    from docqa.answers import prompt_words
+    from docqa.judge import JUDGE_TOKENS, style_words
+    from docqa.versions import (
+        Part,
+        code_part,
+        file_fingerprint,
+        files_fingerprint,
+        model_part,
+        model_revision,
+        settings_fingerprint,
+        text_fingerprint,
+    )
+
+    def local_model(role: str, name: str) -> Part:
+        return model_part(role, name, model_revision(name))
+
+    questions, labels = options.files[0], options.grades
+    documents = readable_files(options.documents)
+    settings: dict[str, Any] = {
+        "part": options.part,
+        "seed": options.seed,
+        "min_kappa": options.min_kappa,
+        "search": "rerank",
+        "passages": FOUND_TOP,
+        "answer_tokens": LOCAL_TOKENS,
+        "judge_tokens": JUDGE_TOKENS,
+    }
+    parts = [
+        Part(
+            "questions", "data", file_fingerprint(questions), str(questions)
+        ),
+        Part("labels", "data", file_fingerprint(labels), str(labels)),
+        Part(
+            "documents",
+            "data",
+            files_fingerprint(documents, options.documents),
+            f"{options.documents}: {len(documents)} files",
+        ),
+        Part(
+            "answer prompt",
+            "prompt",
+            text_fingerprint(prompt_words(options.prompt)),
+            options.prompt,
+        ),
+        Part(
+            "judge prompt",
+            "prompt",
+            text_fingerprint(style_words(options.style)),
+            options.style,
+        ),
+        local_model("answer model", CHOOSER)
+        if options.local
+        else model_part("answer model", HOSTED["anthropic"], None),
+        model_part(
+            "judge model", HOSTED[options.provider or "anthropic"], None
+        )
+        if options.hosted
+        else local_model("judge model", options.judge or JUDGE),
+        local_model("embedding model", SETTINGS["rerank"].model),
+        local_model("reranker", RERANKER),
+        Part(
+            "settings",
+            "setting",
+            settings_fingerprint(settings),
+            f"{len(settings)} values",
+        ),
+        code_part(Path(docqa.__file__).parent),
+    ]
+    return parts, settings
+
+
+def print_parts(parts: list[Part]) -> None:
+    """The table of parts: name, kind, the start of the fingerprint, and
+    what was used."""
+    from docqa.versions import SHOWN
+
+    print_table(
+        ["part", "kind", "fingerprint", "what"],
+        [
+            [part.name, part.kind, part.fingerprint[:SHOWN], part.what]
+            for part in parts
+        ],
+        labels=4,
+    )
+
+
+def show_settings(settings: dict[str, Any]) -> str:
+    """The settings on one line, name and value, in name order."""
+    return ", ".join(f"{name} {settings[name]}" for name in sorted(settings))
+
+
+def print_versions(options: argparse.Namespace) -> None:
+    """One file of versions: its version, its parts and its settings. Two
+    files: which parts differ, and which settings."""
+    from docqa.versions import (
+        SHOWN,
+        changed_parts,
+        changed_settings,
+        combined,
+        load_versions,
+    )
+
+    loaded = []
+    for path in options.files:
+        try:
+            loaded.append(load_versions(path))
+        except OSError as error:
+            sys.exit(f"docqa: cannot read {path}: {error.strerror}")
+        except ValueError, KeyError, TypeError:
+            sys.exit(f"docqa: {path} is not a file of versions")
+    if len(loaded) == 1:
+        parts, settings = loaded[0]
+        print(f"version: {combined(parts)[:SHOWN]}")
+        print()
+        print_parts(parts)
+        print()
+        print(f"settings: {show_settings(settings)}")
+        return
+    (first, first_settings), (second, second_settings) = loaded
+    for label, path, parts in (
+        ("first", options.files[0], first),
+        ("second", options.files[1], second),
+    ):
+        print(f"{label}: {combined(parts)[:SHOWN]}  {path}")
+    names = changed_parts(first, second)
+    if not names:
+        print("same version: no part differs")
+        return
+    print()
+    kinds = {part.name: part.kind for part in [*second, *first]}
+    before = {part.name: part.fingerprint[:SHOWN] for part in first}
+    after = {part.name: part.fingerprint[:SHOWN] for part in second}
+    print_table(
+        ["part", "kind", "first", "second"],
+        [
+            [name, kinds[name], before.get(name, "-"), after.get(name, "-")]
+            for name in names
+        ],
+        labels=4,
+    )
+    print(f"{len(names)} of {len(second)} parts differ")
+    for name, old, new in changed_settings(first_settings, second_settings):
+        print(f"setting {name}: {old} -> {new}")
 
 
 def show_kappa(kappa: float | None) -> str:
@@ -2343,16 +2501,19 @@ def right_count(texts: list[str], cases: list[Case]) -> str:
     )
 
 
-def print_table(heads: list[str], rows: list[list[str]]) -> None:
-    """Print the rows under their heads: the labels to the left, the
-    counts to the right, each column as wide as its widest cell."""
+def print_table(
+    heads: list[str], rows: list[list[str]], labels: int = 1
+) -> None:
+    """Print the rows under their heads: the first labels columns to the
+    left, the counts to the right, each column as wide as its widest
+    cell."""
     widths = [
         max(len(head), *(len(row[column]) for row in rows))
         for column, head in enumerate(heads)
     ]
     for row in [heads, *rows]:
         cells = [
-            cell.ljust(width) if column == 0 else cell.rjust(width)
+            cell.ljust(width) if column < labels else cell.rjust(width)
             for column, (cell, width) in enumerate(
                 zip(row, widths, strict=True)
             )
@@ -3344,6 +3505,12 @@ def main() -> None:
         "(default: 1)",
     )
     calibrate_command.add_argument(
+        "--versions",
+        type=Path,
+        help="write every part this run depends on, with its fingerprint, "
+        "and the settings to this file",
+    )
+    calibrate_command.add_argument(
         "--min-kappa",
         type=float,
         default=MIN_KAPPA,
@@ -3361,6 +3528,17 @@ def main() -> None:
         type=int,
         default=1,
         help="the seed that picks the sample (default: 1)",
+    )
+    versions_command = commands.add_parser(
+        "versions",
+        help="show the parts of one file of versions, or which parts of two "
+        "files differ",
+    )
+    versions_command.add_argument(
+        "files",
+        type=Path,
+        nargs="+",
+        help="one or two files that docqa calibrate --versions wrote",
     )
     agree_command = commands.add_parser(
         "agree",
@@ -4086,6 +4264,11 @@ def main() -> None:
 
     if options.command == "calibrate":
         print_calibrate(options)
+        return
+    if options.command == "versions":
+        if len(options.files) > 2:
+            sys.exit("docqa: versions takes one file or two")
+        print_versions(options)
         return
     if options.command == "abstain":
         print_abstain(options)
