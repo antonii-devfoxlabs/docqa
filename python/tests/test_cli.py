@@ -15,6 +15,7 @@ from test_generate import fake_client
 from docqa import embed as embed_module
 from docqa.cli import main
 from docqa.generate import QUOTED_INSTRUCTION
+from docqa.pairwise import PADDING_BEFORE
 from docqa.search import words
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
@@ -4201,6 +4202,207 @@ def test_pairwise_refuses_the_same_prompt_twice(
             "docqa",
         )
     assert str(stopped.value) == "docqa: --old and --new name the same prompt"
+
+
+@pytest.mark.usefixtures("fake_model", "fake_reranker")
+def test_pairwise_both_orders_counts_flips_and_the_place_picked(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+
+    def second_always(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        # A judge that always picks the second answer, whatever it says.
+        if prompt.startswith("Which answer is better"):
+            return "Reason: B reads better.\nBetter: B"
+        return pairwise_reply(generator, prompt, max_tokens, system)
+
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", second_always)
+    arguments = [str(cases), "--local", "--documents", str(documents)]
+    capsys.readouterr()
+    run(monkeypatch, "pairwise", *arguments, "--both-orders", "--differ")
+    assert capsys.readouterr().out.splitlines() == [
+        "       new better  old better  tie  flipped  same answer  no pick",
+        "pairs           0           0    0        1            1        0",
+        "",
+        "neither side won a pair",
+        "",
+        "old as A / new as A  A  B  tie  no pick",
+        "A                    0  0    0        0",
+        "B                    0  1    0        0",
+        "tie                  0  0    0        0",
+        "none                 0  0    0        0",
+        "picked the same place both times: 1 of 1 pairs (A both times 0, "
+        "B both times 1)",
+        "",
+        "flipped:",
+        "  How many days do I have to return an unused mug?",
+        "    old: I don't know.",
+        "    new: You have 60 days [1].",
+        "    old as A, picked B: B reads better.",
+        "    new as A, picked B: B reads better.",
+        "",
+        "judged by Qwen/Qwen3-4B-Instruct-2507 on the answers of "
+        "Qwen/Qwen3-1.7B; 2 calls, 2 new",
+    ]
+
+
+@pytest.mark.usefixtures("fake_model", "fake_reranker")
+def test_pairwise_pads_the_new_answers_of_the_same_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    asked: list[str] = []
+
+    def longer_wins(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        if prompt.startswith("Which answer is better"):
+            asked.append(prompt)
+            first, second = prompt.split("Answer B:")
+            if len(second) > len(first.split("Answer A:")[1]):
+                return "Reason: B says more.\nBetter: B"
+            return "Reason: A says more.\nBetter: A"
+        return pairwise_reply(generator, prompt, max_tokens, system)
+
+    monkeypatch.setattr("docqa.answers.load_splitter", lambda name="": None)
+    monkeypatch.setattr("docqa.answers.reply", longer_wins)
+    arguments = [str(cases), "--local", "--documents", str(documents)]
+    arguments += ["--old", "docqa", "--new", "docqa", "--pad"]
+    capsys.readouterr()
+    run(monkeypatch, "pairwise", *arguments, "--both-orders")
+    out = capsys.readouterr().out
+    # Both answers are "I don't know." and the padded copy always wins:
+    # length alone decided both pairs, in both orders.
+    assert "pairs           2           0    0        0" in out
+    assert "docqa, padded wins 100% of the pairs one side won (2 of 2)" in out
+    assert "old: docqa; new: docqa, padded\n" in out
+    assert len(asked) == 4
+    assert all(PADDING_BEFORE in prompt for prompt in asked)
+
+
+@pytest.mark.usefixtures("fake_model", "fake_reranker")
+def test_pairwise_answers_with_two_models_and_names_the_judge(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    loaded: list[str] = []
+    judged_by: list[object] = []
+
+    def load(name: str = "") -> str:
+        loaded.append(name)
+        return name
+
+    def by_model(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        if prompt.startswith("Which answer is better"):
+            judged_by.append(generator)
+            return pairwise_reply(generator, prompt, max_tokens, system)
+        if generator == "maker/big" and "unused mug" in prompt:
+            return "You have 60 days [1]."
+        return "I don't know."
+
+    monkeypatch.setattr("docqa.answers.load_splitter", load)
+    monkeypatch.setattr("docqa.answers.reply", by_model)
+    arguments = [str(cases), "--local", "--documents", str(documents)]
+    arguments += ["--old", "docqa", "--new", "docqa"]
+    arguments += ["--new-model", "maker/big", "--judge", "other/judge"]
+    capsys.readouterr()
+    run(monkeypatch, "pairwise", *arguments)
+    out = capsys.readouterr().out
+    assert "pairs           1           0    0            1        0" in out
+    assert out.endswith(
+        "old: docqa; new: docqa (big)\n"
+        "judged by other/judge on the answers of Qwen/Qwen3-1.7B and "
+        "maker/big; 1 calls, 1 new\n"
+    )
+    assert judged_by == ["other/judge"]
+    assert "maker/big" in loaded
+    assert (documents / ".docqa" / "answers" / "maker--big.json").is_file()
+
+
+def test_pairwise_searches_first_when_another_model_answers(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+) -> None:
+    # A model of 4 billion parameters beside E5 and the reranker does not
+    # fit in 16 GB: every search must be done, and their memory given
+    # back, before any model that answers is loaded.
+    import docqa.compare
+
+    run(monkeypatch, "ingest", str(documents))
+    cases = tmp_path / "cases.json"
+    write_two_cases(cases)
+    events: list[str] = []
+    real_search = docqa.compare.reranked_search
+
+    def counted_search(*arguments: Any) -> Any:
+        search = real_search(*arguments)
+
+        def counted(question: str) -> Any:
+            events.append("search")
+            return search(question)
+
+        return counted
+
+    def load(name: str = "") -> str:
+        events.append(f"load {name}")
+        return name
+
+    monkeypatch.setattr("docqa.compare.reranked_search", counted_search)
+    monkeypatch.setattr(
+        "docqa.answers.free_memory", lambda: events.append("free")
+    )
+    monkeypatch.setattr("docqa.answers.load_splitter", load)
+    monkeypatch.setattr("docqa.answers.reply", pairwise_reply)
+    arguments = [str(cases), "--local", "--documents", str(documents)]
+    arguments += ["--old", "docqa", "--new", "docqa"]
+    arguments += ["--old-model", "maker/one", "--new-model", "maker/two"]
+    run(monkeypatch, "pairwise", *arguments)
+    first_load = next(
+        number
+        for number, event in enumerate(events)
+        if event.startswith("load")
+    )
+    # Two questions, each searched once for both prompts.
+    assert events[:3] == ["search", "search", "free"]
+    assert first_load > 2
+    assert "search" not in events[first_load:]
+
+
+def test_pairwise_models_need_local(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "pairwise",
+            str(tmp_path / "cases.json"),
+            "--new-model",
+            "maker/big",
+        )
+    assert str(stopped.value) == (
+        "docqa: --old-model and --new-model need --local"
+    )
 
 
 @pytest.mark.usefixtures("fake_model", "fake_reranker")

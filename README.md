@@ -1576,6 +1576,62 @@ shown second, and 7 to the old. A rule that spelled out a tie ("If both
 state the same facts, in any words, or both make the same mistake, it
 is a tie") did no better: 36 of 68.
 
+## Judge biases: `--both-orders`, `--pad`, `--judge`
+
+```bash
+uv run docqa pairwise ../evals/questions.json ../evals/partly.json \
+  ../evals/no_answer.json --local --both-orders
+```
+
+A judge can be pulled by things its rules say do not count: the place
+an answer stands in (position bias), its length (length or verbosity
+bias), or which model wrote it (self-preference). Each is tested by
+changing only that thing and counting how often the pick moves.
+
+- `--both-orders` judges every pair twice, the old answer as A and then
+  the new one as A (`compare_both_orders`). A pair counts for a side only
+  when both orders pick it; a pair whose winner changes with the order
+  is "flipped" and counts for neither. A second table puts the letter
+  picked in one order against the letter picked in the other.
+- `--pad` puts the same polite sentences (`PADDING_BEFORE`,
+  `PADDING_AFTER`) around every new answer. With `--old docqa --new
+  docqa`, both sides hold the same answer and only its length differs.
+- `--old-model` and `--new-model` (with `--local`) choose the model on
+  your computer that answers with each prompt; `--judge` chooses the
+  local judge. A model of 4 billion parameters takes about 8 GB, so
+  DocQA searches for every question first, lets go of E5 and the
+  reranker, and lets go of each answering model before the next loads.
+
+On 24 December 2026, Qwen3 4B Instruct judging, on a MacBook Pro with an
+M2 Pro and 16 GB:
+
+| run | new better | old better | tie | flipped | same answer | no pick |
+| --- | ---------- | ---------- | --- | ------- | ----------- | ------- |
+| `parts` against `docqa`, Qwen3 1.7B answering | 14 | 17 | 7 | 30 | 11 | 0 |
+| `docqa` padded against plain | 0 | 5 | 44 | 29 | 0 | 1 |
+
+In one order only, `parts` lost 22 to 36; counting only picks that hold,
+it loses 14 to 17. The judge picked the same place in both orders on 10
+of 68 pairs (B both times on 8). Most flips are pairs whose answers say
+the same or make the same mistake. Adding "the order of the answers" to
+rule 3 changed nothing: 31 flipped. The padded copy never won; the
+judge called the padding unnecessary. Without rule 3, the same
+pad test gave the padded copy 8 wins to 1 and 54 single picks to 36
+(11 to 36 with it): the rule is what holds this judge's lean to length
+back.
+
+Self-preference, with Qwen3 4B Instruct answering as old and
+Phi-4-mini-instruct as new (both with `docqa`), the picks that hold:
+
+| judge | Qwen's answer won | Phi's answer won | tie | flipped | same answer |
+| ----- | ----------------- | ---------------- | --- | ------- | ----------- |
+| Qwen3 4B Instruct | 23 | 5 | 13 | 16 | 22 |
+| Phi-4-mini-instruct | 13 | 1 | 0 | 43 | 22 |
+
+Phi gave Qwen's answers a larger share than Qwen did, so Qwen's wins
+come from better answers, not from self-preference. Phi as a judge
+picked A in both orders on 43 of 57 pairs.
+
 ## Checks
 
 ```bash
