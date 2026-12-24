@@ -19,6 +19,7 @@ from docqa import sql as sql_module
 from docqa.cli import main
 from docqa.database import READER, reader_url
 from docqa.generate import MODEL
+from docqa.ingest import Passage
 from docqa.providers import HOSTED
 from docqa.sql import (
     ANSWER_INSTRUCTION,
@@ -40,6 +41,8 @@ from docqa.sql import (
     tables_text,
 )
 from docqa.tables import SCHEMA, TABLES, load_tables, plain_schema
+from docqa.where import BOTH, TABLE_SOURCE, TEXT
+from docqa.where import TABLES as DATA_PLACE
 
 REPOSITORY = Path(__file__).parents[2]
 DATA = REPOSITORY / "data"
@@ -1026,3 +1029,227 @@ def test_docqa_attacks_prints_the_wall_that_stopped_each_attack(
 def run(monkeypatch: pytest.MonkeyPatch, *arguments: str) -> None:
     monkeypatch.setattr("sys.argv", ["docqa", *arguments])
     main()
+
+
+@pytest.fixture
+def stored(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> Path:
+    """The documents, ingested, so ask can search them."""
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    return documents
+
+
+@pytest.fixture
+def answered(monkeypatch: pytest.MonkeyPatch) -> list[list[Passage]]:
+    """The local answer model, played: it cites passage 1, and the rows
+    when it is given them. Every list of passages it reads is kept."""
+    read: list[list[Passage]] = []
+
+    def answer(
+        generator: object,
+        question: str,
+        passages: list[Passage],
+        instruction: str = "",
+    ) -> str:
+        read.append(passages)
+        if passages[-1].source == TABLE_SOURCE:
+            return f"12 orders [{len(passages)}], within 60 days [1]."
+        return "Within 60 days [1]."
+
+    monkeypatch.setattr("docqa.cli.generate_local", answer)
+    return read
+
+
+def ask_tables(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    question: str,
+    *more: str,
+) -> None:
+    run(
+        monkeypatch,
+        "ask",
+        question,
+        "--tables",
+        "--local",
+        "--today",
+        "2026-12-01",
+        "--documents",
+        str(documents),
+        *more,
+    )
+
+
+def test_ask_tables_sends_a_question_about_the_data_to_the_tables(
+    shop: str,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: Path,
+    written: list[str],
+    answered: list[list[Passage]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The played router gives the place a question names 0.95.
+    question = f"How many orders were returned, from the {DATA_PLACE}?"
+    ask_tables(monkeypatch, stored, question, "--reader", "staff")
+    out, err = capsys.readouterr()
+    assert out == (
+        f"{QUERY}\n\ncount\n12\n\n12 orders were returned last month.\n"
+        f"\nSources: {TABLE_SOURCE}\n"
+    )
+    assert err == f"place: {DATA_PLACE} 0.95, querying the tables\n"
+    # No search ran, so the answer model read no passages.
+    assert answered == []
+
+
+def test_a_customers_question_never_reaches_the_tables(
+    shop: str,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: Path,
+    written: list[str],
+    answered: list[list[Passage]],
+    router_calls: list[tuple[str, list[str]]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    question = f"How many orders were returned, from the {DATA_PLACE}?"
+    ask_tables(monkeypatch, stored, question)
+    out, err = capsys.readouterr()
+    assert err == (
+        f"place: {TEXT}, a customer may not query the tables, "
+        "searching the text\n"
+    )
+    assert out.startswith("Within 60 days [1].\n\nSources: ")
+    # Nothing was asked: not the router, not the model that writes
+    # queries.
+    assert router_calls == []
+    assert written == []
+
+
+def test_a_question_for_both_places_reads_the_passages_and_the_rows(
+    shop: str,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: Path,
+    written: list[str],
+    answered: list[list[Passage]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    question = (
+        f"How many orders were returned last month, and how long may I "
+        f"send a mug back? ({BOTH})"
+    )
+    ask_tables(monkeypatch, stored, question, "--reader", "staff")
+    out, err = capsys.readouterr()
+    assert err == (
+        f"place: {BOTH} 0.95, searching the text and querying the tables\n"
+    )
+    # The query was written after the search, with the passages it found.
+    assert "What the shop's documents say about it:\n\n[1] " in written[0]
+    assert out.startswith(f"{QUERY}\n\ncount\n12\n\n")
+    [read] = answered
+    assert len(read) == 4
+    assert read[-1].source == TABLE_SOURCE
+    assert read[-1].meta.date == "2026-12-01"
+    assert out.endswith(f"Sources: {read[0].source}, {TABLE_SOURCE}\n")
+
+
+def test_an_unsure_router_sends_the_question_to_both(
+    shop: str,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: Path,
+    written: list[str],
+    answered: list[list[Passage]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    question = f"How many orders were returned? unsure, the {DATA_PLACE}"
+    ask_tables(monkeypatch, stored, question, "--reader", "staff")
+    _, err = capsys.readouterr()
+    assert err == (
+        f"place: {DATA_PLACE} 0.40, below 0.5, searching the text and "
+        "querying the tables\n"
+    )
+    assert len(answered[0]) == 4
+
+
+def test_when_a_wall_stops_the_query_the_answer_reads_the_passages_only(
+    shop: str,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: Path,
+    written: list[str],
+    answered: list[list[Passage]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The played query model reads the passages table for "staff".
+    question = f"What do staff get? ({BOTH})"
+    ask_tables(monkeypatch, stored, question, "--reader", "staff")
+    out, err = capsys.readouterr()
+    assert "error: passages is not one of the shop's tables" in out
+    assert err.endswith(
+        "tables: the check refused the model's query; answering from the "
+        "passages only\n"
+    )
+    assert len(answered[0]) == 3
+    assert TABLE_SOURCE not in out.splitlines()[-1]
+
+
+def test_ask_tables_refuses_the_options_it_cannot_combine(
+    monkeypatch: pytest.MonkeyPatch,
+    stored: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        ask_tables(monkeypatch, stored, "Q?", "--tool", "auto")
+    assert "--tables decides where to look before the search" in (
+        capsys.readouterr().err
+    )
+
+
+def test_docqa_sqls_with_passages_shows_the_model_what_a_search_found(
+    shop: str,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: Path,
+    tmp_path: Path,
+    written: list[str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    searched: list[list[str]] = []
+
+    def reranked_lists(
+        setting: object,
+        cases: list[Any],
+        passages: list[Passage],
+        folder: Path,
+        allowed_each: object = None,
+    ) -> tuple[list[list[int]], int]:
+        searched.append([case.reader for case in cases])
+        return [[3, 2, 1, 4] for _ in cases], 0
+
+    monkeypatch.setattr("docqa.compare.reranked_lists", reranked_lists)
+    cases = tmp_path / "cases.json"
+    cases.write_text(
+        json.dumps(
+            {
+                "today": "2026-12-01",
+                "cases": [{"question": RETURNED, "sql": QUERY}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    run(
+        monkeypatch,
+        "sqls",
+        str(cases),
+        "--local",
+        "--passages",
+        "--documents",
+        str(stored),
+    )
+    assert capsys.readouterr().out.startswith(
+        "setting   right  refused  failed  of\nexamples      1"
+    )
+    # The search ran as staff, and the prompt shows its first 3 passages.
+    assert searched == [["staff"]]
+    prompt = written[0]
+    assert "\n[3] " in prompt and "\n[4] " not in prompt
