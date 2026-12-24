@@ -836,14 +836,15 @@ def typed(prompt: str) -> str:
     return reply
 
 
-def print_wrapped(text: str, indent: str) -> None:
-    """The text on lines that fit the screen, each after the indent."""
+def print_wrapped(text: str, indent: str, rest: str | None = None) -> None:
+    """The text on lines that fit the screen, the first after the indent
+    and the others after rest (the same indent when rest is None)."""
     print(
         textwrap.fill(
             " ".join(text.split()),
             width=76,
             initial_indent=indent,
-            subsequent_indent=indent,
+            subsequent_indent=indent if rest is None else rest,
         )
     )
 
@@ -856,9 +857,17 @@ def grade_answers(options: argparse.Namespace) -> None:
     changed since is dropped. Each grading is saved as soon as it is
     made, so stopping keeps the work done."""
     from docqa.quality import current, grade_answer, save_gradings
+    from docqa.review import sample
 
     results, model = answer_files(options, [options.prompt])
     result = results[0]
+    chosen = list(range(len(result.cases)))
+    if options.sample:
+        chosen = sample(len(result.cases), options.sample, options.seed)
+        print(
+            f"a sample of {len(chosen)} of {len(result.cases)} answers, "
+            f"seed {options.seed}"
+        )
     for case in result.cases:
         if not case.points:
             sys.exit(
@@ -876,14 +885,14 @@ def grade_answers(options: argparse.Namespace) -> None:
         )
     ]
     waiting = [
-        (case, text, given)
-        for case, text, given in zip(
-            result.cases, result.answers, result.given, strict=True
+        (result.cases[number], result.answers[number], result.given[number])
+        for number in chosen
+        if not current(
+            kept, result.cases[number].question, result.answers[number]
         )
-        if not current(kept, case.question, text)
     ]
     print(
-        f"{len(waiting)} of {len(result.cases)} answers to grade, "
+        f"{len(waiting)} of {len(chosen)} answers to grade, "
         f"{len(gradings) - len(kept)} out-of-date gradings dropped"
     )
     for number, (case, text, given) in enumerate(waiting, start=1):
@@ -901,6 +910,64 @@ def grade_answers(options: argparse.Namespace) -> None:
         kept.append(grade_answer(case.question, text, typed))
         save_gradings(options.grades, kept)
     print(f"answered by {model}; gradings in {options.grades}")
+
+
+def print_agree(options: argparse.Namespace) -> None:
+    """Put two graders' files side by side and print, for each criterion
+    and all four, the four cells, how often they agree, how often they
+    would by chance, and Cohen's kappa; with --differ, every answer they
+    graded differently, with both grades and the notes."""
+    from docqa.quality import NAMES
+    from docqa.review import ALL_FOUR, differences, pair_gradings, table
+
+    first = read_gradings(options.first)
+    second = read_gradings(options.second)
+    paired, only_first, only_second = pair_gradings(first, second)
+    if not paired:
+        sys.exit("docqa: the two files grade no answer in common")
+    print(
+        f"answers both graded: {len(paired)} (only in the first file: "
+        f"{only_first}, only in the second: {only_second})"
+    )
+    print()
+    print(
+        f"{'criterion':<11}both yes  both no  first yes  second yes"
+        "  agree  chance  kappa"
+    )
+    for criterion in (*NAMES, ALL_FOUR):
+        cells = table(paired, criterion)
+        kappa = "-" if cells.kappa is None else f"{cells.kappa:.2f}"
+        print(
+            f"{criterion:<11}{cells.both_yes:>8}{cells.both_no:>9}"
+            f"{cells.only_first_yes:>11}{cells.only_second_yes:>12}"
+            f"{cells.agreement:>7.0%}{cells.chance:>8.0%}{kappa:>7}"
+        )
+    print("first yes, second yes: that grader alone said yes")
+    if not options.differ:
+        return
+    for criterion in NAMES:
+        differ = differences(paired, criterion)
+        if not differ:
+            continue
+        print()
+        print(
+            f"{criterion}: graded differently on {len(differ)} of "
+            f"{len(paired)}"
+        )
+        for pair in differ:
+            print(f"  {pair.first.question}")
+            print_wrapped(pair.first.answer, "    answer: ", " " * 12)
+            for who, grading in (
+                ("first", pair.first),
+                ("second", pair.second),
+            ):
+                grade = "yes" if grading.grades[criterion] else "no"
+                note = grading.notes.get(criterion, "")
+                print_wrapped(
+                    f"{who}: {grade}" + (f", {note}" if note else ""),
+                    "    ",
+                    " " * 6,
+                )
 
 
 def matched_gradings(
@@ -3080,6 +3147,34 @@ def main() -> None:
             default=Path("../documents"),
             help="the documents' folder (default: ../documents)",
         )
+    grade_command.add_argument(
+        "--sample",
+        type=int,
+        help="grade only this many answers, picked at random: everyone who "
+        "grades with the same --sample and --seed gets the same answers",
+    )
+    grade_command.add_argument(
+        "--seed",
+        type=int,
+        default=1,
+        help="the seed that picks the sample (default: 1)",
+    )
+    agree_command = commands.add_parser(
+        "agree",
+        help="put two graders' files side by side, and count how often "
+        "they agree on each criterion, beyond chance too",
+    )
+    agree_command.add_argument(
+        "first", type=Path, help="the first grader's file of gradings"
+    )
+    agree_command.add_argument(
+        "second", type=Path, help="the second grader's file of gradings"
+    )
+    agree_command.add_argument(
+        "--differ",
+        action="store_true",
+        help="list every answer the two graded differently, with the notes",
+    )
     quality_command.add_argument(
         "--differ",
         action="store_true",
@@ -3772,6 +3867,10 @@ def main() -> None:
 
     if options.command == "grade":
         grade_answers(options)
+        return
+
+    if options.command == "agree":
+        print_agree(options)
         return
 
     if options.command == "quality":
