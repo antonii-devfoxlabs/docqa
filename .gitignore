@@ -8,3 +8,4 @@ __pycache__/
 map.svg
 evals/versions*.json
 evals/runs/
+evals/gate/
