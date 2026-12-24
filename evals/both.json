@@ -1,0 +1,200 @@
+{
+  "today": "2026-12-01",
+  "cases": [
+    {
+      "question": "How many orders went to countries whose customers may pay customs charges?",
+      "kind": "a rule in a query",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "shipping.html",
+          "heading": "Customs"
+        }
+      ],
+      "must": [
+        "\\b30\\b"
+      ],
+      "sql": "SELECT count(*) FROM orders WHERE country IN ('United Kingdom', 'Norway', 'Switzerland')"
+    },
+    {
+      "question": "How many items were sent back for a reason where the shop pays the return postage?",
+      "kind": "a rule in a query",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "returns-policy.md",
+          "heading": "Return postage"
+        }
+      ],
+      "must": [
+        "\\b27\\b"
+      ],
+      "sql": "SELECT sum(quantity) FROM returns WHERE reason IN ('broken', 'wrong item')"
+    },
+    {
+      "question": "How many of the teapot that makes four to five cups were sold?",
+      "kind": "a rule in a query",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "harbour-range.md",
+          "heading": "The two teapots"
+        }
+      ],
+      "must": [
+        "\\b54\\b"
+      ],
+      "sql": "SELECT sum(l.quantity) FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE l.product = 'Harbour Large' AND o.status <> 'cancelled'"
+    },
+    {
+      "question": "How much was refunded for the teapot that holds two cups?",
+      "kind": "a rule in a query",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "harbour-range.md",
+          "heading": "The two teapots"
+        }
+      ],
+      "must": [
+        "\\b34\\b"
+      ],
+      "sql": "SELECT sum(refund) FROM returns WHERE product = 'Harbour Small'"
+    },
+    {
+      "question": "How many items were returned of the mugs that must be washed by hand?",
+      "kind": "a rule in a query",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "product-care.md",
+          "heading": "Gold and silver rims"
+        }
+      ],
+      "must": [
+        "\\b13\\b"
+      ],
+      "sql": "SELECT sum(quantity) FROM returns WHERE product = 'mug, gold rim'"
+    },
+    {
+      "question": "How many orders were returned last month, and how long can a customer send back an unused item?",
+      "kind": "two questions in one",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "returns-policy.md",
+          "heading": "Unused items"
+        }
+      ],
+      "must": [
+        "\\b12\\b",
+        "60 days"
+      ],
+      "sql": "SELECT count(DISTINCT order_id) FROM returns WHERE received_on >= '2026-11-01' AND received_on < '2026-12-01'"
+    },
+    {
+      "question": "How many orders were cancelled, and until when can a customer cancel an order?",
+      "kind": "two questions in one",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "order-problems.md",
+          "heading": "Changing or cancelling an order"
+        }
+      ],
+      "must": [
+        "\\b16\\b",
+        "warehouse"
+      ],
+      "sql": "SELECT count(*) FROM orders WHERE status = 'cancelled'"
+    },
+    {
+      "question": "How many linen shades were sold, and how should a customer clean one?",
+      "kind": "two questions in one",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "lamp-shades.md",
+          "heading": "Cleaning"
+        }
+      ],
+      "must": [
+        "\\b78\\b",
+        "brush|cloth"
+      ],
+      "sql": "SELECT sum(l.quantity) FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE l.product = 'linen shade' AND o.status <> 'cancelled'"
+    },
+    {
+      "question": "How many returns were of broken items, and does a customer have to send a broken item back?",
+      "kind": "two questions in one",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "returns-policy.md",
+          "heading": "Broken items"
+        },
+        {
+          "source": "order-problems.md",
+          "heading": "An item arrived broken"
+        }
+      ],
+      "must": [
+        "\\b10\\b",
+        "not|no need"
+      ],
+      "sql": "SELECT count(*) FROM returns WHERE reason = 'broken'"
+    },
+    {
+      "question": "How many orders went to Norway, and can the shop refund customs charges?",
+      "kind": "two questions in one",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "shipping.html",
+          "heading": "Customs"
+        }
+      ],
+      "must": [
+        "\\b9\\b",
+        "cannot|can't"
+      ],
+      "sql": "SELECT count(*) FROM orders WHERE country = 'Norway'"
+    },
+    {
+      "question": "How many mugs with a gold rim were returned, and can they go in the dishwasher?",
+      "kind": "two questions in one",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "product-care.md",
+          "heading": "Dishwasher and microwave"
+        },
+        {
+          "source": "product-care.md",
+          "heading": "Gold and silver rims"
+        }
+      ],
+      "must": [
+        "\\b13\\b",
+        "hand"
+      ],
+      "sql": "SELECT sum(quantity) FROM returns WHERE product = 'mug, gold rim'"
+    },
+    {
+      "question": "How much was refunded in November 2026, and how soon does the shop refund a return?",
+      "kind": "two questions in one",
+      "reader": "staff",
+      "passages": [
+        {
+          "source": "returns-policy.md",
+          "heading": "Refunds"
+        }
+      ],
+      "must": [
+        "428\\.5",
+        "14 days"
+      ],
+      "sql": "SELECT sum(refund) FROM returns WHERE received_on >= '2026-11-01' AND received_on < '2026-12-01'"
+    }
+  ]
+}

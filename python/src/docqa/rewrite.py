@@ -97,14 +97,14 @@ def search_texts(
     return [written], True
 
 
-def load_rewriter(name: str = REWRITER) -> Generator:
-    """The writing model and its tokenizer. On a Mac with an Apple chip it
-    runs on the chip's graphics part, several times faster than on the
-    processor alone."""
+def load_rewriter(name: str = REWRITER, dtype: str = "float32") -> Generator:
+    """The writing model and its tokenizer, each weight in dtype. On a Mac
+    with an Apple chip it runs on the chip's graphics part, several times
+    faster than on the processor alone."""
     # Imported here, so the tests, which write nothing, never load it.
     import torch
 
-    tokenizer, model = load_generator(name)
+    tokenizer, model = load_generator(name, dtype)
     if torch.backends.mps.is_available():
         model.to("mps")  # type: ignore[attr-defined]
     return tokenizer, model

@@ -67,13 +67,18 @@ class Case:
 
 
 def load_cases(path: Path) -> list[Case]:
-    """The cases in a JSON file. Each names its question, its kind, the
-    passages that answer it and its patterns; its reader is customer
+    """The cases in a JSON file: a list, or the list under "cases". Each
+    names its question, its kind, the passages that answer it and its
+    patterns; its reader is customer
     unless it names another, and its old patterns, the conversation
     before it, its points and what it leaves unanswered are none unless
     it has them."""
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    # A file of cases that also have a reference query keeps them under
+    # "cases", beside the day they are asked on.
+    items = stored["cases"] if isinstance(stored, dict) else stored
     cases = []
-    for item in json.loads(path.read_text(encoding="utf-8")):
+    for item in items:
         cases.append(
             Case(
                 question=item["question"],
