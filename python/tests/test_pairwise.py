@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -6,23 +7,31 @@ import pytest
 from docqa.ingest import Metadata, Passage
 from docqa.pairwise import (
     FIRST,
+    FLIPPED,
     NEW,
     OLD,
+    PADDING_AFTER,
+    PADDING_BEFORE,
     PICK,
     PICK_TOKENS,
     SAME,
     SECOND,
     SYSTEM,
     TIE,
+    BothOrders,
     Comparison,
     Preference,
     agreement,
     compare_answers,
+    compare_both_orders,
+    letters,
     load_preferences,
+    pad,
     pair_prompt,
     read_pick,
     saved_pick,
     tally,
+    tally_both,
     win_rate,
 )
 
@@ -180,3 +189,130 @@ def test_agreement_counts_only_picked_pairs_that_still_match() -> None:
         OLD: {NEW: 0, OLD: 0, TIE: 0, "none": 0},
         TIE: {NEW: 0, OLD: 1, TIE: 0, "none": 0},
     }
+
+
+def always(letter: str) -> Callable[[str, str, int], str]:
+    """A judge that picks the same place whatever the answers say."""
+
+    def ask(system: str, prompt: str, tokens: int) -> str:
+        return f"Reason: it reads better.\nBetter: {letter}"
+
+    return ask
+
+
+def by_content(system: str, prompt: str, tokens: int) -> str:
+    """A judge that picks the answer saying "bulbs" wherever it stands."""
+    if "bulbs" in prompt.split("Answer B:")[0].split("Answer A:")[1]:
+        return "Reason: A answers both parts.\nBetter: A"
+    return "Reason: B answers both parts.\nBetter: B"
+
+
+def test_compare_answers_can_show_the_new_answer_first() -> None:
+    prompts: list[str] = []
+
+    def ask(system: str, prompt: str, tokens: int) -> str:
+        prompts.append(prompt)
+        return "Reason: A is better.\nBetter: A"
+
+    item = compare_answers(
+        QUESTION, OLD_ANSWER, NEW_ANSWER, [COLOURS], ask, old_first=False
+    )
+    assert f"Answer A:\n<answer>\n{NEW_ANSWER}" in prompts[0]
+    assert f"Answer B:\n<answer>\n{OLD_ANSWER}" in prompts[0]
+    # A is the new answer now, so picking A means the new prompt won.
+    assert item.winner == NEW
+
+
+def test_both_orders_keep_a_winner_only_when_they_agree() -> None:
+    agreed = compare_both_orders(
+        QUESTION, OLD_ANSWER, NEW_ANSWER, [COLOURS], by_content
+    )
+    assert (agreed.old_first.pick, agreed.new_first.pick) == (FIRST, SECOND)
+    assert agreed.winner == OLD
+    flipped = compare_both_orders(
+        QUESTION, OLD_ANSWER, NEW_ANSWER, [COLOURS], always(SECOND)
+    )
+    assert flipped.winner == FLIPPED
+    assert (flipped.question, flipped.old, flipped.new) == (
+        QUESTION,
+        OLD_ANSWER,
+        NEW_ANSWER,
+    )
+
+
+def test_both_orders_ask_nothing_for_the_same_answer_twice() -> None:
+    def ask(system: str, prompt: str, tokens: int) -> str:
+        raise AssertionError("the judge was asked")
+
+    pair = compare_both_orders(QUESTION, OLD_ANSWER, OLD_ANSWER, [], ask)
+    assert pair.winner == SAME
+
+
+def test_both_orders_give_no_winner_when_a_reply_has_no_pick() -> None:
+    first = Comparison(QUESTION, OLD_ANSWER, NEW_ANSWER, "Better: A", FIRST)
+    second = Comparison(QUESTION, OLD_ANSWER, NEW_ANSWER, "", None, False)
+    assert BothOrders(first, second).winner is None
+
+
+def test_a_tie_and_a_side_count_as_flipped() -> None:
+    first = Comparison(QUESTION, OLD_ANSWER, NEW_ANSWER, "", TIE)
+    second = Comparison(QUESTION, OLD_ANSWER, NEW_ANSWER, "", SECOND, False)
+    assert BothOrders(first, second).winner == FLIPPED
+
+
+def test_letters_count_the_pick_of_each_order() -> None:
+    pairs = [
+        compare_both_orders(
+            QUESTION, OLD_ANSWER, NEW_ANSWER, [COLOURS], always(SECOND)
+        ),
+        compare_both_orders(
+            QUESTION, OLD_ANSWER, NEW_ANSWER, [COLOURS], always(SECOND)
+        ),
+        compare_both_orders(
+            QUESTION, OLD_ANSWER, NEW_ANSWER, [COLOURS], by_content
+        ),
+        compare_both_orders(QUESTION, OLD_ANSWER, OLD_ANSWER, [], by_content),
+    ]
+    found = letters(pairs)
+    assert found[SECOND][SECOND] == 2
+    assert found[FIRST][SECOND] == 1
+    # The pair with the same answer twice is not a pick at all.
+    assert sum(sum(row.values()) for row in found.values()) == 3
+
+
+def test_tally_both_counts_flips_apart_from_ties() -> None:
+    pairs = [
+        compare_both_orders(
+            QUESTION, OLD_ANSWER, NEW_ANSWER, [COLOURS], always(FIRST)
+        ),
+        compare_both_orders(
+            QUESTION, OLD_ANSWER, NEW_ANSWER, [COLOURS], by_content
+        ),
+        compare_both_orders(QUESTION, OLD_ANSWER, OLD_ANSWER, [], by_content),
+    ]
+    counts = tally_both(pairs)
+    assert counts == {
+        NEW: 0,
+        OLD: 1,
+        TIE: 0,
+        FLIPPED: 1,
+        SAME: 1,
+        "none": 0,
+    }
+    # A flip counts for neither side.
+    assert win_rate(counts) == 0.0
+
+
+def test_agreement_has_a_column_for_flips() -> None:
+    pair = compare_both_orders(
+        QUESTION, OLD_ANSWER, NEW_ANSWER, [COLOURS], always(SECOND)
+    )
+    saved = [Preference(QUESTION, OLD_ANSWER, NEW_ANSWER, OLD, "")]
+    cells = agreement([pair], saved, (NEW, OLD, TIE, FLIPPED))
+    assert cells[OLD] == {NEW: 0, OLD: 0, TIE: 0, FLIPPED: 1, "none": 0}
+
+
+def test_pad_adds_the_same_sentences_and_keeps_the_answer() -> None:
+    padded = pad(" I don't know. ")
+    assert padded == f"{PADDING_BEFORE}I don't know.{PADDING_AFTER}"
+    assert len(padded) > 100

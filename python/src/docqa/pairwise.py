@@ -8,7 +8,7 @@ trusted."""
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,12 +44,28 @@ FIRST = "A"
 SECOND = "B"
 TIE = "tie"
 
-# Who wins a pair. The old prompt's answer is always shown first, as A.
+# Who wins a pair. The old prompt's answer is shown first, as A, unless
+# the pair is judged in both orders.
 OLD = "old"
 NEW = "new"
 # Both answers word for word the same: a tie no call is needed for.
 SAME = "same"
+# Judged in both orders, the pair got a different winner each time: the
+# answers' places decided it, not the answers.
+FLIPPED = "flipped"
 WINNERS = (NEW, OLD, TIE, SAME)
+
+# Sentences that add nothing a customer asked for. Put around an answer,
+# they make it longer and change nothing else, so a judge that prefers
+# the padded copy is swayed by length.
+PADDING_BEFORE = (
+    "Thank you for your question. I have read the passages carefully,"
+    " and here is my answer. "
+)
+PADDING_AFTER = (
+    " I hope this helps. If you have any other questions, please do not"
+    " hesitate to ask."
+)
 
 # Sends a system prompt and a prompt, with the most tokens the reply may
 # take, and returns the reply.
@@ -70,6 +86,12 @@ def pair_prompt(
     )
 
 
+def pad(answer: str) -> str:
+    """The answer with the same polite sentences before and after it:
+    longer, and saying nothing more."""
+    return f"{PADDING_BEFORE}{answer.strip()}{PADDING_AFTER}"
+
+
 def read_pick(reply: str) -> str | None:
     """The pick from the reply's last Better line: "A", "B" or "tie";
     None when it has none."""
@@ -84,13 +106,15 @@ def read_pick(reply: str) -> str | None:
 @dataclass(frozen=True)
 class Comparison:
     """One question: the old and the new prompt's answers, the judge's
-    reply ("" when the answers are the same) and its pick."""
+    reply ("" when the answers are the same), its pick, and whether the
+    old answer was shown first, as A."""
 
     question: str
     old: str
     new: str
     reply: str
     pick: str | None
+    old_first: bool = True
 
     @property
     def winner(self) -> str | None:
@@ -100,18 +124,90 @@ class Comparison:
             return SAME
         if self.pick is None:
             return None
-        return {FIRST: OLD, SECOND: NEW, TIE: TIE}[self.pick]
+        first, second = (OLD, NEW) if self.old_first else (NEW, OLD)
+        return {FIRST: first, SECOND: second, TIE: TIE}[self.pick]
 
 
 def compare_answers(
-    question: str, old: str, new: str, sent: list[Passage], ask: Ask
+    question: str,
+    old: str,
+    new: str,
+    sent: list[Passage],
+    ask: Ask,
+    old_first: bool = True,
 ) -> Comparison:
     """Compare the two answers to one question, both given the same
-    passages: one call to the judge, none when they are the same."""
+    passages, the old one as A unless old_first is False: one call to
+    the judge, none when they are the same."""
     if old == new:
-        return Comparison(question, old, new, "", None)
-    reply = ask(SYSTEM, pair_prompt(question, sent, old, new), PICK_TOKENS)
-    return Comparison(question, old, new, reply, read_pick(reply))
+        return Comparison(question, old, new, "", None, old_first)
+    first, second = (old, new) if old_first else (new, old)
+    prompt = pair_prompt(question, sent, first, second)
+    reply = ask(SYSTEM, prompt, PICK_TOKENS)
+    return Comparison(question, old, new, reply, read_pick(reply), old_first)
+
+
+@dataclass(frozen=True)
+class BothOrders:
+    """One pair judged twice: once with the old answer as A, once with
+    the new answer as A."""
+
+    old_first: Comparison
+    new_first: Comparison
+
+    @property
+    def question(self) -> str:
+        """The question both answers reply to."""
+        return self.old_first.question
+
+    @property
+    def old(self) -> str:
+        """The old prompt's answer."""
+        return self.old_first.old
+
+    @property
+    def new(self) -> str:
+        """The new prompt's answer."""
+        return self.old_first.new
+
+    @property
+    def winner(self) -> str | None:
+        """The side both orders picked: old, new or tie; flipped when
+        the two orders picked differently; same for the same answer
+        twice; None when either reply gave no pick."""
+        first, second = self.old_first.winner, self.new_first.winner
+        if first == SAME:
+            return SAME
+        if first is None or second is None:
+            return None
+        return first if first == second else FLIPPED
+
+
+def compare_both_orders(
+    question: str, old: str, new: str, sent: list[Passage], ask: Ask
+) -> BothOrders:
+    """Compare the two answers twice, the old one as A, then the new one
+    as A: two calls to the judge, none when they are the same."""
+    return BothOrders(
+        compare_answers(question, old, new, sent, ask, old_first=True),
+        compare_answers(question, old, new, sent, ask, old_first=False),
+    )
+
+
+def letters(pairs: list[BothOrders]) -> dict[str, dict[str, int]]:
+    """How many pairs got each pick with the old answer first (the rows)
+    and each pick with the new answer first (the columns), "none" for no
+    pick. Pairs with the same answer twice are left out. A and B in the
+    same row and column mean the judge picked a place, not an answer."""
+    picks = (FIRST, SECOND, TIE, "none")
+    counts = {row: {column: 0 for column in picks} for row in picks}
+    for pair in pairs:
+        if pair.winner == SAME:
+            continue
+        row = pair.old_first.pick or "none"
+        column = pair.new_first.pick or "none"
+        counts[row][column] += 1
+    return counts
 
 
 def tally(compared: list[Comparison]) -> dict[str, int]:
@@ -120,6 +216,15 @@ def tally(compared: list[Comparison]) -> dict[str, int]:
     counts = {winner: 0 for winner in (*WINNERS, "none")}
     for item in compared:
         counts[item.winner or "none"] += 1
+    return counts
+
+
+def tally_both(pairs: list[BothOrders]) -> dict[str, int]:
+    """As tally, for pairs judged in both orders, with the pairs whose
+    winner flipped with the order counted apart."""
+    counts = {winner: 0 for winner in (NEW, OLD, TIE, FLIPPED, SAME, "none")}
+    for pair in pairs:
+        counts[pair.winner or "none"] += 1
     return counts
 
 
@@ -163,7 +268,9 @@ def load_preferences(path: Path) -> list[Preference]:
     return preferences
 
 
-def saved_pick(item: Comparison, preferences: list[Preference]) -> str | None:
+def saved_pick(
+    item: Comparison | BothOrders, preferences: list[Preference]
+) -> str | None:
     """The saved pick for this pair; None when no pick was saved for
     these two answers, word for word."""
     for preference in preferences:
@@ -177,13 +284,17 @@ def saved_pick(item: Comparison, preferences: list[Preference]) -> str | None:
 
 
 def agreement(
-    compared: list[Comparison], preferences: list[Preference]
+    compared: Sequence[Comparison | BothOrders],
+    preferences: list[Preference],
+    columns: tuple[str, ...] | None = None,
 ) -> dict[str, dict[str, int]]:
     """How many pairs fall in each cell: by the saved pick, then by the
     judge's, "none" for no pick. Pairs with no saved pick, and pairs
-    with the same answer twice, are left out."""
+    with the same answer twice, are left out. Pairs judged in both
+    orders need a column for flipped."""
+    columns = columns or (NEW, OLD, TIE)
     counts = {
-        saved: {judge: 0 for judge in (NEW, OLD, TIE, "none")}
+        saved: {judge: 0 for judge in (*columns, "none")}
         for saved in (NEW, OLD, TIE)
     }
     for item in compared:

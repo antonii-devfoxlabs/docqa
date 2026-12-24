@@ -152,6 +152,25 @@ def test_saved_answers_name_their_model(
     assert stored["made_by"]["generator"] == "Qwen/Qwen3-1.7B"
 
 
+def test_unload_saves_and_lets_go_of_the_model(
+    tmp_path: Path,
+    written: list[tuple[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(answers, "load_splitter", lambda name="": ("t", "m"))
+    answerer = Answerer(tmp_path, "Qwen/Qwen3-1.7B")
+    answerer.answer("", "Question: A?")
+    assert answerer.generator is not None
+    answerer.unload()
+    assert answerer.generator is None
+    saved = tmp_path / ".docqa" / "answers" / "Qwen--Qwen3-1.7B.json"
+    assert saved.is_file()
+    # A later question loads the model again.
+    answerer.answer("", "Question: B?")
+    assert answerer.generator is not None
+    assert len(written) == 2
+
+
 def test_parts_swaps_the_way_out_for_one_per_part() -> None:
     _, message = build_messages("parts", "How long?", FOUND)
     assert WAY_OUT not in message
