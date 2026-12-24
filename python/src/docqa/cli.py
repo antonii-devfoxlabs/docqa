@@ -15,6 +15,7 @@ from dotenv import find_dotenv, load_dotenv
 from docqa.abstain import Abstention
 from docqa.answers import PROMPTS, Answerer
 from docqa.arrange import KEEP, LAYOUTS, ORDERS, compress, in_order
+from docqa.calibrate import MIN_KAPPA, PART_NAMES
 from docqa.compare import (
     DEFAULT,
     SETTINGS,
@@ -118,6 +119,8 @@ from docqa.tool import CHOOSER, MOST_SEARCHES, STARTS, Searched
 # PyTorch, which ingest and keyword search do not need.
 if TYPE_CHECKING:
     from sentence_transformers import CrossEncoder, SentenceTransformer
+
+    from docqa.review import Paired
 
 
 def read_cases(path: Path) -> list[Case]:
@@ -918,7 +921,7 @@ def print_agree(options: argparse.Namespace) -> None:
     would by chance, and Cohen's kappa; with --differ, every answer they
     graded differently, with both grades and the notes."""
     from docqa.quality import NAMES
-    from docqa.review import ALL_FOUR, differences, pair_gradings, table
+    from docqa.review import ALL_FOUR, pair_gradings, table
 
     first = read_gradings(options.first)
     second = read_gradings(options.second)
@@ -943,8 +946,17 @@ def print_agree(options: argparse.Namespace) -> None:
             f"{cells.agreement:>7.0%}{cells.chance:>8.0%}{kappa:>7}"
         )
     print("first yes, second yes: that grader alone said yes")
-    if not options.differ:
-        return
+    if options.differ:
+        print_differences(paired, ("first", "second"))
+
+
+def print_differences(paired: list[Paired], names: tuple[str, str]) -> None:
+    """Every answer two graders graded differently, criterion by
+    criterion: the question, the answer, and each grade with its note,
+    under the two graders' names."""
+    from docqa.quality import NAMES
+    from docqa.review import differences
+
     for criterion in NAMES:
         differ = differences(paired, criterion)
         if not differ:
@@ -957,16 +969,15 @@ def print_agree(options: argparse.Namespace) -> None:
         for pair in differ:
             print(f"  {pair.first.question}")
             print_wrapped(pair.first.answer, "    answer: ", " " * 12)
-            for who, grading in (
-                ("first", pair.first),
-                ("second", pair.second),
+            for who, grading in zip(
+                names, (pair.first, pair.second), strict=True
             ):
                 grade = "yes" if grading.grades[criterion] else "no"
                 note = grading.notes.get(criterion, "")
                 print_wrapped(
                     f"{who}: {grade}" + (f", {note}" if note else ""),
                     "    ",
-                    " " * 6,
+                    " " * (len(who) + 6),
                 )
 
 
@@ -1146,6 +1157,8 @@ def print_judge(options: argparse.Namespace) -> None:
         if style == "scale":
             print()
             print_scale(gradings, judged, scores_by_grade)
+        if options.save:
+            save_judge_gradings(options.save, gradings, judged)
         if options.differ:
             replies_of = {
                 grading.question: judgements
@@ -1172,6 +1185,148 @@ def print_judge(options: argparse.Namespace) -> None:
         f"judged by {judge_name} on the answers of {model}; "
         f"{calls} judgements, {new} new"
     )
+
+
+def save_judge_gradings(
+    path: Path, gradings: list[Grading], judged: list[list[Judgement]]
+) -> None:
+    """Write the judge's grades to a file of gradings, in the same form as
+    a person's, and say how many answers it holds. An answer with a reply
+    that had no grade is left out."""
+    from docqa.judge import as_grading
+    from docqa.quality import save_gradings
+
+    kept = []
+    for grading, judgements in zip(gradings, judged, strict=True):
+        found = as_grading(grading.question, grading.answer, judgements)
+        if found:
+            kept.append(found)
+    save_gradings(path, kept)
+    print(
+        f"the judge's grades: {path} ({len(kept)} answers, "
+        f"{len(gradings) - len(kept)} left out: a reply had no grade)"
+    )
+
+
+def print_calibrate(options: argparse.Namespace) -> None:
+    """Answer every question as docqa grade does, have the judge grade
+    each labelled answer in one part, in one style, and print, criterion
+    by criterion: the judge's kappa against the labels, the kappa two
+    graders reach on the same answers, how many of the labels' failures
+    the judge caught and of their passes it kept, and who should grade
+    the criterion."""
+    from docqa.calibrate import Calibration, part_of
+    from docqa.evaluate import labelled
+    from docqa.judge import JUDGE_TOKENS, Material, as_grading, judge_answer
+    from docqa.quality import NAMES
+    from docqa.review import ALL_FOUR, Paired, pair_gradings, table
+
+    results, model = answer_files(options, [options.prompt])
+    result = results[0]
+    labels = {
+        (grading.question, grading.answer): grading
+        for grading in read_gradings(options.grades)
+    }
+    chosen = part_of(len(result.cases), options.part, options.seed)
+    passages = read_store(options.documents)
+    asker, judge_name, replies = judge_asker(options)
+
+    def ask(system: str, prompt: str) -> str:
+        return asker(system, prompt, JUDGE_TOKENS)
+
+    paired = []
+    unlabelled = 0
+    no_grade = 0
+    calls = 0
+    for number in chosen:
+        case = result.cases[number]
+        text = result.answers[number]
+        label = labels.get((case.question, text))
+        if label is None:
+            unlabelled += 1
+            continue
+        material = Material(
+            question=case.question,
+            answer=text,
+            sent=result.given[number],
+            reference=labelled(passages, case),
+            points=case.points,
+        )
+        judgements = judge_answer(material, options.style, ask)
+        calls += len(judgements)
+        if replies:
+            replies.save()
+        judged = as_grading(case.question, text, judgements)
+        if judged is None:
+            no_grade += 1
+            continue
+        paired.append(Paired(label, judged))
+    seed = "" if options.part == "all" else f", seed {options.seed}"
+    print(f"style: {options.style}")
+    print(
+        f"part {options.part}{seed}: {len(chosen)} of {len(result.cases)} "
+        f"answers, {unlabelled} with no label, {no_grade} with no judge "
+        "grade"
+    )
+    if not paired:
+        sys.exit("docqa: no answer in this part has a label and a grade")
+    graders: list[Paired] = []
+    if options.graders:
+        asked = {(pair.first.question, pair.first.answer) for pair in paired}
+        first, second = (read_gradings(path) for path in options.graders)
+        within = [
+            grading
+            for grading in first
+            if (grading.question, grading.answer) in asked
+        ]
+        graders, _, _ = pair_gradings(within, second)
+    print()
+    heads = ["criterion", "kappa", "graders", "caught", "kept", "verdict"]
+    if not graders:
+        heads.remove("graders")
+    rows = []
+    for criterion in (*NAMES, ALL_FOUR):
+        found = Calibration(
+            criterion,
+            table(paired, criterion),
+            table(graders, criterion).kappa if graders else None,
+        )
+        verdict = ""
+        if criterion != ALL_FOUR:
+            trusted = found.trusted(options.min_kappa)
+            verdict = "judge" if trusted else "by hand"
+        row = [
+            criterion,
+            show_kappa(found.cells.kappa),
+            show_kappa(found.graders),
+            f"{found.caught} of {found.failures}",
+            f"{found.kept} of {found.passes}",
+            verdict,
+        ]
+        if not graders:
+            row.pop(2)
+        rows.append(row)
+    print_table(heads, rows)
+    print(
+        "caught: of the answers the labels fail, the judge failed too; "
+        "kept: of those they pass, it passed too"
+    )
+    if graders:
+        print("graders: kappa between the two graders, on the same answers")
+    print(f"verdict: the judge grades it from a kappa of {options.min_kappa}")
+    if options.differ:
+        print_differences(paired, ("labels", "judge"))
+    print()
+    new = replies.written if replies else 0
+    print(
+        f"judged by {judge_name} on the answers of {model}; "
+        f"{calls} judgements, {new} new"
+    )
+
+
+def show_kappa(kappa: float | None) -> str:
+    """A kappa with two decimals, or - when there is none."""
+    return "-" if kappa is None else f"{kappa:.2f}"
 
 
 def print_faithful(options: argparse.Namespace) -> None:
@@ -3080,7 +3235,12 @@ def main() -> None:
         help="split each answer into claims, check each claim against the "
         "passages sent, and count how often that agrees with the grades",
     )
-    for command in (judge_command, faithful_command):
+    calibrate_command = commands.add_parser(
+        "calibrate",
+        help="put the judge beside the labels on part of the answers, with "
+        "kappa per criterion, and say which criteria it may grade",
+    )
+    for command in (judge_command, faithful_command, calibrate_command):
         command.add_argument(
             "--hosted",
             action="store_true",
@@ -3116,6 +3276,7 @@ def main() -> None:
         quality_command,
         judge_command,
         faithful_command,
+        calibrate_command,
     ):
         command.add_argument(
             "files",
@@ -3147,6 +3308,48 @@ def main() -> None:
             default=Path("../documents"),
             help="the documents' folder (default: ../documents)",
         )
+    judge_command.add_argument(
+        "--save",
+        type=Path,
+        help="write the judge's grades to this file, in the same form as a "
+        "person's gradings",
+    )
+    calibrate_command.add_argument(
+        "--graders",
+        type=Path,
+        nargs=2,
+        metavar=("FIRST", "SECOND"),
+        help="two graders' files of gradings: their kappa on the same "
+        "answers is printed beside the judge's",
+    )
+    calibrate_command.add_argument(
+        "--style",
+        choices=["bare", "examples", "calibrated"],
+        default="calibrated",
+        help="how the judge is asked (default: calibrated, the rules "
+        "docqa calibrate changed)",
+    )
+    calibrate_command.add_argument(
+        "--part",
+        choices=PART_NAMES,
+        default="all",
+        help="the answers to count: all, the half to tune the judge on, or "
+        "the half to check it on (default: all)",
+    )
+    calibrate_command.add_argument(
+        "--seed",
+        type=int,
+        default=1,
+        help="the seed that splits the answers into the two halves "
+        "(default: 1)",
+    )
+    calibrate_command.add_argument(
+        "--min-kappa",
+        type=float,
+        default=MIN_KAPPA,
+        help=f"the kappa from which the judge grades a criterion "
+        f"(default: {MIN_KAPPA})",
+    )
     grade_command.add_argument(
         "--sample",
         type=int,
@@ -3879,11 +4082,22 @@ def main() -> None:
 
     if options.command == "judge":
         options.style = options.style or ["examples"]
+        if options.save and (
+            len(options.style) > 1 or options.style[0] == "whole"
+        ):
+            sys.exit(
+                "docqa: --save needs one style that grades the four "
+                "criteria: examples, bare or scale"
+            )
         print_judge(options)
         return
 
     if options.command == "faithful":
         print_faithful(options)
+        return
+
+    if options.command == "calibrate":
+        print_calibrate(options)
         return
     if options.command == "abstain":
         print_abstain(options)
