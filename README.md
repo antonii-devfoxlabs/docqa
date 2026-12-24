@@ -2036,6 +2036,34 @@ the labels said yes to every answer the judge graded, as Phi-4-mini's
 runs show on the few answers it grades. An unmeasured score proves
 nothing.
 
+## Evals on every pull request: `.github/workflows/evals.yml`
+
+The Evals workflow runs `docqa gate` on every pull request. It measures
+search with the `rerank` setting twice on the same runner: on the base,
+in a Git worktree of the pull request's base commit, then on the change.
+It holds the change to the base's thresholds, so a pull request cannot
+loosen its own gate, posts the table as a comment on the pull request and
+in the run's summary, and fails the check when a threshold is not met. On
+a push to `main` it measures `main` and saves its caches (the models, a
+2.8 GB cache, and `documents/.docqa`), which every pull request can read;
+a cache made by a pull request is only for that pull request. A pull
+request from a fork gets a read-only token: its run still fails or
+passes, with the table in the summary, but posts no comment.
+
+The judge's answers are not measured in CI: a local judge is too slow
+on a free runner. On 26 December 2026, one judge call with the examples
+prompt typically took 6.7 to 16 seconds on the quickest standard runner,
+12 to 27 on another with a newer AMD processor, and 131 to 165 seconds
+on one with an older AMD EPYC 7763 (Phi-4-mini quickest, Qwen3 4B
+Instruct slowest), against 2 to 4 seconds on an M2 Pro's graphics part.
+A calibrate run grades 49 answers on four criteria, 196 calls: about 20
+to 45 minutes on the quickest runner and 5 to 8 hours on the slowest,
+where GitHub stops a job after 6 hours. A hosted judge (`--hosted
+--provider anthropic|google|openai`) needs a secret, which a pull
+request from a fork never gets. Run `docqa gate` on two runs yourself
+when a change touches a prompt, the judge or the labels, with thresholds
+from that judge's own tries (`--thresholds`).
+
 ## Checks
 
 ```bash
