@@ -84,7 +84,7 @@ from docqa.ingest import (
     without_duplicates,
 )
 from docqa.judge import JUDGE, STYLES, Judgement
-from docqa.pairwise import Comparison
+from docqa.pairwise import BothOrders, Comparison
 from docqa.parents import children, nearest_parents
 from docqa.providers import (
     HOSTED,
@@ -657,11 +657,14 @@ def answer_files(
     options: argparse.Namespace,
     names: list[str],
     reranker: CrossEncoder | None = None,
+    models: list[str] | None = None,
 ) -> tuple[list[Answered], str]:
     """Answer every question in each file with each prompt named, from
     the three passages --rerank finds, and say which model answered. The
-    reranker is loaded here when none is given."""
-    from docqa.answers import Answerer, build_messages
+    reranker is loaded here when none is given. With --local, models
+    names the model that answers with each prompt, in the same order;
+    without it, Qwen3 1.7B answers with every prompt."""
+    from docqa.answers import Answerer, build_messages, free_memory
     from docqa.compare import allowed_by_reader, meaning_index
     from docqa.compare import reranked_search as search_for
     from docqa.tool import Chooser, claude_search, tool_search
@@ -686,6 +689,13 @@ def answer_files(
     reranker = reranker or load_reranker()
     answerer = Answerer(options.documents)
     chooser = Chooser(options.documents)
+    models = models or [CHOOSER] * len(names)
+    # Any other model answers through its own saved answers.
+    others = {
+        model: Answerer(options.documents, model)
+        for model in set(models)
+        if model != CHOOSER
+    }
 
     def share_the_model() -> None:
         # Both answer with Qwen3. Two copies of it, beside E5 and the
@@ -693,10 +703,29 @@ def answer_files(
         answerer.generator = answerer.generator or chooser.generator
         chooser.generator = chooser.generator or answerer.generator
 
-    def answer(name: str, case: Case) -> tuple[str, list[Passage], float]:
-        share_the_model()
+    def find(case: Case) -> tuple[list[Passage], float]:
         search = search_for(meaning, reranker, passages, allowed[case.reader])
+        ranked = search(case.question)
+        given = [passages[number - 1] for number, _ in ranked[:FOUND_TOP]]
+        return given, ranked[0][1] if ranked else 0.0
+
+    found: dict[int, tuple[list[Passage], float]] = {}
+    if others and "tool" not in names:
+        # Another model answers. Search for every question first, then let
+        # go of E5 and the reranker: a model of 4 billion parameters
+        # beside them does not fit in 16 GB and makes the computer swap.
+        found = {id(case): find(case) for _, cases in files for case in cases}
+        del meaning, reranker
+        free_memory()
+
+    def answer(
+        name: str, model: str, case: Case
+    ) -> tuple[str, list[Passage], float]:
+        share_the_model()
         if name == "tool":
+            search = search_for(
+                meaning, reranker, passages, allowed[case.reader]
+            )
             if client is not None:
                 return (
                     claude_search(
@@ -712,20 +741,21 @@ def answer_files(
                 [],
                 0.0,
             )
-        ranked = search(case.question)
-        given = [passages[number - 1] for number, _ in ranked[:FOUND_TOP]]
-        best = ranked[0][1] if ranked else 0.0
+        given, best = found[id(case)] if found else find(case)
         system, message = build_messages(name, case.question, given)
         if client is not None:
             return ask_model(client, message, 1000, system), given, best
         tokens = QUOTE_TOKENS if name == "quotes-first" else LOCAL_TOKENS
-        return answerer.answer(system, message, tokens), given, best
+        writer = others.get(model, answerer)
+        return writer.answer(system, message, tokens), given, best
 
     results: list[Answered] = []
     try:
         for path, cases in files:
-            for name in names:
-                answered = [answer(name, case) for case in cases]
+            for name, model in zip(names, models, strict=True):
+                answered = [answer(name, model, case) for case in cases]
+                if model in others:
+                    others[model].unload()
                 results.append(
                     Answered(
                         path,
@@ -739,8 +769,11 @@ def answer_files(
     finally:
         answerer.save()
         chooser.save()
-    model = "Claude" if client is not None else CHOOSER
-    return results, model
+        for other in others.values():
+            other.save()
+    if client is not None:
+        return results, "Claude"
+    return results, " and ".join(dict.fromkeys(models))
 
 
 def print_answers(options: argparse.Namespace) -> None:
@@ -953,19 +986,22 @@ def judge_asker(
     and, for the local judge, where its replies are saved. --hosted asks
     the --provider's model, whose replies are not saved; --judge names
     another local judge."""
-    if options.hosted and options.judge:
+    # Not every command that asks the judge has both options.
+    judge = getattr(options, "judge", None)
+    provider = getattr(options, "provider", None)
+    if options.hosted and judge not in (None, JUDGE):
         sys.exit("docqa: --judge names a local judge; leave out --hosted")
-    if options.provider and not options.hosted:
+    if provider and not options.hosted:
         sys.exit("docqa: --provider picks a hosted judge; add --hosted")
     if options.hosted:
-        provider = options.provider or "anthropic"
+        provider = provider or "anthropic"
         asker = hosted_asker(provider)
 
         def ask_hosted(system: str, prompt: str, tokens: int) -> str:
             return asker(system, prompt, max(tokens, 1000))
 
         return ask_hosted, HOSTED[provider], None
-    judge = options.judge or JUDGE
+    judge = judge or JUDGE
     replies = Answerer(options.documents, judge)
 
     def ask_local(system: str, prompt: str, tokens: int) -> str:
@@ -1293,26 +1329,47 @@ def print_abstention(item: Abstention) -> None:
     print(f"    judge: {read_reason(item.reply)}")
 
 
+def side_name(prompt: str, model: str, padded: bool) -> str:
+    """How the output names one side of the pairs: its prompt, the model
+    that answered when it is not Qwen3 1.7B, and "padded" for answers
+    with PADDING around them."""
+    name = prompt
+    if model != CHOOSER:
+        name += f" ({model.split('/')[-1]})"
+    return f"{name}, padded" if padded else name
+
+
 def print_pairwise(options: argparse.Namespace) -> None:
     """Answer every question in the files with the old and the new
     prompt, from the same three passages, have a model pick the better
     answer of each pair, and print how many pairs each prompt won. With
-    --preferences, also print how often the judge picked as the saved
-    preferences do."""
+    --both-orders, judge every pair a second time with the answers
+    swapped, and print how the picks moved. With --preferences, also
+    print how often the judge picked as the saved preferences do."""
     from docqa.pairwise import (
+        FLIPPED,
         NEW,
         OLD,
         SAME,
         TIE,
         agreement,
         compare_answers,
+        compare_both_orders,
+        letters,
         load_preferences,
+        pad,
         tally,
+        tally_both,
         win_rate,
     )
 
-    if options.old == options.new:
+    old_model = options.old_model or CHOOSER
+    new_model = options.new_model or CHOOSER
+    same_side = (options.old, old_model) == (options.new, new_model)
+    if same_side and not options.pad:
         sys.exit("docqa: --old and --new name the same prompt")
+    if not options.local and (options.old_model or options.new_model):
+        sys.exit("docqa: --old-model and --new-model need --local")
     preferences = []
     if options.preferences:
         try:
@@ -1323,53 +1380,85 @@ def print_pairwise(options: argparse.Namespace) -> None:
             )
         except (ValueError, KeyError, TypeError) as error:
             sys.exit(f"docqa: {options.preferences}: {error}")
-    results, model = answer_files(options, [options.old, options.new])
+    results, model = answer_files(
+        options, [options.old, options.new], models=[old_model, new_model]
+    )
+    old_name = side_name(options.old, old_model, False)
+    new_name = side_name(options.new, new_model, options.pad)
     ask, judge_name, replies = judge_asker(options)
-    compared: list[Comparison] = []
+    compare = compare_both_orders if options.both_orders else compare_answers
+    compared: list[Comparison | BothOrders] = []
     for old, new in zip(results[::2], results[1::2], strict=True):
         for case, old_answer, new_answer, given in zip(
             old.cases, old.answers, new.answers, old.given, strict=True
         ):
+            if options.pad:
+                new_answer = pad(new_answer)
             compared.append(
-                compare_answers(
-                    case.question, old_answer, new_answer, given, ask
-                )
+                compare(case.question, old_answer, new_answer, given, ask)
             )
             if replies:
                 replies.save()
-    counts = tally(compared)
+    pairs = [item for item in compared if isinstance(item, BothOrders)]
+    once = [item for item in compared if isinstance(item, Comparison)]
+    counts = tally_both(pairs) if options.both_orders else tally(once)
+    headings = ["", "new better", "old better", "tie"]
+    if options.both_orders:
+        headings.append("flipped")
     print_table(
-        ["", "new better", "old better", "tie", "same answer", "no pick"],
+        [*headings, "same answer", "no pick"],
         [["pairs", *(str(count) for count in counts.values())]],
     )
     print()
     rate = win_rate(counts)
     if rate is None:
-        print("neither prompt won a pair")
+        print("neither side won a pair")
     else:
         decided = counts[NEW] + counts[OLD]
         print(
-            f"{options.new} wins {rate:.0%} of the pairs one side won "
-            f"({counts[NEW]} of {decided}) against {options.old}"
+            f"{new_name} wins {rate:.0%} of the pairs one side won "
+            f"({counts[NEW]} of {decided}) against {old_name}"
         )
-    if preferences:
-        cells = agreement(compared, preferences)
+    if options.both_orders:
+        cells = letters(pairs)
         print()
         print_table(
-            ["preferences", "judge new", "judge old", "judge tie", "no pick"],
+            ["old as A / new as A", "A", "B", "tie", "no pick"],
             [
-                [saved, *(str(count) for count in row.values())]
-                for saved, row in cells.items()
+                [row, *(str(count) for count in found.values())]
+                for row, found in cells.items()
             ],
         )
-        labelled = sum(sum(row.values()) for row in cells.values())
-        same = sum(cells[side][side] for side in (NEW, OLD, TIE))
+        place = cells["A"]["A"] + cells["B"]["B"]
+        judged = sum(sum(found.values()) for found in cells.values())
+        print(
+            f"picked the same place both times: {place} of {judged} pairs "
+            f"(A both times {cells['A']['A']}, B both times "
+            f"{cells['B']['B']})"
+        )
+    if preferences:
+        columns = (NEW, OLD, TIE, FLIPPED) if options.both_orders else None
+        found_cells = agreement(compared, preferences, columns)
+        print()
+        print_table(
+            [
+                "preferences",
+                *(f"judge {column}" for column in columns or (NEW, OLD, TIE)),
+                "no pick",
+            ],
+            [
+                [saved, *(str(count) for count in row.values())]
+                for saved, row in found_cells.items()
+            ],
+        )
+        labelled = sum(sum(row.values()) for row in found_cells.values())
+        same = sum(found_cells[side][side] for side in (NEW, OLD, TIE))
         print(
             f"the judge and the preferences: same on {same} of "
             f"{labelled} pairs"
         )
     if options.differ:
-        for winner in (NEW, OLD, TIE, None):
+        for winner in (NEW, OLD, TIE, FLIPPED, None):
             listed = [item for item in compared if item.winner == winner]
             if not listed:
                 continue
@@ -1378,20 +1467,39 @@ def print_pairwise(options: argparse.Namespace) -> None:
             for item in listed:
                 print_comparison(item)
     print()
-    calls = sum(item.winner != SAME for item in compared)
+    calls = sum(
+        (2 if options.both_orders else 1)
+        for item in compared
+        if item.winner != SAME
+    )
     new_calls = replies.written if replies else 0
+    if (old_name, new_name) != (options.old, options.new):
+        print(f"old: {old_name}; new: {new_name}")
     print(
         f"judged by {judge_name} on the answers of {model}; "
         f"{calls} calls, {new_calls} new"
     )
 
 
-def print_comparison(item: Comparison) -> None:
+def print_comparison(item: Comparison | BothOrders) -> None:
     """One pair under --differ: its question, both answers, and the
-    judge's reason."""
+    judge's reason; for a pair judged in both orders, the pick and the
+    reason of each order."""
     from docqa.judge import read_reason
 
     print(f"  {item.question}")
+    if isinstance(item, BothOrders):
+        print(f"    old: {' '.join(item.old.split())}")
+        print(f"    new: {' '.join(item.new.split())}")
+        for label, judged in (
+            ("old as A", item.old_first),
+            ("new as A", item.new_first),
+        ):
+            print(
+                f"    {label}, picked {judged.pick or 'nothing'}: "
+                f"{read_reason(judged.reply)}"
+            )
+        return
     print(f"    old (A): {' '.join(item.old.split())}")
     print(f"    new (B): {' '.join(item.new.split())}")
     print(f"    judge: {read_reason(item.reply)}")
@@ -3038,11 +3146,34 @@ def main() -> None:
         action="store_true",
         help=f"answer with {CHOOSER} on this computer, not Claude",
     )
+    for flag in ("--old-model", "--new-model"):
+        pairwise_command.add_argument(
+            flag,
+            help=f"with --local, the model on this computer that answers "
+            f"with the {flag[2:5]} prompt (default: {CHOOSER})",
+        )
+    pairwise_command.add_argument(
+        "--pad",
+        action="store_true",
+        help="put the same polite sentences around every new answer, to "
+        "test whether length sways the judge",
+    )
+    pairwise_command.add_argument(
+        "--both-orders",
+        action="store_true",
+        help="judge every pair twice, the old answer as A, then the new "
+        "one as A; a pick that flips with the order counts for neither",
+    )
+    pairwise_command.add_argument(
+        "--judge",
+        default=JUDGE,
+        help=f"the model on this computer that picks (default: {JUDGE})",
+    )
     pairwise_command.add_argument(
         "--hosted",
         action="store_true",
         help=f"ask {HOSTED['anthropic']} through Anthropic's API, not "
-        f"{JUDGE} on this computer",
+        f"the local judge",
     )
     pairwise_command.add_argument(
         "--preferences",
