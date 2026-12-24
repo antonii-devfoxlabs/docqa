@@ -45,7 +45,7 @@ PLACES = {
 
 # The order of the lines matters to a small model as much as their words.
 # On the cases of docqa places, Qwen3 1.7B put 110 of 131 questions in the
-# right place with the tables first, and 66 with the text first.
+# right place with the tables first, and 62 with the text first.
 ORDER = list(PLACES)
 
 # The readers who may ask the shop's tables. The tables hold every order,
