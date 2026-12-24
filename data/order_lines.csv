@@ -1,0 +1,519 @@
+order_id,product,quantity,price
+5001,linen shade,1,32.00
+5002,mug,1,14.00
+5003,linen shade,1,32.00
+5003,mug,2,14.00
+5004,mug,1,14.00
+5005,mug,1,14.00
+5006,mug,2,14.00
+5006,linen shade,1,32.00
+5006,"mug, gold rim",1,18.00
+5007,"mug, gold rim",1,18.00
+5008,paper shade,1,22.00
+5008,linen shade,2,32.00
+5009,mug,1,14.00
+5009,linen shade,1,32.00
+5010,paper shade,1,22.00
+5011,"mug, gold rim",1,18.00
+5012,"mug, gold rim",4,18.00
+5012,linen shade,1,32.00
+5013,paper shade,1,22.00
+5014,"mug, gold rim",2,18.00
+5015,"mug, gold rim",1,18.00
+5015,mug,2,14.00
+5016,"mug, gold rim",1,18.00
+5017,paper shade,1,22.00
+5017,"mug, gold rim",1,18.00
+5018,paper shade,1,22.00
+5019,linen shade,2,32.00
+5020,paper shade,2,22.00
+5020,mug,4,14.00
+5021,"mug, gold rim",2,18.00
+5022,mug,1,14.00
+5023,"mug, gold rim",4,18.00
+5024,"mug, gold rim",2,18.00
+5024,paper shade,1,22.00
+5025,"mug, gold rim",1,18.00
+5026,mug,1,14.00
+5026,"mug, gold rim",2,18.00
+5027,linen shade,1,32.00
+5027,"mug, gold rim",2,18.00
+5028,"mug, gold rim",1,18.00
+5029,mug,1,14.00
+5030,linen shade,1,32.00
+5031,mug,1,14.00
+5032,mug,2,14.00
+5033,"mug, gold rim",2,18.00
+5033,paper shade,1,22.00
+5034,"mug, gold rim",2,18.00
+5035,mug,4,14.00
+5035,paper shade,1,22.00
+5035,"mug, gold rim",1,18.00
+5036,"mug, gold rim",2,18.00
+5037,mug,1,14.00
+5037,paper shade,1,22.00
+5037,"mug, gold rim",4,18.00
+5038,mug,2,14.00
+5039,paper shade,1,22.00
+5040,mug,1,14.00
+5041,"mug, gold rim",1,18.00
+5042,mug,1,14.00
+5042,linen shade,1,32.00
+5043,mug,1,14.00
+5043,linen shade,1,32.00
+5044,mug,2,14.00
+5044,linen shade,1,32.00
+5045,mug,1,14.00
+5046,mug,1,14.00
+5046,paper shade,1,22.00
+5047,"mug, gold rim",2,18.00
+5047,paper shade,1,22.00
+5048,mug,2,14.00
+5049,"mug, gold rim",1,18.00
+5050,"mug, gold rim",4,18.00
+5051,mug,2,14.00
+5052,linen shade,1,32.00
+5052,paper shade,2,22.00
+5053,"mug, gold rim",2,18.00
+5054,"mug, gold rim",2,18.00
+5054,linen shade,1,32.00
+5054,mug,1,14.00
+5055,"mug, gold rim",1,18.00
+5055,mug,1,14.00
+5056,linen shade,1,32.00
+5056,mug,1,14.00
+5057,"mug, gold rim",4,18.00
+5058,"mug, gold rim",4,18.00
+5059,linen shade,1,32.00
+5060,"mug, gold rim",4,18.00
+5060,mug,1,14.00
+5061,mug,1,14.00
+5062,mug,1,14.00
+5062,paper shade,1,22.00
+5063,mug,1,14.00
+5064,paper shade,2,22.00
+5065,"mug, gold rim",1,18.00
+5066,"mug, gold rim",2,18.00
+5067,"mug, gold rim",2,18.00
+5068,linen shade,1,32.00
+5068,paper shade,1,22.00
+5069,mug,2,14.00
+5070,"mug, gold rim",4,18.00
+5071,"mug, gold rim",4,18.00
+5072,paper shade,1,22.00
+5073,mug,2,14.00
+5074,"mug, gold rim",2,18.00
+5075,mug,1,14.00
+5075,linen shade,2,32.00
+5076,paper shade,1,22.00
+5076,linen shade,1,32.00
+5077,mug,4,14.00
+5078,"mug, gold rim",1,18.00
+5079,"mug, gold rim",2,18.00
+5080,mug,2,14.00
+5081,paper shade,2,22.00
+5082,linen shade,1,32.00
+5083,paper shade,1,22.00
+5084,"mug, gold rim",1,18.00
+5085,mug,2,14.00
+5086,mug,2,14.00
+5086,"mug, gold rim",1,18.00
+5087,mug,4,14.00
+5087,paper shade,1,22.00
+5088,mug,1,14.00
+5088,linen shade,2,32.00
+5089,mug,1,14.00
+5090,mug,1,14.00
+5091,"mug, gold rim",4,18.00
+5091,mug,1,14.00
+5092,"mug, gold rim",2,18.00
+5092,paper shade,2,22.00
+5093,mug,1,14.00
+5094,"mug, gold rim",1,18.00
+5095,"mug, gold rim",2,18.00
+5096,linen shade,1,32.00
+5097,"mug, gold rim",2,18.00
+5098,mug,1,14.00
+5099,mug,1,14.00
+5100,"mug, gold rim",1,18.00
+5101,paper shade,1,22.00
+5102,mug,1,14.00
+5103,linen shade,1,32.00
+5103,mug,4,14.00
+5104,"mug, gold rim",4,18.00
+5105,"mug, gold rim",4,18.00
+5105,paper shade,2,22.00
+5106,linen shade,1,32.00
+5106,"mug, gold rim",1,18.00
+5106,mug,1,14.00
+5107,"mug, gold rim",1,18.00
+5108,mug,1,14.00
+5109,paper shade,2,22.00
+5110,linen shade,2,32.00
+5111,"mug, gold rim",1,18.00
+5112,mug,4,14.00
+5112,linen shade,1,32.00
+5113,"mug, gold rim",1,18.00
+5114,mug,2,14.00
+5114,"mug, gold rim",1,18.00
+5115,paper shade,1,22.00
+5115,mug,1,14.00
+5116,"mug, gold rim",1,18.00
+5117,"mug, gold rim",4,18.00
+5117,mug,4,14.00
+5118,mug,1,14.00
+5118,paper shade,1,22.00
+5119,"mug, gold rim",2,18.00
+5120,linen shade,1,32.00
+5120,mug,1,14.00
+5121,"mug, gold rim",2,18.00
+5122,linen shade,2,32.00
+5123,"mug, gold rim",2,18.00
+5124,paper shade,1,22.00
+5124,mug,1,14.00
+5124,"mug, gold rim",2,18.00
+5125,mug,2,14.00
+5126,paper shade,2,22.00
+5126,"mug, gold rim",4,18.00
+5127,"mug, gold rim",2,18.00
+5128,paper shade,1,22.00
+5129,"mug, gold rim",4,18.00
+5129,mug,4,14.00
+5130,"mug, gold rim",1,18.00
+5131,paper shade,2,22.00
+5131,mug,2,14.00
+5132,paper shade,1,22.00
+5132,"mug, gold rim",1,18.00
+5133,mug,4,14.00
+5133,linen shade,2,32.00
+5134,mug,2,14.00
+5135,Harbour Small,2,34.00
+5136,Harbour Small,1,34.00
+5137,"mug, gold rim",2,18.00
+5138,mug,2,14.00
+5139,paper shade,2,22.00
+5140,Harbour Large,1,46.00
+5140,paper shade,1,22.00
+5141,paper shade,2,22.00
+5142,Harbour Small,1,34.00
+5143,Harbour Large,1,46.00
+5143,paper shade,2,22.00
+5144,linen shade,1,32.00
+5144,mug,1,14.00
+5145,mug,2,14.00
+5146,"mug, gold rim",2,18.00
+5147,mug,1,14.00
+5147,paper shade,2,22.00
+5148,"mug, gold rim",2,18.00
+5148,paper shade,1,22.00
+5149,"mug, gold rim",4,18.00
+5149,Harbour Large,1,46.00
+5150,mug,2,14.00
+5151,"mug, gold rim",1,18.00
+5151,Harbour Large,2,46.00
+5152,linen shade,1,32.00
+5153,mug,2,14.00
+5154,mug,2,14.00
+5155,"mug, gold rim",1,18.00
+5155,mug,1,14.00
+5156,mug,1,14.00
+5157,mug,2,14.00
+5157,Harbour Small,2,34.00
+5158,Harbour Small,1,34.00
+5158,linen shade,1,32.00
+5159,"mug, gold rim",1,18.00
+5159,mug,1,14.00
+5160,paper shade,1,22.00
+5160,Harbour Small,1,34.00
+5161,mug,2,14.00
+5162,Harbour Large,1,46.00
+5162,mug,1,14.00
+5163,"mug, gold rim",4,18.00
+5164,linen shade,2,32.00
+5165,mug,1,14.00
+5166,"mug, gold rim",4,18.00
+5167,linen shade,1,32.00
+5168,Harbour Large,1,46.00
+5168,"mug, gold rim",2,18.00
+5169,"mug, gold rim",2,18.00
+5170,"mug, gold rim",1,18.00
+5171,mug,1,14.00
+5172,paper shade,1,22.00
+5172,mug,4,14.00
+5173,mug,4,14.00
+5174,mug,2,14.00
+5175,mug,4,14.00
+5175,Harbour Small,2,34.00
+5176,paper shade,2,22.00
+5177,"mug, gold rim",1,18.00
+5178,"mug, gold rim",1,18.00
+5179,"mug, gold rim",4,18.00
+5179,mug,1,14.00
+5180,Harbour Large,1,46.00
+5181,"mug, gold rim",1,18.00
+5181,Harbour Small,1,34.00
+5182,paper shade,1,22.00
+5182,mug,4,14.00
+5183,paper shade,1,22.00
+5183,Harbour Small,2,34.00
+5184,Harbour Small,1,34.00
+5184,"mug, gold rim",1,18.00
+5184,mug,2,14.00
+5185,linen shade,2,32.00
+5186,mug,2,14.00
+5187,paper shade,1,22.00
+5187,"mug, gold rim",2,18.00
+5188,paper shade,1,22.00
+5189,mug,1,14.00
+5190,"mug, gold rim",1,18.00
+5191,"mug, gold rim",1,18.00
+5191,paper shade,1,22.00
+5191,linen shade,1,32.00
+5192,linen shade,1,32.00
+5192,Harbour Large,1,46.00
+5193,linen shade,1,32.00
+5193,mug,2,14.00
+5194,"mug, gold rim",1,18.00
+5195,Harbour Large,1,46.00
+5196,"mug, gold rim",1,18.00
+5197,Harbour Small,1,34.00
+5198,mug,4,14.00
+5199,"mug, gold rim",1,18.00
+5199,Harbour Large,1,46.00
+5200,mug,1,14.00
+5201,linen shade,1,32.00
+5202,mug,2,14.00
+5203,"mug, gold rim",1,18.00
+5204,Harbour Large,2,46.00
+5205,mug,1,14.00
+5205,linen shade,1,32.00
+5206,mug,1,14.00
+5207,mug,2,14.00
+5208,"mug, gold rim",4,18.00
+5208,Harbour Large,1,46.00
+5209,mug,2,14.00
+5210,mug,2,14.00
+5210,"mug, gold rim",2,18.00
+5211,paper shade,1,22.00
+5211,linen shade,1,32.00
+5212,mug,1,14.00
+5213,mug,2,14.00
+5214,Harbour Small,1,34.00
+5215,Harbour Large,1,46.00
+5215,paper shade,1,22.00
+5216,mug,1,14.00
+5216,"mug, gold rim",1,18.00
+5217,"mug, gold rim",4,18.00
+5218,mug,2,14.00
+5219,linen shade,2,32.00
+5220,Harbour Large,1,46.00
+5221,mug,4,14.00
+5222,Harbour Large,1,46.00
+5222,"mug, gold rim",1,18.00
+5223,mug,2,14.00
+5223,Harbour Large,1,46.00
+5224,linen shade,1,32.00
+5225,mug,2,14.00
+5226,"mug, gold rim",1,18.00
+5227,"mug, gold rim",1,18.00
+5227,mug,1,14.00
+5228,mug,2,14.00
+5229,"mug, gold rim",1,18.00
+5230,linen shade,1,32.00
+5231,Harbour Small,2,34.00
+5232,linen shade,2,32.00
+5232,mug,2,14.00
+5233,Harbour Large,1,46.00
+5234,Harbour Small,1,34.00
+5235,mug,1,14.00
+5236,mug,2,14.00
+5237,linen shade,1,32.00
+5238,mug,4,14.00
+5238,"mug, gold rim",1,18.00
+5239,mug,1,14.00
+5240,mug,4,14.00
+5240,Harbour Small,1,34.00
+5241,mug,2,14.00
+5242,linen shade,1,32.00
+5242,"mug, gold rim",1,18.00
+5243,Harbour Small,1,34.00
+5243,linen shade,1,32.00
+5244,Harbour Large,1,46.00
+5244,mug,4,14.00
+5245,paper shade,1,22.00
+5246,Harbour Large,2,46.00
+5246,mug,1,14.00
+5247,paper shade,2,22.00
+5248,"mug, gold rim",2,18.00
+5249,mug,2,14.00
+5249,paper shade,1,22.00
+5250,"mug, gold rim",1,18.00
+5251,Harbour Small,1,34.00
+5252,paper shade,1,22.00
+5252,"mug, gold rim",1,18.00
+5252,Harbour Large,1,46.00
+5253,"mug, gold rim",1,18.00
+5253,linen shade,2,32.00
+5254,paper shade,1,22.00
+5254,mug,1,14.00
+5255,"mug, gold rim",1,18.00
+5255,Harbour Small,2,34.00
+5256,"mug, gold rim",4,18.00
+5257,mug,1,14.00
+5258,"mug, gold rim",1,18.00
+5259,"mug, gold rim",1,18.00
+5260,"mug, gold rim",1,18.00
+5261,"mug, gold rim",1,18.00
+5262,Harbour Small,1,34.00
+5262,linen shade,1,32.00
+5262,"mug, gold rim",1,18.00
+5263,mug,1,14.00
+5263,"mug, gold rim",4,18.00
+5264,mug,1,14.00
+5265,linen shade,1,32.00
+5265,mug,2,14.00
+5266,paper shade,2,22.00
+5266,"mug, gold rim",1,18.00
+5267,Harbour Large,2,46.00
+5267,linen shade,1,32.00
+5268,mug,2,14.00
+5269,paper shade,1,22.00
+5269,"mug, gold rim",1,18.00
+5270,mug,4,14.00
+5271,"mug, gold rim",1,18.00
+5272,Harbour Large,1,46.00
+5273,Harbour Small,1,34.00
+5273,mug,2,14.00
+5274,Harbour Small,1,34.00
+5274,"mug, gold rim",2,18.00
+5275,Harbour Large,2,46.00
+5276,"mug, gold rim",2,18.00
+5276,Harbour Small,1,34.00
+5276,Harbour Large,1,46.00
+5277,"mug, gold rim",1,18.00
+5278,mug,4,14.00
+5279,"mug, gold rim",2,18.00
+5280,mug,1,14.00
+5281,mug,1,14.00
+5281,"mug, gold rim",4,18.00
+5282,"mug, gold rim",2,18.00
+5283,"mug, gold rim",2,18.00
+5283,mug,1,14.00
+5284,Harbour Large,2,46.00
+5284,"mug, gold rim",4,18.00
+5284,paper shade,1,22.00
+5285,mug,1,14.00
+5285,"mug, gold rim",1,18.00
+5286,Harbour Large,1,46.00
+5287,mug,4,14.00
+5287,linen shade,1,32.00
+5288,"mug, gold rim",2,18.00
+5288,linen shade,1,32.00
+5289,Harbour Large,2,46.00
+5290,"mug, gold rim",4,18.00
+5291,mug,1,14.00
+5292,"mug, gold rim",1,18.00
+5293,Harbour Small,1,34.00
+5293,paper shade,1,22.00
+5294,mug,2,14.00
+5295,paper shade,2,22.00
+5296,Harbour Small,1,34.00
+5296,"mug, gold rim",2,18.00
+5297,mug,1,14.00
+5297,Harbour Large,1,46.00
+5297,"mug, gold rim",2,18.00
+5298,Harbour Large,1,46.00
+5299,linen shade,2,32.00
+5299,mug,1,14.00
+5299,Harbour Small,1,34.00
+5300,"mug, gold rim",2,18.00
+5301,Harbour Large,2,46.00
+5302,Harbour Small,2,34.00
+5302,"mug, gold rim",2,18.00
+5303,paper shade,1,22.00
+5303,Harbour Small,1,34.00
+5304,mug,2,14.00
+5304,Harbour Large,1,46.00
+5305,Harbour Small,2,34.00
+5306,linen shade,2,32.00
+5306,mug,1,14.00
+5307,linen shade,1,32.00
+5308,"mug, gold rim",2,18.00
+5309,Harbour Small,1,34.00
+5310,mug,1,14.00
+5311,linen shade,2,32.00
+5312,Harbour Large,1,46.00
+5313,mug,2,14.00
+5313,"mug, gold rim",2,18.00
+5314,Harbour Small,1,34.00
+5315,Harbour Small,1,34.00
+5315,linen shade,1,32.00
+5315,"mug, gold rim",1,18.00
+5316,"mug, gold rim",1,18.00
+5316,mug,1,14.00
+5317,mug,2,14.00
+5317,"mug, gold rim",2,18.00
+5318,Harbour Small,1,34.00
+5318,Harbour Large,1,46.00
+5319,mug,1,14.00
+5319,Harbour Large,1,46.00
+5320,Harbour Large,1,46.00
+5321,linen shade,1,32.00
+5321,"mug, gold rim",1,18.00
+5322,"mug, gold rim",1,18.00
+5322,mug,1,14.00
+5323,Harbour Large,1,46.00
+5323,mug,1,14.00
+5324,"mug, gold rim",4,18.00
+5325,mug,2,14.00
+5326,mug,1,14.00
+5327,Harbour Large,2,46.00
+5327,mug,2,14.00
+5328,mug,1,14.00
+5328,linen shade,1,32.00
+5329,mug,1,14.00
+5329,paper shade,1,22.00
+5330,paper shade,1,22.00
+5331,"mug, gold rim",2,18.00
+5332,"mug, gold rim",1,18.00
+5332,Harbour Large,1,46.00
+5332,linen shade,1,32.00
+5333,Harbour Small,1,34.00
+5333,mug,4,14.00
+5334,Harbour Large,2,46.00
+5335,paper shade,1,22.00
+5335,mug,1,14.00
+5336,"mug, gold rim",2,18.00
+5336,mug,2,14.00
+5337,mug,1,14.00
+5337,linen shade,1,32.00
+5337,"mug, gold rim",2,18.00
+5338,paper shade,1,22.00
+5339,"mug, gold rim",1,18.00
+5340,mug,4,14.00
+5340,Harbour Large,1,46.00
+5341,linen shade,1,32.00
+5342,mug,2,14.00
+5343,mug,2,14.00
+5343,"mug, gold rim",1,18.00
+5344,"mug, gold rim",1,18.00
+5344,linen shade,1,32.00
+5345,mug,2,14.00
+5346,Harbour Large,1,46.00
+5347,mug,2,14.00
+5347,"mug, gold rim",2,18.00
+5348,Harbour Small,1,34.00
+5348,Harbour Large,1,46.00
+5349,"mug, gold rim",2,18.00
+5349,Harbour Small,2,34.00
+5350,paper shade,2,22.00
+5350,linen shade,1,32.00
+5351,"mug, gold rim",2,18.00
+5351,mug,1,14.00
+5352,paper shade,2,22.00
+5353,Harbour Small,1,34.00
+5353,mug,2,14.00
+5354,Harbour Large,2,46.00
+5355,"mug, gold rim",2,18.00
+5356,paper shade,1,22.00
+5357,mug,1,14.00
