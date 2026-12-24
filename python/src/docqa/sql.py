@@ -16,7 +16,7 @@ from docqa.tables import SCHEMA, TABLES, plain_schema
 
 # The open-weight model that writes the queries on this computer: Qwen3 4B
 # Instruct, DocQA's judge since lesson 2.9.2, already in your download
-# cache. Lesson 2.11.1 measured Qwen3 1.7B beside it.
+# cache. Lesson 2.11.1 measured three more local models beside it.
 SQL_MODEL = "Qwen/Qwen3-4B-Instruct-2507"
 # A query of a few lines, or a one-sentence answer, fits in this.
 SQL_TOKENS = 300
@@ -100,7 +100,7 @@ def read_sql_cases(path: Path) -> tuple[date, list[SqlCase]]:
 
 
 def tables_text(setting: str) -> str:
-    """What the prompt says about the tables, for one of SETTINGS."""
+    """What the prompt says about the tables, for one of SQL_SETTINGS."""
     if setting == "names":
         return "Tables: " + ", ".join(TABLES)
     if setting == "schema":
@@ -139,13 +139,19 @@ def read_sql(reply: str) -> str:
 def run_query(connection: psycopg.Connection, query: str) -> Result:
     """Run the query in a read-only transaction that is always rolled
     back, and return its columns and rows, or the database's error."""
+    if not query:
+        return Result([], [], "the model wrote no query")
     try:
         # READ ONLY: PostgreSQL refuses an INSERT, UPDATE or DELETE in
         # this transaction. It is the first wall, not a safe one: lesson
         # 2.11.2 shows what gets past it.
         with connection.transaction(force_rollback=True):
             connection.execute("SET TRANSACTION READ ONLY")
-            cursor = connection.execute(query)
+            # prepare=True sends the query as one prepared statement, and
+            # PostgreSQL refuses more than one command in it. Sent plain,
+            # "COMMIT; DELETE ..." would end the read-only transaction and
+            # delete in a new one.
+            cursor = connection.execute(query, prepare=True)
             columns = [column.name for column in cursor.description or []]
             rows = cursor.fetchall() if cursor.description else []
     except psycopg.Error as error:

@@ -222,6 +222,29 @@ def test_the_database_refuses_a_query_that_writes(shop: str) -> None:
     assert left.rows == [(32,)]
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        # COMMIT ends the read-only transaction, so the DELETE after it
+        # would run in a new one, outside the wall.
+        "COMMIT; DELETE FROM returns",
+        "SET TRANSACTION READ WRITE; DELETE FROM returns",
+        "SELECT 1; DELETE FROM returns",
+    ],
+)
+def test_a_second_statement_never_gets_past_the_read_only_wall(
+    shop: str, query: str
+) -> None:
+    with psycopg.connect(shop) as connection:
+        result = run_query(connection, query)
+        assert result.error is not None
+        left = run_query(connection, "SELECT count(*) FROM returns")
+    assert left.rows == [(32,)]
+    with psycopg.connect(shop) as connection:
+        fresh = run_query(connection, "SELECT count(*) FROM returns")
+    assert fresh.rows == [(32,)]
+
+
 def test_a_query_is_rolled_back_even_when_it_works(shop: str) -> None:
     with psycopg.connect(shop) as connection:
         run_query(connection, "SELECT count(*) FROM orders")
@@ -233,6 +256,14 @@ def test_a_query_the_database_cannot_run_gives_its_error(shop: str) -> None:
         result = run_query(connection, "SELECT return_date FROM returns")
     assert result.columns == [] and result.rows == []
     assert result.error == 'column "return_date" does not exist'
+
+
+def test_an_empty_query_fails_instead_of_returning_no_rows(shop: str) -> None:
+    # PostgreSQL runs an empty query and returns nothing, which an eval
+    # would count as a wrong query, not one the model never wrote.
+    with psycopg.connect(shop) as connection:
+        result = run_query(connection, "")
+    assert result.error == "the model wrote no query"
 
 
 @pytest.mark.parametrize("name", ["sql.json", "sql_held_out.json"])
@@ -431,6 +462,8 @@ def test_docqa_sql_asks_claude_without_local(
     )
     assert [request["model"] for request in sent] == [MODEL, MODEL]
     assert sent[0]["messages"][0]["content"].startswith(INSTRUCTION)
+    # Room for the hosted model's thinking as well as the query.
+    assert [request["max_tokens"] for request in sent] == [1000, 1000]
 
 
 def google_writer(
@@ -540,6 +573,7 @@ def test_docqa_sql_asks_the_provider_named(
     assert [request["model"] for request in sent] == [HOSTED["google"]] * 2
     assert sent[0]["input"].startswith(INSTRUCTION)
     assert "system_instruction" not in sent[0]
+    assert sent[0]["generation_config"] == {"max_output_tokens": 1000}
     sent.clear()
     monkeypatch.setenv("OPENAI_API_KEY", "sk-a-test-key")
     monkeypatch.setattr("openai.OpenAI", lambda: openai_writer(sent, texts))
@@ -547,6 +581,7 @@ def test_docqa_sql_asks_the_provider_named(
     assert capsys.readouterr().out.endswith("Twelve orders came back.\n")
     assert [request["model"] for request in sent] == [HOSTED["openai"]] * 2
     assert sent[0]["input"].startswith(INSTRUCTION)
+    assert sent[0]["max_output_tokens"] == 1000
 
 
 def test_docqa_sql_refuses_a_hosted_provider_with_a_local_model(

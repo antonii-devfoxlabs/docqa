@@ -3402,7 +3402,11 @@ def query_writer(
     asker = hosted_asker(
         options.provider or "anthropic", "write the queries with --local"
     )
-    return lambda prompt: asker("", prompt, SQL_TOKENS), lambda: None
+    # A hosted model thinks before it replies, and its thinking counts
+    # against the limit: 300 tokens can run out before the query does.
+    return lambda prompt: asker("", prompt, max(SQL_TOKENS, 1000)), (
+        lambda: None
+    )
 
 
 def connect() -> psycopg.Connection:
