@@ -1788,8 +1788,9 @@ kappa against `grades.json` (graders: `grader-1.json` against
 
 On the check half the calibrated judge grades complete (0.63); correct,
 faithful and relevant stay by hand. Faithful's gain on the tune half did
-not carry to the check half, and on relevant the judge still caught 1 of
-the 5 failures there. The check half holds few failures (2 on correct, 3
+not carry to the check half: it came from two answers the new rule was
+not about, and the judge still passes both answers that misdate a
+passage. On relevant the judge caught only 1 of the 5 failures there. The check half holds few failures (2 on correct, 3
 on faithful), so one answer moves its kappa a lot: label more answers
 before you trust a verdict near the bar.
 
