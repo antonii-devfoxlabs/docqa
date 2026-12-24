@@ -14,7 +14,8 @@ permissions:
   pull-requests: write
 
 # A new push to a pull request makes the run on its older commit useless:
-# cancel that run. The runs on main all finish, each saving its caches.
+# cancel that run. On main a run that has started always finishes and
+# saves its caches; of the pushes waiting behind it, only the newest runs.
 concurrency:
   group: evals-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -42,7 +43,11 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: documents/.docqa
-          key: docqa-${{ hashFiles('documents/**', 'python/src/docqa/*.py') }}
+          # A new question makes new pairs for the reranker: a new key, so
+          # main's run saves their scores.
+          key: >-
+            docqa-${{ hashFiles('documents/**', 'evals/questions.json',
+            'python/src/docqa/*.py') }}
           restore-keys: docqa-
       - run: uv sync --locked
       - name: Measure the base
