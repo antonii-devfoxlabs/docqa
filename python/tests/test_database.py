@@ -1,10 +1,7 @@
 import hashlib
 import json
-import os
 import sys
 import threading
-import uuid
-from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any, cast
@@ -67,31 +64,6 @@ def fake_model(monkeypatch: pytest.MonkeyPatch) -> None:
         "load_model",
         lambda name="": cast(SentenceTransformer, FakeModel()),
     )
-
-
-@pytest.fixture
-def url(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    """The database of compose.yaml, with a schema of its own for this
-    test, so your own passages table is never touched. The test is
-    skipped when no database answers: run docker compose up -d first."""
-    base = database_url()
-    try:
-        with psycopg.connect(base, connect_timeout=3) as connection:
-            # The vector type lives in the public schema, which the test
-            # schema is searched before.
-            connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
-            schema = f"test_{uuid.uuid4().hex}"
-            connection.execute(f"CREATE SCHEMA {schema}")
-    except psycopg.OperationalError:
-        # In CI the database must answer: a skip would hide a broken one.
-        if os.environ.get("CI"):
-            raise
-        pytest.skip("no database; run: docker compose up -d --wait")
-    url = f"{base}?options=-csearch_path%3D{schema},public"
-    monkeypatch.setenv("DATABASE_URL", url)
-    yield url
-    with psycopg.connect(base) as connection:
-        connection.execute(f"DROP SCHEMA {schema} CASCADE")
 
 
 def test_each_passage_is_a_row_numbered_as_search_numbers_it(
