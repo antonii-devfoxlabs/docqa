@@ -1811,6 +1811,43 @@ passage. On relevant the judge caught only 1 of the 5 failures there. The check 
 on faithful), so one answer moves its kappa a lot: label more answers
 before you trust a verdict near the bar.
 
+## Versions: what a score was measured with
+
+```bash
+uv run docqa calibrate ../evals/questions.json --local \
+  --grades ../evals/grades.json --versions ../evals/versions.json
+uv run docqa versions ../evals/versions.json
+uv run docqa versions ../evals/versions-before.json ../evals/versions.json
+```
+
+A score depends on more than the code: the questions and labels it was
+measured on, the documents, the prompts, the models and the settings.
+Change any one, and the same command prints another number. So every
+`docqa calibrate` run ends with a `version:` line, and `--versions FILE`
+writes what it was made of (`src/docqa/versions.py`): eleven parts, each
+with a fingerprint, the SHA-256 of exactly what the run used.
+
+- **data**: `questions` and `labels` (the files given), `documents` (every
+  file ingest reads, by name and content).
+- **prompt**: `answer prompt` and `judge prompt`, the words each prompt
+  sends with the question, answer and passages left out. A style is
+  versioned by its words, so `--style` changes this part, not the
+  settings.
+- **model**: the answer model, the judge, the embedding model and the
+  reranker. A local model is named with its revision, the commit of its
+  Hugging Face repository on this computer; a hosted model only by its
+  ID, so give it an ID its provider pins to one snapshot.
+- **setting**: the options that change the numbers (`part`, `seed`,
+  `min_kappa`, the search, how many passages, the token limits), as JSON
+  with sorted keys.
+- **code**: every Python file of `src/docqa`.
+
+A file's fingerprint reads Windows line endings as Unix ones, so a copy
+Git wrote on Windows gets the same fingerprint. The version is one
+fingerprint over the parts' names and fingerprints: the same version
+means the same measurement. `docqa versions` prints one file's parts, or,
+given two files, the parts and settings that differ.
+
 ## Checks
 
 ```bash
