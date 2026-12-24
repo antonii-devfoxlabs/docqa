@@ -3832,6 +3832,137 @@ def test_judge_counts_its_grades_against_the_persons(
 
 
 @pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_judge_saves_its_grades_as_a_file_docqa_agree_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    monkeypatch.setattr("docqa.answers.reply", judge_reply)
+    saved = tmp_path / "judge.json"
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "judge",
+            *arguments,
+            "--style",
+            "whole",
+            "--save",
+            str(saved),
+        )
+    assert str(stopped.value) == (
+        "docqa: --save needs one style that grades the four criteria: "
+        "examples, bare or scale"
+    )
+    capsys.readouterr()
+    run(monkeypatch, "judge", *arguments, "--save", str(saved))
+    out = capsys.readouterr().out
+    assert (
+        f"the judge's grades: {saved} (2 answers, 0 left out: a reply "
+        "had no grade)" in out
+    )
+    judged = json.loads(saved.read_text(encoding="utf-8"))
+    assert judged[0]["grades"] == {
+        "correct": True,
+        "faithful": True,
+        "complete": False,
+        "relevant": True,
+    }
+    # A no carries the judge's reason as its note, as a person's does.
+    assert judged[0]["notes"] == {"complete": "it names none of the points."}
+    run(monkeypatch, "agree", arguments[2], str(saved))
+    rows = capsys.readouterr().out.splitlines()
+    assert rows[5].split() == ["complete", "0", "2", "0", "0", "100%"] + [
+        "100%",
+        "-",
+    ]
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_calibrate_puts_the_judge_beside_the_labels_and_the_graders(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    grades = Path(arguments[2])
+    labels = json.loads(grades.read_text(encoding="utf-8"))
+    # The labels fail the second answer on relevant too; the judge passes
+    # it. A second grader agrees with the labels everywhere.
+    labels[1]["grades"]["relevant"] = False
+    labels[1]["notes"]["relevant"] = "Talks about the passages."
+    grades.write_text(json.dumps(labels), encoding="utf-8")
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps(labels), encoding="utf-8")
+
+    def reply(
+        generator: object, prompt: str, max_tokens: int, system: str = ""
+    ) -> str:
+        if "only: relevant" in prompt and "complaints email" in prompt:
+            return "Reason: nothing.\nGrade: maybe"
+        return judge_reply(generator, prompt, max_tokens, system)
+
+    monkeypatch.setattr("docqa.answers.reply", judge_reply)
+    capsys.readouterr()
+    command = [*arguments, "--graders", str(grades), str(other)]
+    run(monkeypatch, "calibrate", *command, "--differ")
+    assert capsys.readouterr().out.splitlines() == [
+        "style: calibrated",
+        "part all: 2 of 2 answers, 0 with no label, 0 with no judge grade",
+        "",
+        "criterion  kappa  graders  caught    kept  verdict",
+        "correct        -        -  0 of 0  2 of 2  by hand",
+        "faithful       -        -  0 of 0  2 of 2  by hand",
+        "complete       -        -  2 of 2  0 of 0  by hand",
+        "relevant    0.00     1.00  0 of 1  1 of 1  by hand",
+        "all four       -        -  2 of 2  0 of 0",
+        "caught: of the answers the labels fail, the judge failed too; "
+        "kept: of those they pass, it passed too",
+        "graders: kappa between the two graders, on the same answers",
+        "verdict: the judge grades it from a kappa of 0.61",
+        "",
+        "relevant: graded differently on 1 of 2",
+        "  complaints email",
+        "    answer: I don't know.",
+        "    labels: no, Talks about the passages.",
+        "    judge: yes",
+        "",
+        "judged by Qwen/Qwen3-4B-Instruct-2507 on the answers of "
+        "Qwen/Qwen3-1.7B; 8 judgements, 8 new",
+    ]
+    # One half each: the same seed always splits the answers the same way.
+    run(monkeypatch, "calibrate", *arguments, "--part", "check")
+    out = capsys.readouterr().out
+    assert out.startswith(
+        "style: calibrated\npart check, seed 1: 1 of 2 answers, 0 with no "
+        "label, 0 with no judge grade\n"
+    )
+    assert "graders" not in out
+    assert out.endswith("4 judgements, 0 new\n")
+    # A reply with no grade leaves its answer out, counted. The examples
+    # style asks other prompts, so the judge is asked again.
+    monkeypatch.setattr("docqa.answers.reply", reply)
+    run(
+        monkeypatch,
+        "calibrate",
+        *arguments,
+        "--style",
+        "examples",
+        "--min-kappa",
+        "0",
+    )
+    out = capsys.readouterr().out
+    assert out.startswith(
+        "style: examples\npart all: 2 of 2 answers, 0 with no label, 1 with "
+        "no judge grade\n"
+    )
+    assert "relevant       -  0 of 0  1 of 1  by hand" in out
+    assert "verdict: the judge grades it from a kappa of 0.0" in out
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
 def test_judge_compares_styles_and_shows_the_scale(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
