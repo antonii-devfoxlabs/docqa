@@ -145,7 +145,11 @@ def run_query(connection: psycopg.Connection, query: str) -> Result:
         # 2.11.2 shows what gets past it.
         with connection.transaction(force_rollback=True):
             connection.execute("SET TRANSACTION READ ONLY")
-            cursor = connection.execute(query)
+            # prepare=True sends the query as one prepared statement, and
+            # PostgreSQL refuses more than one command in it. Sent plain,
+            # "COMMIT; DELETE ..." would end the read-only transaction and
+            # delete in a new one.
+            cursor = connection.execute(query, prepare=True)
             columns = [column.name for column in cursor.description or []]
             rows = cursor.fetchall() if cursor.description else []
     except psycopg.Error as error:
