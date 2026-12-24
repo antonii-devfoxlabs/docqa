@@ -98,9 +98,11 @@ from docqa.providers import (
     ask_openai,
     has_key,
 )
+from docqa.quality import NAMES as QUALITY_NAMES
 from docqa.quality import Grading
 from docqa.readers import READERS, allowed_numbers
 from docqa.rerank import RERANK_DEPTH, RERANKER, load_reranker, rerank
+from docqa.review import ALL_FOUR
 from docqa.rewrite import CHANGES, REWRITER
 from docqa.route import NONE, PARTS, ROUTER, SURE, SURES
 from docqa.search import (
@@ -123,6 +125,7 @@ if TYPE_CHECKING:
     from sentence_transformers import CrossEncoder, SentenceTransformer
 
     from docqa.review import Paired
+    from docqa.runs import Moved, Run
 
 
 def read_cases(path: Path) -> list[Case]:
@@ -1288,6 +1291,7 @@ def print_calibrate(options: argparse.Namespace) -> None:
     if not graders:
         heads.remove("graders")
     rows = []
+    scores: dict[str, dict[str, Any]] = {}
     for criterion in (*NAMES, ALL_FOUR):
         found = Calibration(
             criterion,
@@ -1298,6 +1302,14 @@ def print_calibrate(options: argparse.Namespace) -> None:
         if criterion != ALL_FOUR:
             trusted = found.trusted(options.min_kappa)
             verdict = "judge" if trusted else "by hand"
+        scores[criterion] = {
+            "kappa": found.cells.kappa,
+            "caught": found.caught,
+            "failures": found.failures,
+            "kept": found.kept,
+            "passes": found.passes,
+            "verdict": verdict,
+        }
         row = [
             criterion,
             show_kappa(found.cells.kappa),
@@ -1330,6 +1342,44 @@ def print_calibrate(options: argparse.Namespace) -> None:
     if options.versions:
         save_versions(options.versions, parts, settings)
         print(f"versions: {options.versions} ({len(parts)} parts)")
+    if options.runs:
+        save_calibrate_run(options, parts, settings, scores, paired)
+
+
+def save_calibrate_run(
+    options: argparse.Namespace,
+    parts: list[Part],
+    settings: dict[str, Any],
+    scores: dict[str, dict[str, Any]],
+    paired: list[Paired],
+) -> None:
+    """Keep the calibrate run in the folder of runs, under the next
+    number: the note, the time, the parts, the scores and every answer's
+    grades from the labels and the judge."""
+    from datetime import datetime
+
+    from docqa.runs import Graded, Run, next_number, save_run
+
+    run = Run(
+        number=next_number(options.runs),
+        when=datetime.now().astimezone().isoformat(timespec="seconds"),
+        note=options.note,
+        command="calibrate",
+        parts=parts,
+        settings=settings,
+        scores=scores,
+        answers=[
+            Graded(
+                pair.first.question,
+                pair.first.answer,
+                pair.first.grades,
+                pair.second.grades,
+            )
+            for pair in paired
+        ],
+    )
+    path = save_run(options.runs, run)
+    print(f"run {run.number}: {path}")
 
 
 def calibrate_parts(
@@ -1486,6 +1536,167 @@ def print_versions(options: argparse.Namespace) -> None:
     print(f"{len(names)} of {len(second)} parts differ")
     for name, old, new in changed_settings(first_settings, second_settings):
         print(f"setting {name}: {old} -> {new}")
+
+
+def print_runs(options: argparse.Namespace) -> None:
+    """No run number: every run in the folder, one line each. Two: the
+    two runs side by side, part by part, score by score, and answer by
+    answer."""
+    from docqa.runs import load_run, load_runs, run_path
+
+    try:
+        if not options.numbers:
+            runs = load_runs(options.folder)
+        else:
+            runs = [
+                load_run(run_path(options.folder, number))
+                for number in options.numbers
+            ]
+    except OSError as error:
+        sys.exit(f"docqa: cannot read a run: {error.strerror}")
+    except ValueError, KeyError, TypeError:
+        sys.exit(f"docqa: {options.folder} holds a file that is not a run")
+    if not options.numbers:
+        print_run_list(options.folder, runs)
+        return
+    first, second = runs
+    print_run_diff(first, second, options.criterion)
+
+
+def print_run_list(folder: Path, runs: list[Run]) -> None:
+    """One line per run: its number, when it was made, its version, its
+    kappa on each criterion, and its note."""
+    from docqa.versions import SHOWN
+
+    if not runs:
+        print(f"no runs in {folder}")
+        return
+    print_table(
+        ["run", "when", "version", "note", *QUALITY_NAMES],
+        [
+            [
+                str(run.number),
+                run.when[:16].replace("T", " "),
+                run.version[:SHOWN],
+                run.note or "-",
+                *(
+                    show_kappa(run.scores[name]["kappa"])
+                    for name in QUALITY_NAMES
+                ),
+            ]
+            for run in runs
+        ],
+        labels=4,
+    )
+    print("kappa of the judge against the labels, per criterion")
+
+
+def print_run_diff(first: Run, second: Run, criterion: str | None) -> None:
+    """Two runs: their notes, which parts differ, the scores side by side
+    with how many answers each criterion fixed and broke, and the answers
+    that moved, with their grades in each run."""
+    from docqa.runs import fixed_and_broken, shared_answers
+    from docqa.versions import SHOWN, changed_parts, changed_settings
+
+    for label, run in (("first", first), ("second", second)):
+        note = f"  {run.note}" if run.note else ""
+        print(
+            f"{label + ':':7} run {run.number}  {run.version[:SHOWN]}{note}"
+        )
+    names = changed_parts(first.parts, second.parts)
+    if names:
+        before = {part.name: part for part in first.parts}
+        after = {part.name: part for part in second.parts}
+        print()
+        print_table(
+            ["part", "kind", "first", "second"],
+            [
+                [
+                    name,
+                    (after.get(name) or before[name]).kind,
+                    before[name].fingerprint[:SHOWN]
+                    if name in before
+                    else "-",
+                    after[name].fingerprint[:SHOWN] if name in after else "-",
+                ]
+                for name in names
+            ],
+            labels=4,
+        )
+        print(f"{len(names)} of {len(second.parts)} parts differ")
+        for name, old, new in changed_settings(
+            first.settings, second.settings
+        ):
+            print(f"setting {name}: {old} -> {new}")
+    else:
+        print("same version: no part differs")
+    both, only_first, only_second = shared_answers(first, second)
+    print()
+    print(
+        f"{len(both)} answers in both runs, {only_first} only in the "
+        f"first, {only_second} only in the second"
+    )
+    print()
+    criteria = (*QUALITY_NAMES, ALL_FOUR)
+    moved = {name: fixed_and_broken(both, name) for name in criteria}
+    rows = []
+    for name in criteria:
+        before = first.scores[name]["kappa"]
+        after = second.scores[name]["kappa"]
+        # From the kappas as shown, so the change is what you read.
+        change = (
+            "-"
+            if before is None or after is None
+            else f"{round(after, 2) - round(before, 2):+.2f}"
+        )
+        fixed, broken = moved[name]
+        rows.append(
+            [
+                name,
+                show_kappa(before),
+                show_kappa(after),
+                change,
+                str(len(fixed)),
+                str(len(broken)),
+            ]
+        )
+    print_table(
+        ["criterion", "first", "second", "change", "fixed", "broken"],
+        rows,
+    )
+    print(
+        "fixed: the judge and the labels disagreed in the first run and "
+        "agree in the second; broken: the other way round"
+    )
+    for name in [criterion] if criterion else criteria:
+        for heading, pairs in zip(
+            ("fixed", "broken"), moved[name], strict=True
+        ):
+            if not pairs:
+                continue
+            print()
+            print(f"{name}, {heading}: {len(pairs)}")
+            for pair in pairs:
+                print(f"  {pair.first.question}")
+                print(f"    {moved_grades(pair, name)}")
+
+
+def moved_grades(pair: Moved, criterion: str) -> str:
+    """The labels' and the judge's grades on one answer in two runs, with
+    an arrow where a grade changed."""
+    from docqa.runs import passes
+
+    def shown(first: dict[str, bool], second: dict[str, bool]) -> str:
+        before, after = (
+            "yes" if passes(grades, criterion) else "no"
+            for grades in (first, second)
+        )
+        return before if before == after else f"{before} -> {after}"
+
+    return (
+        f"labels {shown(pair.first.labels, pair.second.labels)}, "
+        f"judge {shown(pair.first.judge, pair.second.judge)}"
+    )
 
 
 def show_kappa(kappa: float | None) -> str:
@@ -3517,6 +3728,17 @@ def main() -> None:
         "and the settings to this file",
     )
     calibrate_command.add_argument(
+        "--runs",
+        type=Path,
+        help="keep this run, with its scores, its version and every "
+        "answer's grades, in this folder of runs",
+    )
+    calibrate_command.add_argument(
+        "--note",
+        default="",
+        help="why this run was made, kept with it in the folder of runs",
+    )
+    calibrate_command.add_argument(
         "--min-kappa",
         type=float,
         default=MIN_KAPPA,
@@ -3545,6 +3767,26 @@ def main() -> None:
         type=Path,
         nargs="+",
         help="one or two files that docqa calibrate --versions wrote",
+    )
+    runs_command = commands.add_parser(
+        "runs",
+        help="list the runs kept in a folder of runs, or compare two of "
+        "them part by part, score by score and answer by answer",
+    )
+    runs_command.add_argument(
+        "folder", type=Path, help="the folder docqa calibrate --runs kept"
+    )
+    runs_command.add_argument(
+        "numbers",
+        type=int,
+        nargs="*",
+        metavar="run",
+        help="two run numbers to compare, the older first",
+    )
+    runs_command.add_argument(
+        "--criterion",
+        choices=[*QUALITY_NAMES, ALL_FOUR],
+        help="list only this criterion's answers that moved",
     )
     agree_command = commands.add_parser(
         "agree",
@@ -4282,6 +4524,11 @@ def main() -> None:
 
     if options.command == "calibrate":
         print_calibrate(options)
+        return
+    if options.command == "runs":
+        if len(options.numbers) not in (0, 2):
+            sys.exit("docqa: give no run number to list, or two to compare")
+        print_runs(options)
         return
     if options.command == "versions":
         if len(options.files) > 2:
