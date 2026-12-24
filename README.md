@@ -1908,6 +1908,36 @@ fingerprint over the parts' names and fingerprints: the same version
 means the same measurement. `docqa versions` prints one file's parts, or,
 given two files, the parts and settings that differ.
 
+## Runs: every score kept, and two runs compared
+
+```bash
+uv run docqa calibrate ../evals/questions.json --local \
+  --grades ../evals/grades.json --runs ../evals/runs \
+  --note "calibrated prompt, settled labels"
+uv run docqa runs ../evals/runs
+uv run docqa runs ../evals/runs 2 1
+uv run docqa runs ../evals/runs 2 1 --criterion faithful
+```
+
+`--runs FOLDER` keeps the run in a folder of runs (`src/docqa/runs.py`),
+as `001.json`, `002.json`, …, numbered in the order they were made. A run
+holds why it was made (`--note`), when, its version with every part and
+setting (under the same keys as a file of versions, so `docqa versions`
+reads a run too), its scores (kappa, caught and kept per criterion, and
+the verdict), and every answer with its grades from the labels and from
+the judge. A run is never written over, and a deleted run's number is
+never given to another one.
+
+`docqa runs FOLDER` lists the runs: number, time, version, note and the
+judge's kappa per criterion. `docqa runs FOLDER FIRST SECOND` compares two
+of them: the parts and settings that differ, the scores side by side, and,
+per criterion, the answers it **fixed** (the judge and the labels
+disagreed in the first run and agree in the second) and **broke** (the
+other way round), each with its grades in both runs and an arrow on the
+side that moved. Answers are matched by question and answer, so the
+counts cover only the answers both runs graded. Git ignores
+`evals/runs/`: runs name models by their revision on one computer.
+
 ## Checks
 
 ```bash
