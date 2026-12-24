@@ -71,23 +71,35 @@ def load_generator(
 
 
 def reply(
-    generator: Generator, prompt: str, max_tokens: int, system: str = ""
+    generator: Generator,
+    prompt: str,
+    max_tokens: int,
+    system: str = "",
+    seed: int | None = None,
 ) -> str:
     """The model's answer to the prompt, after the system prompt when one
     is given, without spaces around it, at most max_tokens long. Greedy
     decoding: the model always takes its likeliest next token, so on one
-    computer the same prompt gives the same answer."""
+    computer the same prompt gives the same answer. With a seed, the
+    model samples instead, as reply_to says."""
     messages = [{"role": "user", "content": prompt}]
     if system:
         messages.insert(0, {"role": "system", "content": system})
-    return reply_to(generator, messages, max_tokens)
+    return reply_to(generator, messages, max_tokens, seed)
 
 
 def reply_to(
-    generator: Generator, messages: list[dict[str, str]], max_tokens: int
+    generator: Generator,
+    messages: list[dict[str, str]],
+    max_tokens: int,
+    seed: int | None = None,
 ) -> str:
     """The model's next message after a conversation, each message with a
-    role and its text, as reply writes it."""
+    role and its text, as reply writes it. With a seed, the model picks
+    each next token at random among its likely ones, with the settings
+    its publisher ships in its generation_config.json (for Qwen3 4B
+    Instruct: temperature 0.7, top_p 0.8, top_k 20). The same seed gives
+    the same answer again; another seed is another try."""
     tokenizer, model = generator
     # Qwen3 thinks before it answers unless told not to; DocQA asks for
     # short answers that need no thinking.
@@ -102,14 +114,25 @@ def reply_to(
     tokens = tokenizer(text, return_tensors="pt").to(
         model.device  # type: ignore[attr-defined]
     )
-    output = model.generate(
-        **tokens,
-        max_new_tokens=max_tokens,
-        do_sample=False,
-        temperature=None,
-        top_p=None,
-        top_k=None,
-    )
+    if seed is None:
+        output = model.generate(
+            **tokens,
+            max_new_tokens=max_tokens,
+            do_sample=False,
+            temperature=None,
+            top_p=None,
+            top_k=None,
+        )
+    else:
+        # Imported here, so the tests, which write no lines, never load it.
+        import torch
+
+        # Seeded before every call, so an answer depends on its prompt and
+        # the seed, not on how many calls came before it.
+        torch.manual_seed(seed)
+        output = model.generate(
+            **tokens, max_new_tokens=max_tokens, do_sample=True
+        )
     # The output starts with the prompt's tokens; the answer follows them.
     start = tokens["input_ids"].shape[1]
     [answer] = tokenizer.batch_decode(
