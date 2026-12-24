@@ -1313,8 +1313,10 @@ the grading of an answer that has changed. `docqa quality` counts the
 answers that pass each criterion and all four, and compares the patterns
 check with the grades; `--differ` lists the questions where they differ.
 
-On 23 December 2026, Qwen3 1.7B's 49 answers, graded by hand in
-`evals/grades.json`:
+On 23 December 2026, Qwen3 1.7B's 49 answers, graded one by one in
+`evals/grades.json` by Claude, the AI that writes the course's lessons
+(the grades were settled with a second grading on 24 December 2026: see
+"Two graders"):
 
 | Criterion | Passes | Patterns agree |
 | --------- | ------ | -------------- |
@@ -1718,6 +1720,65 @@ Phi-4-mini-instruct as new (both with `docqa`), the picks that hold:
 Phi gave Qwen's answers a larger share than Qwen did, so Qwen's wins
 come from better answers, not from self-preference. Phi as a judge
 picked A in both orders on 43 of 57 pairs.
+
+## Two graders: `evals/guide.md` and `docqa agree`
+
+```bash
+uv run docqa agree ../evals/grader-1.json ../evals/grader-2.json --differ
+uv run docqa grade ../evals/questions.json --local \
+  --grades ../evals/mine.json --sample 20
+uv run docqa agree ../evals/grades.json ../evals/mine.json
+```
+
+One grader's labels hold that grader's slips and that grader's reading
+of each rule. So two graders grade the same answers, each alone, and
+`docqa agree` puts their files side by side (`src/docqa/review.py`). For
+each criterion and all four it counts the four cells (both yes, both no,
+only the first yes, only the second yes), the share they agree on, the
+share they would agree on by chance, and Cohen's kappa:
+`(agree - chance) / (1 - chance)`, 1 for full agreement and 0 for no
+better than chance. `--differ` lists every answer they graded
+differently, with both grades and the notes.
+
+`evals/guide.md` is the written guide both graders follow: the order to
+read in, what a claim is, a note on every no, and each criterion's rules
+with examples. Its last section logs every rule added after a
+disagreement.
+
+`docqa grade --sample N` grades only N answers, picked at random by
+`--seed` (default 1), the same N for everyone who uses the same seed: a
+second grader checks a sample, not every answer.
+
+The files:
+
+- `evals/grader-1.json`: the gradings made on 23 December 2026 with the
+  four definitions in `quality.py`, before the guide existed.
+- `evals/grader-2.json`: the same 49 answers graded again on 24
+  December 2026 with the guide, without looking at the first file.
+- `evals/grades.json`: the settled grades every other command reads.
+
+Both graders are Claude, the AI that writes the course's lessons, in
+two separate sessions. Neither is a person, so grade a sample yourself
+and compare.
+
+On 24 December 2026, `grader-1.json` against `grader-2.json`:
+
+| criterion | both yes | both no | only first yes | agree | chance | kappa |
+| --------- | -------- | ------- | -------------- | ----- | ------ | ----- |
+| correct   | 42       | 7       | 0              | 100%  | 76%    | 1.00  |
+| faithful  | 39       | 7       | 3              | 94%   | 71%    | 0.79  |
+| complete  | 32       | 15      | 2              | 96%   | 56%    | 0.91  |
+| relevant  | 38       | 9       | 2              | 96%   | 67%    | 0.87  |
+| all four  | 21       | 26      | 2              | 96%   | 50%    | 0.92  |
+
+The second grader said yes alone on no answer. Of the 7 differences, 5
+were settled the second grader's way in `grades.json` (a remark about
+the passages missed; two answers that misdate a passage; two answers
+that state a point and its opposite) and 2 the first grader's way (a
+wrong passage number alone; a fact used as a step towards the answer).
+Three rules went into the guide. With the settled grades, `docqa
+quality` passes correct 42, faithful 40, complete 32, relevant 39 and
+all four 21 of 49.
 
 ## Checks
 
