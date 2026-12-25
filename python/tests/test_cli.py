@@ -11,6 +11,7 @@ from helpers import FakeReranker
 from sentence_transformers import SentenceTransformer
 from test_database import FakeModel, fake_model, random_vector  # noqa: F401
 from test_generate import fake_client
+from test_providers import google_client, openai_client
 
 from docqa import embed as embed_module
 from docqa.cli import main
@@ -3803,3 +3804,95 @@ def test_judge_hosted_asks_claude_and_needs_a_key(
         "judged by claude-haiku-5-5 on the answers of Qwen/Qwen3-1.7B; "
         "8 judgements, 0 new\n"
     )
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_judge_hosted_asks_the_provider_named(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    monkeypatch.setattr("docqa.cli.load_dotenv", lambda *args: None)
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for provider, key in (
+        ("google", "GEMINI_API_KEY"),
+        ("openai", "OPENAI_API_KEY"),
+    ):
+        with pytest.raises(SystemExit) as stopped:
+            run(
+                monkeypatch,
+                "judge",
+                *arguments,
+                "--hosted",
+                "--provider",
+                provider,
+            )
+        assert str(stopped.value).startswith(f"docqa: {key} is not set")
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setenv("GEMINI_API_KEY", "a-test-key")
+    monkeypatch.setattr("google.genai.Client", lambda: google_client(sent))
+    capsys.readouterr()
+    run(monkeypatch, "judge", *arguments, "--hosted", "--provider", "google")
+    out = capsys.readouterr().out
+    # The fake Gemini fails every criterion: 4 calls for each answer.
+    assert len(sent) == 8
+    assert sent[0]["model"] == "gemini-3.5-flash-lite"
+    assert sent[0]["system_instruction"].startswith("You grade answers")
+    assert "all four        0      0     2" in out
+    assert out.endswith(
+        "judged by gemini-3.5-flash-lite on the answers of "
+        "Qwen/Qwen3-1.7B; 8 judgements, 0 new\n"
+    )
+    sent.clear()
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-a-test-key")
+    monkeypatch.setattr("openai.OpenAI", lambda: openai_client(sent))
+    run(monkeypatch, "judge", *arguments, "--hosted", "--provider", "openai")
+    out = capsys.readouterr().out
+    assert len(sent) == 8
+    assert sent[0]["model"] == "gpt-6-luna"
+    assert sent[0]["instructions"].startswith("You grade answers")
+    assert out.endswith(
+        "judged by gpt-6-luna on the answers of Qwen/Qwen3-1.7B; "
+        "8 judgements, 0 new\n"
+    )
+
+
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_judge_names_another_local_judge(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    loaded: list[str] = []
+
+    def load(name: str) -> str:
+        loaded.append(name)
+        return name
+
+    monkeypatch.setattr("docqa.answers.load_splitter", load)
+    monkeypatch.setattr("docqa.answers.reply", judge_reply)
+    capsys.readouterr()
+    run(monkeypatch, "judge", *arguments, "--judge", "ibm-granite/small")
+    out = capsys.readouterr().out
+    assert loaded == ["ibm-granite/small"]
+    assert out.endswith(
+        "judged by ibm-granite/small on the answers of Qwen/Qwen3-1.7B; "
+        "8 judgements, 8 new\n"
+    )
+    # Each judge keeps its own replies: the default judge asks anew.
+    run(monkeypatch, "judge", *arguments)
+    assert capsys.readouterr().out.endswith("8 judgements, 8 new\n")
+    saved = documents / ".docqa" / "answers"
+    assert (saved / "ibm-granite--small.json").is_file()
+    # --judge is for the local judge, --provider for a hosted one.
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "judge", *arguments, "--judge", "x", "--hosted")
+    assert "--judge names a local judge" in str(stopped.value)
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "judge", *arguments, "--provider", "openai")
+    assert "--provider picks a hosted judge" in str(stopped.value)

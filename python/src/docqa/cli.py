@@ -73,7 +73,6 @@ from docqa.generate import (
     generate,
     generate_local,
 )
-from docqa.generate import MODEL as HOSTED_MODEL
 from docqa.ingest import (
     Metadata,
     Passage,
@@ -85,6 +84,16 @@ from docqa.ingest import (
 )
 from docqa.judge import JUDGE, STYLES, Judgement
 from docqa.parents import children, nearest_parents
+from docqa.providers import (
+    HOSTED,
+    KEYS,
+    PROVIDERS,
+    Hosted,
+    ask_anthropic,
+    ask_google,
+    ask_openai,
+    has_key,
+)
 from docqa.quality import Grading
 from docqa.readers import READERS, allowed_numbers
 from docqa.rerank import RERANK_DEPTH, load_reranker, rerank
@@ -913,6 +922,27 @@ def print_quality(options: argparse.Namespace) -> None:
     print(f"answered by {model}; nothing in code checks faithful or relevant")
 
 
+def hosted_asker(provider: str) -> Hosted:
+    """How a hosted model is asked: the provider's SDK, with the key from
+    the environment or a .env file. Stops when the key is not set."""
+    load_dotenv(find_dotenv(usecwd=True))
+    if not has_key(provider):
+        sys.exit(
+            f"docqa: {KEYS[provider]} is not set; put it in a .env "
+            "file, or judge without --hosted"
+        )
+    # Each SDK is imported only when its provider is asked.
+    if provider == "google":
+        from google import genai
+
+        return ask_google(genai.Client())
+    if provider == "openai":
+        from openai import OpenAI
+
+        return ask_openai(OpenAI())
+    return ask_anthropic(Anthropic())
+
+
 def print_judge(options: argparse.Namespace) -> None:
     """Answer every question as docqa grade does, have a model grade each
     answer in each style, and print, criterion by criterion, how often
@@ -932,22 +962,21 @@ def print_judge(options: argparse.Namespace) -> None:
     results, model = answer_files(options, [options.prompt])
     matched = matched_gradings(results[0], read_gradings(options.grades))
     passages = read_store(options.documents)
+    if options.hosted and options.judge:
+        sys.exit("docqa: --judge names a local judge; leave out --hosted")
+    if options.provider and not options.hosted:
+        sys.exit("docqa: --provider picks a hosted judge; add --hosted")
     if options.hosted:
-        load_dotenv(find_dotenv(usecwd=True))
-        if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
-            sys.exit(
-                "docqa: ANTHROPIC_API_KEY is not set; put it in a .env "
-                "file, or judge without --hosted"
-            )
-        client = Anthropic()
-        judge_name = HOSTED_MODEL
+        provider = options.provider or "anthropic"
+        ask_hosted = hosted_asker(provider)
+        judge_name = HOSTED[provider]
 
         def ask(system: str, prompt: str) -> str:
-            return ask_model(client, prompt, 1000, system)
+            return ask_hosted(system, prompt, 1000)
 
     else:
-        replies = Answerer(options.documents, JUDGE)
-        judge_name = JUDGE
+        judge_name = options.judge or JUDGE
+        replies = Answerer(options.documents, judge_name)
 
         def ask(system: str, prompt: str) -> str:
             return replies.answer(system, prompt, JUDGE_TOKENS)
@@ -2539,8 +2568,20 @@ def main() -> None:
     judge_command.add_argument(
         "--hosted",
         action="store_true",
-        help=f"judge with {HOSTED_MODEL} through Anthropic's API, not "
+        help=f"judge with a hosted model through its provider's API, not "
         f"{JUDGE} on this computer",
+    )
+    judge_command.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        help="the hosted judge's provider, with --hosted: "
+        + ", ".join(f"{name} ({model})" for name, model in HOSTED.items())
+        + " (default: anthropic)",
+    )
+    judge_command.add_argument(
+        "--judge",
+        metavar="MODEL",
+        help=f"the local judge, a Hugging Face model id (default: {JUDGE})",
     )
     judge_command.add_argument(
         "--differ",
