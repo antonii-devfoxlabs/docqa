@@ -4066,6 +4066,60 @@ def test_calibrate_saves_its_versions_and_versions_says_what_changed(
     assert capsys.readouterr().out.endswith("same version: no part differs\n")
 
 
+@pytest.mark.usefixtures("fake_model", "answered", "fake_reranker")
+def test_another_judge_changes_only_the_judge_model_part(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+    monkeypatch.setattr("docqa.answers.reply", judge_reply)
+    monkeypatch.setattr(
+        "docqa.versions.model_revision", lambda name: "a1b2c3d4e5f6" * 4
+    )
+    monkeypatch.setattr("docqa.cli.load_dotenv", lambda *args: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "a-test-key")
+    monkeypatch.setattr("google.genai.Client", lambda: google_client([]))
+    qwen, granite, google = (
+        tmp_path / f"{name}.json" for name in ("qwen", "granite", "google")
+    )
+    run(monkeypatch, "calibrate", *arguments, "--versions", str(qwen))
+    run(
+        monkeypatch,
+        "calibrate",
+        *arguments,
+        "--judge",
+        "ibm-granite/granite-4.2-3b",
+        "--versions",
+        str(granite),
+    )
+    run(
+        monkeypatch,
+        "calibrate",
+        *arguments,
+        "--hosted",
+        "--provider",
+        "google",
+        "--versions",
+        str(google),
+    )
+    capsys.readouterr()
+    # A local judge is named with its revision, a hosted one by its ID
+    # alone; either way the judge model is the one part that differs.
+    for other, what in (
+        (granite, "ibm-granite/granite-4.2-3b at a1b2c3d4e5f6"),
+        (google, "gemini-3.5-flash-lite"),
+    ):
+        parts = json.loads(other.read_text(encoding="utf-8"))["parts"]
+        assert parts[6]["name"] == "judge model"
+        assert parts[6]["what"] == what
+        run(monkeypatch, "versions", str(qwen), str(other))
+        lines = capsys.readouterr().out.splitlines()
+        assert lines[4].split()[:3] == ["judge", "model", "model"]
+        assert lines[5:] == ["1 of 11 parts differ"]
+
+
 def test_versions_refuses_three_files_and_a_file_of_something_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
