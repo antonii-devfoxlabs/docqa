@@ -1926,7 +1926,8 @@ with a fingerprint, the SHA-256 of exactly what the run used.
 - **model**: the answer model, the judge, the embedding model and the
   reranker. A local model is named with its revision, the commit of its
   Hugging Face repository on this computer; a hosted model only by its
-  ID, so give it an ID its provider pins to one snapshot.
+  ID, so give it an ID its provider pins to one snapshot. Another judge,
+  `--judge` or `--hosted --provider`, changes this one part.
 - **setting**: the options that change the numbers (`part`, `seed`,
   `min_kappa`, the search, how many passages, the token limits), as JSON
   with sorted keys.
