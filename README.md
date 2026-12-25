@@ -1374,10 +1374,24 @@ It needs a grading for every answer: run `docqa grade` first.
   with no rubric.
 
 The judge is Qwen3 4B Instruct 2507 (`JUDGE`), on your own machine, a
-different and larger model than the one that wrote the answers. Its
-replies are saved like any other answer, in
-`documents/.docqa/answers/`, so a second run asks nothing again.
-`--hosted` asks Claude Haiku 5.5 instead and needs `ANTHROPIC_API_KEY`.
+different and larger model than the one that wrote the answers.
+`--judge` names another local judge by its Hugging Face id, such as
+`microsoft/Phi-4-mini-instruct` or `ibm-granite/granite-4.2-3b`. Each
+judge's replies are saved like any other answer, in
+`documents/.docqa/answers/`, one file per model, so a second run asks
+nothing again.
+
+`--hosted` asks a hosted model instead, and `--provider` picks whose,
+each through its own SDK and with its own key (`src/docqa/providers.py`,
+model names checked on 24 December 2026; they change):
+
+| `--provider`          | Model                   | Key                                    |
+| --------------------- | ----------------------- | -------------------------------------- |
+| `anthropic` (default) | `claude-haiku-5-5`      | `ANTHROPIC_API_KEY`                    |
+| `google`              | `gemini-3.5-flash-lite` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) |
+| `openai`              | `gpt-6-luna`            | `OPENAI_API_KEY`                       |
+
+Hosted replies are not saved: every run asks again, and is billed.
 
 On 23 December 2026, Qwen3 4B Instruct judging Qwen3 1.7B's 49 answers,
 against `evals/grades.json`:
@@ -1397,6 +1411,24 @@ on 40. It still fails some "I don't know" answers against its rule, and
 passes answers that talk about the passages. The scale gave 1 or 5 to
 188 of 196 answers, so it grades yes or no in all but name. Differences
 of one to three answers in 49 are within the noise.
+
+Two more local judges from other publishers, on 25 December 2026, the
+same answers and grades. Each cell is "all four" agreement of 49; in
+brackets, replies with no grade:
+
+| Style    | Qwen3 4B Instruct | Phi-4-mini-instruct | Granite 4.2 3B |
+| -------- | ----------------- | ------------------- | -------------- |
+| whole    | 31                | 15 (16)             | 28             |
+| bare     | 37                | 1 (48)              | 36             |
+| examples | 40                | 3 (46)              | 30 (1)         |
+| scale    | 39                | 14 (31)             | 37             |
+
+Phi-4-mini often writes its grade inside a sentence ("Grade: yes" at
+the end of the reason) or gives none, so `read_grade` counts no grade:
+the reply format, not the rubric, is what fails there. Granite follows
+the format, but the examples make it stricter (15 answers it fails and
+the person passes, against 8 without them), and the scale suits it
+best. The best style depends on the judge: measure it for yours.
 
 ## Checks
 
