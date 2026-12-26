@@ -1,6 +1,7 @@
 """Give each child a line that says where it sits in its document, written
 by a small open-weight model that reads the whole document."""
 
+import hashlib
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -88,6 +89,15 @@ def reply(
     return reply_to(generator, messages, max_tokens, seed)
 
 
+def call_seed(seed: int, text: str) -> int:
+    """The seed for one call: made from the try's seed and the prompt's
+    text. Each prompt gets its own random numbers, so the answers of one
+    try do not share them and lean one way together; the same try and
+    prompt still get the same number again."""
+    digest = hashlib.sha256(f"{seed}\n{text}".encode()).hexdigest()
+    return int(digest[:15], 16)
+
+
 def reply_to(
     generator: Generator,
     messages: list[dict[str, str]],
@@ -127,9 +137,9 @@ def reply_to(
         # Imported here, so tests that never run the model never load it.
         import torch
 
-        # Seeded before every call, so an answer depends on its prompt and
-        # the seed, not on how many calls came before it.
-        torch.manual_seed(seed)
+        # Seeded before every call, from the try's seed and this prompt, so
+        # an answer depends on both, not on how many calls came before it.
+        torch.manual_seed(call_seed(seed, str(text)))
         output = model.generate(
             **tokens, max_new_tokens=max_tokens, do_sample=True
         )

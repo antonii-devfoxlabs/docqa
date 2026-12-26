@@ -14,6 +14,7 @@ from test_database import FakeModel, fake_model, random_vector  # noqa: F401
 from test_generate import fake_client
 from test_providers import google_client, openai_client
 
+from docqa import cli as cli_module
 from docqa import embed as embed_module
 from docqa.cli import main
 from docqa.generate import QUOTED_INSTRUCTION
@@ -4381,6 +4382,21 @@ def test_calibrate_again_refuses_the_hosted_judge(
         "docqa: --again is for the local judge; a hosted judge's replies "
         "are not saved, so every run asks it again"
     )
+
+
+def test_calibrate_refuses_the_hosted_judge_before_it_answers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, documents: Path
+) -> None:
+    # Answering every question takes minutes; a refusal that only needs
+    # the options comes first.
+    arguments = graded_cases(monkeypatch, tmp_path, documents)
+
+    def answered_first(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the questions were answered first")
+
+    monkeypatch.setattr(cli_module, "answer_files", answered_first)
+    with pytest.raises(SystemExit, match="--again is for the local judge"):
+        run(monkeypatch, "calibrate", *arguments, "--hosted", "--again", "1")
 
 
 def test_runs_refuses_one_number_a_missing_run_and_another_file(

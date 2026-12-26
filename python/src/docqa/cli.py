@@ -1233,6 +1233,9 @@ def print_calibrate(options: argparse.Namespace) -> None:
     from docqa.review import ALL_FOUR, Paired, pair_gradings, table
     from docqa.versions import SHOWN, combined, save_versions
 
+    # Before answering, which takes minutes: a judge the options refuse
+    # stops the run at once.
+    asker, judge_name, replies = judge_asker(options)
     results, model = answer_files(options, [options.prompt])
     result = results[0]
     labels = {
@@ -1241,7 +1244,6 @@ def print_calibrate(options: argparse.Namespace) -> None:
     }
     chosen = part_of(len(result.cases), options.part, options.seed)
     passages = read_store(options.documents)
-    asker, judge_name, replies = judge_asker(options)
 
     def ask(system: str, prompt: str) -> str:
         return asker(system, prompt, JUDGE_TOKENS)

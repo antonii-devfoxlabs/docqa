@@ -1980,9 +1980,12 @@ uv run docqa runs ../evals/runs 2 1
 
 The local judge takes its likeliest next word (greedy decoding), so on one
 computer it gives the same grade every time: its noise is hidden, not
-gone. `--again N` asks it again: it samples with seed N and the settings
-its publisher ships in the model's `generation_config.json` (for Qwen3 4B
-Instruct: temperature 0.7, top_p 0.8, top_k 20), and keeps the replies in
+gone. `--again N` asks it again: it samples with the settings its
+publisher ships in the model's `generation_config.json` (for Qwen3 4B
+Instruct: temperature 0.7, top_p 0.8, top_k 20), seeding each call from N
+and that call's prompt, so the answers of one try do not share their
+random numbers. The same N gives the same replies again only on the same
+computer and PyTorch version. It keeps the replies in
 a file of their own, `documents/.docqa/answers/<judge>.again-N.json`. Each
 N is one more try; the same N again is read from that file. The setting
 `again` goes into the run's version. `--again` is refused with `--hosted`:
