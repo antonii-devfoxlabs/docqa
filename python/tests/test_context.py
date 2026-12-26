@@ -14,11 +14,13 @@ from docqa.context import (
     INSTRUCTION,
     Generator,
     build_prompt,
+    call_seed,
     context_lines,
     contexts_path,
     contextual,
     documents,
     reply,
+    reply_to,
 )
 from docqa.ingest import Metadata, Passage
 
@@ -201,3 +203,54 @@ def test_reply_puts_a_system_prompt_before_the_prompt() -> None:
         ],
         [{"role": "user", "content": "Hi"}],
     ]
+
+
+def test_a_call_seed_depends_on_the_try_and_the_prompt() -> None:
+    assert call_seed(1, "a prompt") == call_seed(1, "a prompt")
+    assert call_seed(1, "a prompt") != call_seed(1, "another prompt")
+    assert call_seed(1, "a prompt") != call_seed(2, "a prompt")
+
+
+def test_each_prompt_of_a_try_gets_its_own_random_numbers() -> None:
+    # With one seed for every call, every answer of a try drew the same
+    # random numbers, so a whole try could lean one way.
+    import torch
+
+    seeds: list[int] = []
+
+    class Tokens(dict[str, torch.Tensor]):
+        def to(self, device: str) -> Tokens:
+            return self
+
+    class Tokenizer:
+        def apply_chat_template(
+            self,
+            messages: list[dict[str, str]],
+            *args: object,
+            **kwargs: object,
+        ) -> str:
+            return messages[-1]["content"]
+
+        def __call__(self, text: str, return_tensors: str) -> Tokens:
+            return Tokens(input_ids=torch.tensor([[1]]))
+
+        def batch_decode(
+            self, rows: torch.Tensor, skip_special_tokens: bool
+        ) -> list[str]:
+            return ["yes"]
+
+    class Model:
+        device = "cpu"
+
+        def generate(self, **kwargs: object) -> torch.Tensor:
+            seeds.append(torch.initial_seed())
+            return torch.tensor([[1, 2]])
+
+    generator = cast(Generator, (Tokenizer(), Model()))
+    for prompt in ("first", "second", "first"):
+        messages = [{"role": "user", "content": prompt}]
+        reply_to(generator, messages, 5, seed=1)
+    assert seeds == [call_seed(1, "first"), call_seed(1, "second")] + [
+        call_seed(1, "first")
+    ]
+    assert seeds[0] != seeds[1]
