@@ -2600,6 +2600,33 @@ a page number, so the check dropped most of its answers. The rules
 come after the pages: an earlier version put them first, and Qwen3-VL got
 6 of 24 right.
 
+## The web API: `docqa serve`
+
+`docqa serve` answers HTTP requests over the passages `docqa ingest`
+saved (`api.py`, built with FastAPI and run by Uvicorn). It listens on
+`127.0.0.1:8000`, this computer only (`--port` for another port): the
+client still says which reader it is, so no other computer may reach
+it and claim to be staff. The passages are read once, at start: after
+`docqa ingest`, start the server again.
+
+| Route | What it does |
+| --- | --- |
+| `GET /health` | `{"status": "ok"}` |
+| `GET /documents?reader=staff` | The documents this reader may see |
+| `GET /documents/{name}?reader=staff` | One of them; 404 for a document this reader may not see, the same as for a missing one |
+| `POST /search` | BM25 search; the JSON body is `SearchRequest`: `question` (1 to 500 characters), `reader` (`customer`, the default, or `staff`), `top` (1 to 10, default 3) |
+
+A body that breaks `SearchRequest`, a misspelt field included, gets
+422 and the field's name; the search code never runs. The interactive
+page at `http://127.0.0.1:8000/docs` lists every route and sends
+requests from the browser.
+
+```bash
+uv run docqa serve
+curl -s http://127.0.0.1:8000/documents
+curl -s --json '{"question": "staff discount", "reader": "staff", "top": 1}' http://127.0.0.1:8000/search
+```
+
 ## Checks
 
 ```bash

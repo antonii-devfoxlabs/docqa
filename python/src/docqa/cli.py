@@ -253,6 +253,23 @@ def check_folder(folder: Path) -> None:
         sys.exit(f"docqa: {folder} is not a folder")
 
 
+# The port docqa serve listens on, unless --port says another.
+PORT = 8000
+
+
+def serve(folder: Path, port: int) -> None:
+    """Answer HTTP requests over folder's passages until Ctrl + C."""
+    # Imported here, so no other command waits for the web server's code.
+    import uvicorn
+
+    from docqa.api import create_app
+
+    read_store(folder)
+    # 127.0.0.1 is this computer alone. The client still says who it is,
+    # so no other computer may reach the server and claim to be staff.
+    uvicorn.run(create_app(folder), host="127.0.0.1", port=port)
+
+
 def read_store(folder: Path) -> list[Passage]:
     """The passages ingest saved for folder, each text once."""
     check_folder(folder)
@@ -5939,7 +5956,28 @@ def main() -> None:
         action="store_true",
         help="swap the live tables with the previous ones; builds nothing",
     )
+    serve_command = commands.add_parser(
+        "serve",
+        help="answer HTTP requests on this computer: GET /health, GET "
+        "/documents, GET /documents/{name} and POST /search",
+    )
+    serve_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    serve_command.add_argument(
+        "--port",
+        type=int,
+        default=PORT,
+        help=f"the port to listen on (default: {PORT})",
+    )
     options = parser.parse_args()
+
+    if options.command == "serve":
+        serve(options.documents, options.port)
+        return
 
     if options.command == "ingest":
         check_folder(options.folder)
