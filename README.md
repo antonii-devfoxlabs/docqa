@@ -2472,6 +2472,79 @@ swapping, which is most of its time. With an earlier set of 13
 pictures and 26 questions, all three describers scored 0.74: the
 lookalike pictures added since are what tell them apart.
 
+## Pages: `docqa page` and `docqa pages`
+
+`pages/` holds seven PDFs written for the course, 27 pages in all: a
+staff slide deck, `trading-review.pdf` (12 slides whose numbers sit in
+charts, a diagram and a timeline drawn as pictures); a customer care
+guide, `care-guide.pdf` (8 slides, mostly drawings); a scanned returns
+form whose hidden text layer is full of OCR mistakes,
+`returns-form.pdf`; the scanned maker's letter of Module 2; and three
+PDFs from `documents/`. Its `access.toml` works as the one in
+`documents/`. `evals/pages.json` holds 43 questions written for the
+course, each with its reader, the page or pages that answer it, and
+its kind: `layer` (20) when the words that find the page are in its
+text layer, `pixels` (23) when only the drawn page holds them.
+
+`src/docqa/pages.py` draws every page as a PNG picture at 100 dots per
+inch (`RESOLUTION`) with pdfplumber, reads its text as Module 2's
+parser does (`layer_text`: the text layer in reading order, OCR for a
+scan and for each picture when Tesseract is installed), and searches
+the pages five ways (`--by`):
+
+- **Patches** (`patches`, the default): late interaction. A
+  ColPali-style model keeps a vector for each patch of the drawn page
+  and one for each token of the question; a page's score is MaxSim,
+  each token's best cosine, summed. `PATCH_MODEL` is ColModernVBERT
+  (MIT, 250M parameters), loaded with sentence-transformers'
+  `MultiVectorEncoder`; `--model vidore/colpali-v1.3-hf` (Gemma
+  licence) or `vidore/colqwen2-v1.0-hf` (Apache 2.0) picks a larger
+  one, loaded in 16-bit numbers (`HALF_SIZE`).
+- **Text** (`text`): E5 over each page's text.
+- **Descriptions** (`descriptions`): a describer of `pictures.py`
+  writes about each drawn page with `PAGE_INSTRUCTION`, and E5
+  searches the descriptions. `--provider` describes with a hosted
+  model, as `docqa pictures` does.
+- **Shared space** (`space`): SigLIP 2, one vector per drawn page.
+- **Both** (`both`): text and patches merged by reciprocal rank fusion.
+
+```bash
+uv run docqa page ../pages "Which month brought in the most revenue this autumn?" --reader staff
+uv run docqa pages ../pages ../evals/pages.json --misses
+uv run docqa pages ../pages ../evals/pages.json --by text
+```
+
+The drawn pages and their text are saved in
+`pages/.docqa/page-images/pages.json` under each PDF's SHA-256, and
+drawn again when `VERSION`, `RESOLUTION` or the presence of Tesseract
+changes; patch vectors go into one NumPy file per model in
+`pages/.docqa/page-images/patches/`, under each page picture's
+fingerprint. The access filter runs before the ranking.
+
+On 27 December 2026 (M2 Pro, 16 GB, Tesseract 5.5), `docqa pages`
+with each way, MRR, and the first run's time (loading, drawing or
+describing, embedding, 43 searches):
+
+| Way and model | Layer | Pixels | All | Time |
+| --- | --- | --- | --- | --- |
+| text, E5 | 0.90 | 0.82 | 0.86 | 18 s |
+| text, E5, without Tesseract | 0.85 | 0.56 | 0.69 | 14 s |
+| descriptions, Qwen3-VL 2B Instruct | 0.90 | 0.91 | 0.90 | 1114 s |
+| descriptions, Granite Vision 3.3 2B | 0.71 | 0.75 | 0.73 | 462 s |
+| space, SigLIP 2 base 512 | 0.76 | 0.70 | 0.73 | 16 s |
+| patches, ColModernVBERT | 0.95 | 0.94 | 0.94 | 35 s |
+| patches, ColPali v1.3 | 0.91 | 0.89 | 0.90 | 72 s |
+| patches, ColQwen2 v1.0 | 0.95 | 0.86 | 0.90 | 82 s |
+| both, text and ColModernVBERT | 0.94 | 0.83 | 0.88 | |
+
+The patch models win on pixels questions; the smallest,
+ColModernVBERT, found the most. Without Tesseract the text way drops
+to 0.85 / 0.56 / 0.69: Tesseract is what lets it read the charts'
+labels and the scans, and the patches way does not need it. Fusing
+text and patches scored below patches alone, as the text way misses
+the same questions and more. Qwen3-VL's descriptions read the bar
+charts' numbers well, but took 18 minutes for 27 pages.
+
 ## Checks
 
 ```bash

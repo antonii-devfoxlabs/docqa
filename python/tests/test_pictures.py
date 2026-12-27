@@ -94,7 +94,9 @@ def fake_models(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     of the pictures described, in order."""
     described: list[str] = []
 
-    def local_describer(name: str = "") -> pictures_module.Describer:
+    def local_describer(
+        name: str = "", instruction: str = "", tokens: int = 0
+    ) -> pictures_module.Describer:
         def describe(path: Path) -> str:
             described.append(path.name)
             return f"A picture.\nWords: {name_words(path)}"
@@ -186,11 +188,14 @@ def test_descriptions_made_another_way_are_read_again(
 
     pictures = read_pictures(tmp_path)
     descriptions(tmp_path, pictures, "m", describe)
-    monkeypatch.setattr(pictures_module, "INSTRUCTION", "Say what it is.")
-    descriptions(tmp_path, pictures, "m", describe)
+    # Asked something else, or for longer descriptions: made again.
+    descriptions(
+        tmp_path, pictures, "m", describe, instruction="Say what it is."
+    )
+    descriptions(tmp_path, pictures, "m", describe, tokens=50)
     monkeypatch.setattr(pictures_module, "VERSION", 99)
     descriptions(tmp_path, pictures, "m", describe)
-    assert described == ["a.png", "a.png", "a.png"]
+    assert described == ["a.png"] * 4
 
 
 def test_a_hosted_describer_keeps_nothing(tmp_path: Path) -> None:

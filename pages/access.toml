@@ -1,0 +1,9 @@
+# Who may read each PDF's pages. Everyone may read the files listed under
+# public; a file that is not listed is for the shop's staff only.
+public = [
+    "care-guide.pdf",
+    "harbour-leaflet.pdf",
+    "lamp-shades-sheet.pdf",
+    "returns-form.pdf",
+    "returns-policy.pdf",
+]

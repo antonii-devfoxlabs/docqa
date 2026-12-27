@@ -113,10 +113,25 @@ from docqa.links import (
     score_links,
 )
 from docqa.links import RIGHT as LINK_RIGHT
+from docqa.pages import (
+    PAGE_INSTRUCTION,
+    PAGE_TOKENS,
+    PATCH_MODEL,
+    Page,
+    fuse_pages,
+    images_folder,
+    load_page_cases,
+    page_place,
+    patch_model,
+    patch_vectors,
+    rank_patches,
+    read_pages,
+)
 from docqa.pairwise import BothOrders, Comparison
 from docqa.parents import children, nearest_parents
 from docqa.pictures import (
     DESCRIBER,
+    DESCRIPTION_TOKENS,
     SPACE_MODEL,
     Found,
     Picture,
@@ -130,6 +145,7 @@ from docqa.pictures import (
     space_model,
     space_vectors,
 )
+from docqa.pictures import INSTRUCTION as PICTURE_INSTRUCTION
 from docqa.pictures import TOP as PICTURE_TOP
 from docqa.providers import (
     HOSTED,
@@ -3810,12 +3826,17 @@ WAYS = ("descriptions", "space", "both")
 
 
 def picture_describer(
-    folder: Path, model: str | None, provider: str | None
+    folder: Path,
+    model: str | None,
+    provider: str | None,
+    instruction: str = PICTURE_INSTRUCTION,
+    tokens: int = DESCRIPTION_TOKENS,
 ) -> tuple[str, Callable[[Path], str], bool]:
     """The describer's name, a function that describes one picture, and
     whether its descriptions are saved: the --provider's hosted model,
     whose are not, or the open-weight --model, loaded only when a
-    picture has no saved description."""
+    picture has no saved description. Each picture is asked the
+    instruction."""
     from docqa.pictures import (
         describe_anthropic,
         describe_google,
@@ -3838,18 +3859,19 @@ def picture_describer(
         if provider == "google":
             from google import genai
 
-            return name, describe_google(genai.Client(), name), False
+            client = genai.Client()
+            return name, describe_google(client, name, instruction), False
         if provider == "openai":
             from openai import OpenAI
 
-            return name, describe_openai(OpenAI(), name), False
-        return name, describe_anthropic(Anthropic(), name), False
+            return name, describe_openai(OpenAI(), name, instruction), False
+        return name, describe_anthropic(Anthropic(), name, instruction), False
     name = model or DESCRIBER
     loaded: list[Callable[[Path], str]] = []
 
     def describe(path: Path) -> str:
         if not loaded:
-            loaded.append(local_describer(name))
+            loaded.append(local_describer(name, instruction, tokens))
         return loaded[0](path)
 
     return name, describe, True
@@ -4005,6 +4027,169 @@ def print_picture_scores(options: argparse.Namespace) -> None:
             print(f"{case.kind}: {case.question}")
             print(f"  wanted {', '.join(case.pictures)}: {where}")
             print(f"  first: {found[0].picture.name} {found[0].score:.3f}")
+
+
+# The ways a question in words finds a page of a PDF.
+PAGE_WAYS = ("text", "descriptions", "space", "patches", "both")
+
+
+def read_page_folder(folder: Path) -> list[Page]:
+    """Every page of the PDFs in the folder; stops when there are none."""
+    if not folder.is_dir():
+        sys.exit(f"docqa: {folder} is not a folder")
+    pages = read_pages(folder)
+    if not pages:
+        sys.exit(f"docqa: {folder} holds no PDF files")
+    return pages
+
+
+def page_ranker(
+    options: argparse.Namespace, pages: list[Page]
+) -> Callable[[str, list[str]], list[Found]]:
+    """A function that ranks the pages for a question and a reader's
+    groups, the --by way, with its --model."""
+    from docqa.embed import embed, embed_question, load_model
+
+    folder = options.folder
+    images = images_folder(folder)
+    pictures = [page.image for page in pages]
+    if options.provider and options.by != "descriptions":
+        sys.exit(
+            "docqa: --provider picks a hosted describer; use it with "
+            "--by descriptions"
+        )
+    if options.model and options.by in ("text", "both"):
+        sys.exit(
+            f"docqa: --model picks the model of an image way; leave it out "
+            f"with --by {options.by}"
+        )
+    if options.by == "both":
+        rankers = [
+            page_ranker(
+                argparse.Namespace(**{**vars(options), "by": by}), pages
+            )
+            for by in ("text", "patches")
+        ]
+        return lambda question, groups: fuse_pages(
+            [ranker(question, groups) for ranker in rankers]
+        )
+    if options.by == "patches":
+        name = options.model or PATCH_MODEL
+        embed_pages, embed_text = patch_model(name)
+        matrices = patch_vectors(folder, pages, name, embed_pages)
+        return lambda question, groups: rank_patches(
+            embed_text(question), matrices, pages, groups
+        )
+    if options.by == "space":
+        name = options.model or SPACE_MODEL
+        embed_pictures, embed_line = space_model(name)
+        vectors = space_vectors(images, pictures, name, embed_pictures)
+        return lambda question, groups: rank(
+            embed_line(question), vectors, pictures, groups
+        )
+    if options.by == "descriptions":
+        describer, describe, keep = picture_describer(
+            folder,
+            options.model,
+            options.provider,
+            PAGE_INSTRUCTION,
+            PAGE_TOKENS,
+        )
+        texts = descriptions(
+            images,
+            pictures,
+            describer,
+            describe,
+            keep,
+            PAGE_INSTRUCTION,
+            PAGE_TOKENS,
+        )
+    else:
+        texts = {page.image.name: page.text for page in pages}
+    search_model = load_model()
+    vectors = dict(
+        zip(
+            [picture.name for picture in pictures],
+            embed(search_model, [texts[p.name] for p in pictures]),
+            strict=True,
+        )
+    )
+    return lambda question, groups: rank(
+        embed_question(search_model, question), vectors, pictures, groups
+    )
+
+
+def print_page_search(options: argparse.Namespace) -> None:
+    """Print the pages closest to the question that the reader may see,
+    best first, each with its score and access."""
+    pages = read_page_folder(options.folder)
+    labels = {page.image.name: page.label for page in pages}
+    ranked = page_ranker(options, pages)
+    found = ranked(options.question, READERS[options.reader])
+    for item in found[: options.top]:
+        name = item.picture.name
+        print(f"{item.score:.3f}  {labels[name]} ({item.picture.access})")
+    hidden = sum(p.access not in READERS[options.reader] for p in pages)
+    print(
+        f"searched {len(pages) - hidden} pages by {options.by}; "
+        f"{hidden} only staff may see"
+    )
+
+
+def print_page_scores(options: argparse.Namespace) -> None:
+    """Search for every case, as its reader, and print, for each kind of
+    question and in all, how often the right page came first and in the
+    first three, and the mean reciprocal rank."""
+    pages = read_page_folder(options.folder)
+    try:
+        cases = load_page_cases(options.cases)
+    except OSError as error:
+        sys.exit(f"docqa: cannot read {options.cases}: {error.strerror}")
+    except ValueError, KeyError, TypeError:
+        sys.exit(f"docqa: {options.cases} is not a file of page cases")
+    labels = {page.label for page in pages}
+    for case in cases:
+        unknown = [label for label in case.pages if label not in labels]
+        if unknown:
+            sys.exit(
+                f"docqa: {options.cases} names a page that is not in "
+                f"{options.folder}: {unknown[0]}"
+            )
+    ranked = page_ranker(options, pages)
+    results = [
+        (case, ranked(case.question, READERS[case.reader])) for case in cases
+    ]
+    places = [page_place(case, found, pages) for case, found in results]
+    print(f"{'kind':<7}{'cases':>6}{'first':>7}{'top 3':>7}{'MRR':>7}")
+    kinds = sorted({case.kind for case in cases})
+    for kind in [*kinds, "all"]:
+        kept = [
+            place
+            for case, place in zip(cases, places, strict=True)
+            if kind in ("all", case.kind)
+        ]
+        scores = picture_scores(kept)
+        print(
+            f"{kind:<7}{scores.cases:>6}{scores.first:>7}"
+            f"{scores.top_three:>7}{scores.mrr:>7.2f}"
+        )
+    print(
+        "first: the right page came first; top 3: among the first three; "
+        "MRR: 1 / its place, averaged"
+    )
+    if options.misses:
+        labels_of = {page.image.name: page.label for page in pages}
+        for (case, found), place in zip(results, places, strict=True):
+            if place == 1:
+                continue
+            where = f"place {place}" if place else "not found"
+            print()
+            print(f"{case.kind}: {case.question}")
+            print(f"  wanted {', '.join(case.pages)}: {where}")
+            first = found[0]
+            print(
+                f"  first: {labels_of[first.picture.name]} {first.score:.3f}"
+            )
 
 
 def print_places(options: argparse.Namespace) -> None:
@@ -5217,6 +5402,64 @@ def main() -> None:
         action="store_true",
         help="also print every case whose picture did not come first",
     )
+    pages_parent = argparse.ArgumentParser(add_help=False)
+    pages_parent.add_argument(
+        "folder", type=Path, help="the PDFs' folder, such as ../pages"
+    )
+    pages_parent.add_argument(
+        "--by",
+        choices=PAGE_WAYS,
+        default="patches",
+        help="match the question with a vector for each patch of the "
+        "page's picture (patches, the default), search the page's text "
+        "(text), a describer's descriptions of its picture (descriptions), "
+        "one vector of its picture (space), or text and patches merged by "
+        "reciprocal rank fusion (both)",
+    )
+    pages_parent.add_argument(
+        "--model",
+        help=f"the model of an image way: with --by patches (default: "
+        f"{PATCH_MODEL}), descriptions (default: {DESCRIBER}) or space "
+        f"(default: {SPACE_MODEL})",
+    )
+    pages_parent.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        help="with --by descriptions, describe with this provider's hosted "
+        "model; its descriptions are not saved, so every run asks again",
+    )
+    page_command = commands.add_parser(
+        "page",
+        parents=[pages_parent],
+        help="find the pages of the PDFs that answer a question in words",
+    )
+    page_command.add_argument("question", help="the question")
+    page_command.add_argument(
+        "--reader",
+        choices=sorted(READERS),
+        default="customer",
+        help="who is asking (default: customer, who sees public pages only)",
+    )
+    page_command.add_argument(
+        "--top",
+        type=int,
+        default=PICTURE_TOP,
+        help=f"how many pages to show (default: {PICTURE_TOP})",
+    )
+    pages_command = commands.add_parser(
+        "pages",
+        parents=[pages_parent],
+        help="search for every case in a file of page questions, and print "
+        "how often the right page came first and in the first three",
+    )
+    pages_command.add_argument(
+        "cases", type=Path, help="a file of page questions"
+    )
+    pages_command.add_argument(
+        "--misses",
+        action="store_true",
+        help="also print every case whose page did not come first",
+    )
     places_command = commands.add_parser(
         "places",
         help="decide for every case whether its answer is in the text, the "
@@ -5763,6 +6006,14 @@ def main() -> None:
 
     if options.command == "pictures":
         print_picture_scores(options)
+        return
+
+    if options.command == "page":
+        print_page_search(options)
+        return
+
+    if options.command == "pages":
+        print_page_scores(options)
         return
 
     if options.command == "layouts":

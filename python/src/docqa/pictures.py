@@ -224,12 +224,16 @@ def space_vectors(
 Describer = Callable[[Path], str]
 
 
-def local_describer(name: str = DESCRIBER) -> Describer:
+def local_describer(
+    name: str = DESCRIBER,
+    instruction: str = INSTRUCTION,
+    tokens: int = DESCRIPTION_TOKENS,
+) -> Describer:
     """An open-weight vision-language model on this computer: on a Mac's
     graphics chip (Metal, which PyTorch calls mps), and on the processor
     elsewhere, as DocQA's PyTorch on Linux and Windows is the CPU build.
-    Greedy decoding: on one computer, the same picture always gets the
-    same description."""
+    It answers the instruction in at most tokens tokens. Greedy decoding:
+    on one computer, the same picture always gets the same description."""
     # Imported here, so the tests, which describe nothing, never load it.
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
@@ -246,7 +250,7 @@ def local_describer(name: str = DESCRIBER) -> Describer:
                 "role": "user",
                 "content": [
                     {"type": "image", "image": open_picture(path)},
-                    {"type": "text", "text": INSTRUCTION},
+                    {"type": "text", "text": instruction},
                 ],
             }
         ]
@@ -259,7 +263,7 @@ def local_describer(name: str = DESCRIBER) -> Describer:
         ).to(device)
         with torch.no_grad():
             output = model.generate(
-                **inputs, max_new_tokens=DESCRIPTION_TOKENS, do_sample=False
+                **inputs, max_new_tokens=tokens, do_sample=False
             )
         written = output[0][inputs["input_ids"].shape[1] :]
         text: str = processor.decode(
@@ -279,7 +283,9 @@ def picture_data(path: Path) -> tuple[str, str]:
     return FORMATS[path.suffix.lower()], data
 
 
-def describe_anthropic(client: Anthropic, model: str) -> Describer:
+def describe_anthropic(
+    client: Anthropic, model: str, instruction: str = INSTRUCTION
+) -> Describer:
     """Claude through Anthropic's SDK: the picture first, then the
     instruction, the order its vision guide recommends."""
     from anthropic.types import (
@@ -297,7 +303,7 @@ def describe_anthropic(client: Anthropic, model: str) -> Describer:
             "data": data,
         }
         image: ImageBlockParam = {"type": "image", "source": source}
-        text: TextBlockParam = {"type": "text", "text": INSTRUCTION}
+        text: TextBlockParam = {"type": "text", "text": instruction}
         message: MessageParam = {"role": "user", "content": [image, text]}
         reply = client.messages.create(
             model=model, max_tokens=HOSTED_TOKENS, messages=[message]
@@ -309,7 +315,9 @@ def describe_anthropic(client: Anthropic, model: str) -> Describer:
     return describe
 
 
-def describe_google(client: genai.Client, model: str) -> Describer:
+def describe_google(
+    client: genai.Client, model: str, instruction: str = INSTRUCTION
+) -> Describer:
     """Gemini through Google's SDK, the Interactions API: the instruction,
     then the picture, the order Google's guide gives for one picture."""
     from google.genai.interactions import Interaction
@@ -319,7 +327,7 @@ def describe_google(client: genai.Client, model: str) -> Describer:
         interaction = client.interactions.create(
             model=model,
             input=[
-                {"type": "text", "text": INSTRUCTION},
+                {"type": "text", "text": instruction},
                 {"type": "image", "data": data, "mime_type": media_type},
             ],
             generation_config={"max_output_tokens": HOSTED_TOKENS},
@@ -331,7 +339,9 @@ def describe_google(client: genai.Client, model: str) -> Describer:
     return describe
 
 
-def describe_openai(client: OpenAI, model: str) -> Describer:
+def describe_openai(
+    client: OpenAI, model: str, instruction: str = INSTRUCTION
+) -> Describer:
     """GPT through OpenAI's SDK, the Responses API: the instruction and
     the picture as a data URL in one user message."""
 
@@ -343,7 +353,7 @@ def describe_openai(client: OpenAI, model: str) -> Describer:
                 {
                     "role": "user",
                     "content": [
-                        {"type": "input_text", "text": INSTRUCTION},
+                        {"type": "input_text", "text": instruction},
                         {
                             "type": "input_image",
                             "image_url": f"data:{media_type};base64,{data}",
@@ -365,17 +375,20 @@ def descriptions(
     describer_name: str,
     describe: Describer,
     keep: bool = True,
+    instruction: str = INSTRUCTION,
+    tokens: int = DESCRIPTION_TOKENS,
 ) -> dict[str, str]:
     """Each picture's description, by its name. With keep, descriptions
     are saved under the picture's fingerprint, so a picture is described
     once; a hosted describer's are not kept, as its replies elsewhere in
-    DocQA are not."""
+    DocQA are not. instruction and tokens say what describe was asked,
+    so a description asked another way is made again."""
     path = model_file(folder, "descriptions", describer_name)
     made_by = {
         "version": VERSION,
         "describer": describer_name,
-        "instruction": INSTRUCTION,
-        "tokens": DESCRIPTION_TOKENS,
+        "instruction": instruction,
+        "tokens": tokens,
     }
     saved = load_saved(path, made_by) if keep else {}
     missing = [
