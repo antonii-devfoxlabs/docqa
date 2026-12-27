@@ -2606,18 +2606,36 @@ come after the pages: an earlier version put them first, and Qwen3-VL got
 saved (`api.py`, built with FastAPI and run by Uvicorn). It listens on
 `127.0.0.1:8000`, this computer only (`--port` for another port): the
 client still says which reader it is, so no other computer may reach
-it and claim to be staff. The passages are read once, at start: after
-`docqa ingest`, start the server again.
+it and claim to be staff.
 
 | Route | What it does |
 | --- | --- |
 | `GET /health` | `{"status": "ok"}` |
 | `GET /documents?reader=staff` | The documents this reader may see |
 | `GET /documents/{name}?reader=staff` | One of them; 404 for a document this reader may not see, the same as for a missing one |
-| `POST /search` | BM25 search; the JSON body is `SearchRequest`: `question` (1 to 500 characters), `reader` (`customer`, the default, or `staff`), `top` (1 to 10, default 3) |
+| `POST /ingest` | Runs `docqa ingest` on the folder and puts the new passages in place of the old ones; 409 while another ingest runs |
+| `POST /search` | The passages a question finds; the JSON body is `SearchRequest`: `question` (1 to 500 characters), `reader` (`customer`, the default, or `staff`), `method` (`bm25`, `meaning`, `hybrid` or `rerank`, the default), `top` (1 to 10, default 3) |
+| `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know") and those passages; the body is `AskRequest`: `question`, `reader`, `method`, and `model`, the model that answers |
 
-A body that breaks `SearchRequest`, a misspelt field included, gets
-422 and the field's name; the search code never runs. The interactive
+`model` is one of four open-weight models on this computer,
+`Qwen/Qwen3-1.7B` (the default), `Qwen/Qwen3-4B-Instruct-2507`,
+`microsoft/Phi-4-mini-instruct` and `ibm-granite/granite-4.2-3b`, or a
+hosted model by its name in `providers.py` (`claude-haiku-5-5`,
+`gemini-3.5-flash-lite`, `gpt-6-luna`), which needs its provider's key
+in `.env` or the server's environment; without it the answer is 503. The first
+request for a local model loads it, which takes a while; the server
+keeps one local model at a time and runs it for one request at a time.
+The first search by meaning loads E5 and its vectors, and the first
+rerank the reranker.
+
+The server reads the store when it starts. `POST /ingest` reads new and
+changed files, drops removed ones, and builds a new set of passages and
+indexes, which takes the old one's place in one step: a request that
+started before it finishes on the old one. A new file is for staff
+only until `access.toml` lists it under `public`.
+
+A body that breaks its request model, a misspelt field included, gets
+422 and the field's name; the route's code never runs. The interactive
 page at `http://127.0.0.1:8000/docs` lists every route and sends
 requests from the browser.
 
@@ -2625,6 +2643,8 @@ requests from the browser.
 uv run docqa serve
 curl -s http://127.0.0.1:8000/documents
 curl -s --json '{"question": "staff discount", "reader": "staff", "top": 1}' http://127.0.0.1:8000/search
+curl -s --json '{"question": "How many days do I have to return an unused mug?"}' http://127.0.0.1:8000/ask
+curl -s -X POST http://127.0.0.1:8000/ingest
 ```
 
 ## Checks

@@ -265,6 +265,9 @@ def serve(folder: Path, port: int) -> None:
     from docqa.api import create_app
 
     read_store(folder)
+    # The hosted models' keys, from .env, as every other command reads
+    # them: POST /ask answers 503 for a model whose key is missing.
+    load_dotenv(find_dotenv(usecwd=True))
     # 127.0.0.1 is this computer alone. The client still says who it is,
     # so no other computer may reach the server and claim to be staff.
     uvicorn.run(create_app(folder), host="127.0.0.1", port=port)
@@ -5959,7 +5962,8 @@ def main() -> None:
     serve_command = commands.add_parser(
         "serve",
         help="answer HTTP requests on this computer: GET /health, GET "
-        "/documents, GET /documents/{name} and POST /search",
+        "/documents, GET /documents/{name}, POST /ingest, POST /search "
+        "and POST /ask",
     )
     serve_command.add_argument(
         "--documents",

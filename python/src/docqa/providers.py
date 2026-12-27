@@ -88,3 +88,18 @@ def ask_openai(client: OpenAI) -> Hosted:
         return response.output_text
 
     return ask
+
+
+def hosted(provider: str) -> Hosted:
+    """How the provider's hosted model is asked: through its own SDK,
+    which reads the key from the environment. Each SDK is imported only
+    when its provider is asked."""
+    if provider == "google":
+        from google import genai
+
+        return ask_google(genai.Client())
+    if provider == "openai":
+        from openai import OpenAI
+
+        return ask_openai(OpenAI())
+    return ask_anthropic(Anthropic())
