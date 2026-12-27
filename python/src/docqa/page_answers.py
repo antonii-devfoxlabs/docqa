@@ -52,6 +52,9 @@ VERSION = 3
 
 # A page number in an answer: [1].
 PAGE_NUMBER = re.compile(r"\[(\d+)\]")
+# A page number with the spaces before it, so that removing one from
+# "the code [1] on the form" leaves one space, not two.
+SPACED_NUMBER = re.compile(r"\s*\[\d+\]")
 # Page numbers that start a sentence: "[1] [2] Orders peaked...".
 LEADING_NUMBERS = re.compile(r"\s*(?:\[\d+\]\s*)+")
 # Where one sentence ends and the next begins: the spaces after a full
@@ -275,7 +278,7 @@ def check_each(answers: list[str], sent: list[Page]) -> PageAnswer:
     sources: list[str] = []
     pairs = zip(answers, sent, strict=True)
     for number, (written, page) in enumerate(pairs, start=1):
-        text = MARK_SPACE.sub(r"\1", PAGE_NUMBER.sub("", written)).strip()
+        text = MARK_SPACE.sub(r"\1", SPACED_NUMBER.sub("", written)).strip()
         if declined(written) or not words(text):
             continue
         claims.append(PageClaim(text, [page.label], CITED))

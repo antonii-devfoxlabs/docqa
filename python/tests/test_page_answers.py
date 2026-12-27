@@ -138,6 +138,12 @@ def test_pages_asked_alone_are_cited_by_code_not_by_the_model() -> None:
     assert check_each(["[1]", "I don't know"], SENT).text == f"{DECLINE}."
 
 
+def test_a_page_number_inside_a_sentence_leaves_one_space() -> None:
+    answers = ["The code [1] is on the returns form.", "I don't know."]
+    answer = check_each(answers, SENT)
+    assert answer.text == "The code is on the returns form. [1]"
+
+
 def test_page_content_sends_pictures_text_or_both(drawn: Path) -> None:
     pages = [p for p in read_pages(drawn) if p.document == "returns-form.pdf"]
     images = drawn / ".docqa" / "page-images"
@@ -461,3 +467,14 @@ def test_read_openai_looks_at_each_page_in_high_detail(
     assert content[1]["type"] == "input_image"
     assert content[1]["detail"] == "high"
     assert content[1]["image_url"].startswith("data:image/png;base64,")
+
+
+def test_the_misses_help_names_both_kinds_of_miss(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.argv", ["docqa", "page-answers", "--help"])
+    monkeypatch.setenv("COLUMNS", "200")
+    with pytest.raises(SystemExit):
+        main()
+    shown = " ".join(capsys.readouterr().out.split())
+    assert "was not right, or cited a page that does not answer it" in shown

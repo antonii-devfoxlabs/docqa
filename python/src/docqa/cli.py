@@ -5716,7 +5716,8 @@ def main() -> None:
     page_answers_command.add_argument(
         "--misses",
         action="store_true",
-        help="also print every case whose answer was not right",
+        help="also print every case whose answer was not right, or cited "
+        "a page that does not answer it",
     )
     places_command = commands.add_parser(
         "places",
