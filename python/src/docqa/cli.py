@@ -113,6 +113,24 @@ from docqa.links import (
     score_links,
 )
 from docqa.links import RIGHT as LINK_RIGHT
+from docqa.page_answers import (
+    ANSWER_PAGES,
+    ANSWER_TOKENS,
+    FORMS,
+    PageAnswer,
+    PageAnswerCase,
+    Reader,
+    SavedAnswers,
+    answer_key,
+    check_each,
+    check_pages,
+    load_page_answer_cases,
+    page_answer_result,
+    page_content,
+    read_anthropic,
+    read_google,
+    read_openai,
+)
 from docqa.pages import (
     PAGE_INSTRUCTION,
     PAGE_TOKENS,
@@ -144,6 +162,7 @@ from docqa.pictures import (
     read_pictures,
     space_model,
     space_vectors,
+    vision_model,
 )
 from docqa.pictures import INSTRUCTION as PICTURE_INSTRUCTION
 from docqa.pictures import TOP as PICTURE_TOP
@@ -4192,6 +4211,183 @@ def print_page_scores(options: argparse.Namespace) -> None:
             )
 
 
+def page_reader(
+    model: str | None, provider: str | None
+) -> tuple[str, Reader, bool]:
+    """The reader's name, a function that answers from the content, and
+    whether its answers are saved: the --provider's hosted model, whose
+    are not, or the open-weight --model, loaded only when an answer is
+    not saved yet."""
+    if provider:
+        if model:
+            sys.exit(
+                "docqa: --model names a local reader; leave out --provider"
+            )
+        load_dotenv(find_dotenv(usecwd=True))
+        if not has_key(provider):
+            sys.exit(
+                f"docqa: {KEYS[provider]} is not set; put it in a .env "
+                "file, or read with the local model"
+            )
+        name = HOSTED[provider]
+        if provider == "google":
+            from google import genai
+
+            return name, read_google(genai.Client(), name), False
+        if provider == "openai":
+            from openai import OpenAI
+
+            return name, read_openai(OpenAI(), name), False
+        return name, read_anthropic(Anthropic(), name), False
+    name = model or DESCRIBER
+    loaded: list[Callable[[list[str | Path], int], str]] = []
+
+    def read(content: list[str | Path]) -> str:
+        if not loaded:
+            loaded.append(vision_model(name))
+        return loaded[0](content, ANSWER_TOKENS)
+
+    return name, read, True
+
+
+def page_answerer(
+    options: argparse.Namespace, pages: list[Page]
+) -> Callable[[str, str], tuple[list[Page], PageAnswer]]:
+    """A function that answers a question as a reader: it finds the pages
+    by patches, sends the first --top of them in the --from form to the
+    reader, all together or --each alone, and checks the answer's page
+    citations."""
+    folder = options.folder
+    search = argparse.Namespace(
+        folder=folder, by="patches", model=None, provider=None
+    )
+    ranked = page_ranker(search, pages)
+    by_name = {page.image.name: page for page in pages}
+    name, read, keep = page_reader(options.model, options.provider)
+    saved = SavedAnswers(folder, name, options.source) if keep else None
+
+    def ask(question: str, pages: list[Page]) -> str:
+        key = answer_key(question, pages)
+        written = saved.get(key) if saved else None
+        if written is None:
+            written = read(
+                page_content(question, pages, options.source, folder)
+            )
+            if saved:
+                saved.put(key, written)
+        return written
+
+    def answer(question: str, reader: str) -> tuple[list[Page], PageAnswer]:
+        found = ranked(question, READERS[reader])
+        sent = [by_name[item.picture.name] for item in found[: options.top]]
+        if options.each:
+            answers = [ask(question, [page]) for page in sent]
+            return sent, check_each(answers, sent)
+        return sent, check_pages(ask(question, sent), sent)
+
+    return answer
+
+
+def print_page_answer(options: argparse.Namespace) -> None:
+    """Find the pages for the question, answer it from them and print the
+    pages sent, each claim's verdict, the answer and its page sources."""
+    pages = read_page_folder(options.folder)
+    answer = page_answerer(options, pages)
+    sent, answered = answer(options.question, options.reader)
+    listed = ", ".join(
+        f"[{number}] {page.label}"
+        for number, page in enumerate(sent, start=1)
+    )
+    alone = ", each alone" if options.each else ""
+    print(f"sent as {options.source}{alone}: {listed}")
+    for claim in answered.claims:
+        cited = f" ({', '.join(claim.labels)})" if claim.labels else ""
+        print(f"{claim.verdict}: {claim.text}{cited}")
+    print()
+    print(answered.text)
+    print()
+    print("Sources:", ", ".join(answered.sources) or "none")
+
+
+def read_page_answer_cases(
+    path: Path, pages: list[Page]
+) -> list[PageAnswerCase]:
+    """The cases of the file; stops when one names a page the folder
+    does not hold."""
+    try:
+        cases = load_page_answer_cases(path)
+    except OSError as error:
+        sys.exit(f"docqa: cannot read {path}: {error.strerror}")
+    except ValueError, KeyError, TypeError:
+        sys.exit(f"docqa: {path} is not a file of page answer cases")
+    labels = {page.label for page in pages}
+    for case in cases:
+        unknown = [label for label in case.pages if label not in labels]
+        if unknown:
+            sys.exit(
+                f"docqa: {path} names a page that is not in the folder: "
+                f"{unknown[0]}"
+            )
+    return cases
+
+
+def print_page_answer_scores(options: argparse.Namespace) -> None:
+    """Answer every case as its reader and print, for each kind, how often
+    a page that answers it was sent, the checked answer was right, it
+    cited a page that answers it, every page it cited answers it, and it
+    declined; with --misses, every case that was not right or cited a
+    page that does not answer it."""
+    pages = read_page_folder(options.folder)
+    cases = read_page_answer_cases(options.cases, pages)
+    answer = page_answerer(options, pages)
+    answered = [answer(case.question, case.reader) for case in cases]
+    results = [
+        page_answer_result(case, sent, checked)
+        for case, (sent, checked) in zip(cases, answered, strict=True)
+    ]
+    print(
+        f"{'kind':<7}{'cases':>6}{'sent':>6}{'right':>7}{'cited':>7}"
+        f"{'only':>6}{'declined':>10}"
+    )
+    for kind in sorted({case.kind for case in cases}):
+        kept = [
+            result
+            for case, result in zip(cases, results, strict=True)
+            if case.kind == kind
+        ]
+        if kind == "none":
+            sent_count = cited_count = only_count = "-"
+        else:
+            sent_count = str(sum(result.sent for result in kept))
+            cited_count = str(sum(result.cited for result in kept))
+            only_count = str(sum(result.only for result in kept))
+        print(
+            f"{kind:<7}{len(kept):>6}{sent_count:>6}"
+            f"{sum(result.right for result in kept):>7}{cited_count:>7}"
+            f"{only_count:>6}{sum(result.declined for result in kept):>10}"
+        )
+    print(f"right: {sum(result.right for result in results)} of {len(cases)}")
+    print(
+        "sent: a page that answers it was sent; right: the checked answer "
+        "is right; cited: it cites a page that answers it; only: every page "
+        "it cites answers it"
+    )
+    if options.misses:
+        for case, (sent, checked), result in zip(
+            cases, answered, results, strict=True
+        ):
+            if result.right and (case.kind == "none" or result.only):
+                continue
+            print()
+            print(f"{case.kind}: {case.question}")
+            wanted = ", ".join(case.pages) or "none"
+            listed = ", ".join(page.label for page in sent)
+            print(f"  wanted {wanted}; sent {listed}")
+            print(f"  wrote: {' '.join(checked.written.split())}")
+            print(f"  kept: {checked.text}")
+            print(f"  cited: {', '.join(checked.sources) or 'none'}")
+
+
 def print_places(options: argparse.Namespace) -> None:
     """Decide the place of every case's question, as staff ask it, and
     print for each right place how many went to the text, the tables and
@@ -5460,6 +5656,68 @@ def main() -> None:
         action="store_true",
         help="also print every case whose page did not come first",
     )
+    answers_parent = argparse.ArgumentParser(add_help=False)
+    answers_parent.add_argument(
+        "folder", type=Path, help="the PDFs' folder, such as ../pages"
+    )
+    answers_parent.add_argument(
+        "--from",
+        dest="source",
+        choices=FORMS,
+        default="images",
+        help="send each page found as its picture (images, the default), "
+        "its text layer (text), or both",
+    )
+    answers_parent.add_argument(
+        "--model",
+        help=f"the local vision-language model that reads the pages "
+        f"(default: {DESCRIBER})",
+    )
+    answers_parent.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        help="read the pages with this provider's hosted model; its "
+        "answers are not saved, so every run asks again",
+    )
+    answers_parent.add_argument(
+        "--top",
+        type=int,
+        default=ANSWER_PAGES,
+        help=f"how many of the pages found to send (default: {ANSWER_PAGES})",
+    )
+    answers_parent.add_argument(
+        "--each",
+        action="store_true",
+        help="send each page alone, one call per page, so the code knows "
+        "which page an answer came from",
+    )
+    ask_pages_command = commands.add_parser(
+        "ask-pages",
+        parents=[answers_parent],
+        help="find the pages for a question, answer it from them, and cite "
+        "the document and page of each fact",
+    )
+    ask_pages_command.add_argument("question", help="the question")
+    ask_pages_command.add_argument(
+        "--reader",
+        choices=sorted(READERS),
+        default="customer",
+        help="who is asking (default: customer, who sees public pages only)",
+    )
+    page_answers_command = commands.add_parser(
+        "page-answers",
+        parents=[answers_parent],
+        help="answer every case in a file of page answer questions, and "
+        "print how often the answer was right and cited the right page",
+    )
+    page_answers_command.add_argument(
+        "cases", type=Path, help="a file of page answer questions"
+    )
+    page_answers_command.add_argument(
+        "--misses",
+        action="store_true",
+        help="also print every case whose answer was not right",
+    )
     places_command = commands.add_parser(
         "places",
         help="decide for every case whether its answer is in the text, the "
@@ -6014,6 +6272,14 @@ def main() -> None:
 
     if options.command == "pages":
         print_page_scores(options)
+        return
+
+    if options.command == "ask-pages":
+        print_page_answer(options)
+        return
+
+    if options.command == "page-answers":
+        print_page_answer_scores(options)
         return
 
     if options.command == "layouts":

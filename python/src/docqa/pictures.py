@@ -224,17 +224,21 @@ def space_vectors(
 Describer = Callable[[Path], str]
 
 
-def local_describer(
-    name: str = DESCRIBER,
-    instruction: str = INSTRUCTION,
-    tokens: int = DESCRIPTION_TOKENS,
-) -> Describer:
+# What a vision-language model is shown, in order: text, or a picture's
+# path.
+Content = list[str | Path]
+# The content and the most tokens the reply may take, in; the reply, out.
+VisionModel = Callable[[Content, int], str]
+
+
+def vision_model(name: str = DESCRIBER) -> VisionModel:
     """An open-weight vision-language model on this computer: on a Mac's
     graphics chip (Metal, which PyTorch calls mps), and on the processor
     elsewhere, as DocQA's PyTorch on Linux and Windows is the CPU build.
-    It answers the instruction in at most tokens tokens. Greedy decoding:
-    on one computer, the same picture always gets the same description."""
-    # Imported here, so the tests, which describe nothing, never load it.
+    It reads the content, pictures and text in their order, as one user
+    turn. Greedy decoding: on one computer, the same content always gets
+    the same reply."""
+    # Imported here, so the tests, which load no model, never import them.
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
 
@@ -244,16 +248,14 @@ def local_describer(
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     model.to(device)
 
-    def describe(path: Path) -> str:
-        messages = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image", "image": open_picture(path)},
-                    {"type": "text", "text": instruction},
-                ],
-            }
+    def write(content: Content, tokens: int) -> str:
+        parts = [
+            {"type": "image", "image": open_picture(part)}
+            if isinstance(part, Path)
+            else {"type": "text", "text": part}
+            for part in content
         ]
+        messages = [{"role": "user", "content": parts}]
         inputs = processor.apply_chat_template(
             messages,
             add_generation_prompt=True,
@@ -273,7 +275,18 @@ def local_describer(
         )
         return text.strip()
 
-    return describe
+    return write
+
+
+def local_describer(
+    name: str = DESCRIBER,
+    instruction: str = INSTRUCTION,
+    tokens: int = DESCRIPTION_TOKENS,
+) -> Describer:
+    """An open-weight describer on this computer (vision_model): the
+    picture, then the instruction, answered in at most tokens tokens."""
+    write = vision_model(name)
+    return lambda path: write([path, instruction], tokens)
 
 
 def picture_data(path: Path) -> tuple[str, str]:

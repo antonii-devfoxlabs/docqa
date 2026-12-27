@@ -2545,6 +2545,61 @@ text and patches scored below patches alone, as the text way misses
 the same questions and more. Qwen3-VL's descriptions read the bar
 charts' numbers well, but took 18 minutes for 27 pages.
 
+## Page answers: `docqa ask-pages` and `docqa page-answers`
+
+`docqa ask-pages` answers a question from the pages `docqa page` finds
+(`page_answers.py`). It searches by patches, sends the first `--top`
+pages (default `ANSWER_PAGES`, 3) to a vision-language model, each
+after its number and label (`[1] trading-review.pdf p. 2`), then
+`PAGE_ANSWER`, the grounding rules, and the question. The model cites
+each fact with the page's number; `check_pages` turns every number into
+its label, drops a claim that cites no page or a page that was not
+sent, and declines when nothing is left. Code cannot check that a
+chart says what a claim says: the eval does.
+
+- `--from images` (the default) sends each page's picture, `text` its
+  text layer, `both` both.
+- `--each` sends each page alone, one call per page: the code, not the
+  model, knows which page an answer came from (`check_each`).
+- `--model ibm-granite/granite-vision-3.3-2b` reads with Granite Vision
+  instead of `DESCRIBER`, Qwen3-VL 2B; `--provider anthropic|google|openai`
+  with a hosted model (OpenAI's images in `"detail": "high"`).
+
+```bash
+uv run docqa ask-pages ../pages "How much revenue did the shop make in September?" --reader staff
+uv run docqa page-answers ../pages ../evals/page_answers.json --misses
+uv run docqa page-answers ../pages ../evals/page_answers.json --each
+```
+
+`evals/page_answers.json` holds 24 cases: 16 `pixels`, 4 `layer` and 4
+`none`, whose right answer is "I don't know". `docqa page-answers`
+scores each answer four ways: a page that answers it was sent, the
+answer matches every pattern, it cites a page that answers it, and
+every page it cites answers it. A local model's answers are saved in
+`pages/.docqa/page-images/answers/`, one file per model and form,
+under the question and the fingerprints of the pages sent, and asked
+again when `VERSION`, `PAGE_ANSWER` or `ANSWER_TOKENS` changes.
+
+On 27 December 2026 (M2 Pro, 16 GB), `docqa page-answers`, right of
+24, cited and only of the 20 answerable, and the first run's time:
+
+| Reader and form | Right | Cited | Only | Time |
+| --- | --- | --- | --- | --- |
+| Qwen3-VL 2B, images | 22 | 13 | 13 | 32 min |
+| Qwen3-VL 2B, images, `--each` | 23 | 19 | 11 | 55 min |
+| Qwen3-VL 2B, text | 11 | 13 | 12 | 3 min |
+| Granite Vision 3.3 2B, images | 6 | 2 | 2 | 57 min |
+
+From the pictures Qwen3-VL read the charts right, but cited the wrong
+one of the three pages in 6 answers, five times the last one sent.
+`--each` cites the right page whenever one was sent, at about twice
+the time, and pages that do not answer add true claims beside the
+point. From the text layer it read September's revenue as €6,696
+(October's) and sent 114 orders to Norway. Granite Vision rarely wrote
+a page number, so the check dropped most of its answers. The rules
+come after the pages: an earlier version put them first, and Qwen3-VL got
+6 of 24 right.
+
 ## Checks
 
 ```bash
