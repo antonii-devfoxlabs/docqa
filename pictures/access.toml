@@ -1,0 +1,26 @@
+# Who may see each picture. Everyone may see the pictures listed under
+# public; a picture that is not listed is for the shop's staff only.
+public = [
+    "address-outside-europe.png",
+    "basket-page.png",
+    "card-declined.png",
+    "care-symbols.png",
+    "checkout-gift-card.png",
+    "contact-support.png",
+    "felt-pad.png",
+    "fitting-a-shade.png",
+    "gift-card-balance.png",
+    "linen-colours.png",
+    "mug-sizes.png",
+    "order-placed.png",
+    "orders-page.png",
+    "packing-a-teapot.png",
+    "paper-and-linen-light.png",
+    "pickup-point.png",
+    "return-reason.png",
+    "shade-sizes.png",
+    "sign-in.png",
+    "storing-a-teapot.png",
+    "tea-stains.png",
+    "warming-a-teapot.png",
+]

@@ -16,6 +16,7 @@ dependencies = [
     "sentence-transformers>=6.3.0",
     "sqlglot>=30.41.0",
     "torch>=2.16.0",
+    "torchvision>=0.29.2",
 ]
 
 [project.scripts]
@@ -47,6 +48,7 @@ testpaths = ["tests"]
 # builds from PyPI are already CPU-only.
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

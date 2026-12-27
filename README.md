@@ -2393,6 +2393,78 @@ tables but sent more both questions to the text: wrong places of 141
 rose from 15 to 27 and 20. So `PLACES` keeps its words, and staff ask
 link questions with `docqa sql`.
 
+## Pictures: `docqa describe`, `docqa picture` and `docqa pictures`
+
+`pictures/` holds 26 PNG pictures from the shop's help centre, made for
+the course from HTML and SVG drawn by hand: 15 screenshots of the
+shop's pages (4 of them staff pages) and 11 drawings with few words or
+none. Its `access.toml` works as the one in `documents/`: it lists the
+22 pictures everyone may see, and an unlisted picture is for staff.
+`evals/pictures.json` holds 51 questions written for the course, each
+with the picture that answers it and its kind: `words` (19) when the
+question uses words printed on the picture, `look` (32) when it only
+says what the picture shows.
+
+`src/docqa/pictures.py` searches the pictures two ways:
+
+- **One shared space** (`--by space`): a model with an image half and
+  a text half puts a picture and a sentence about it close together.
+  `SPACE_MODEL` is LAION's CLIP ViT-B/32 (MIT), loaded with
+  sentence-transformers; `--model google/siglip2-base-patch16-224`
+  picks SigLIP 2 (Apache 2.0).
+- **Describe, then embed** (`--by words`, the default): a
+  vision-language model, `DESCRIBER` (Qwen3-VL 2B Instruct, Apache
+  2.0), writes one or two sentences and the printed words of each
+  picture, and E5 searches the descriptions as it searches passages.
+  It runs on the Mac's GPU (`mps`) when there is one, greedily, in
+  32-bit numbers; Granite Vision runs in 16-bit (`HALF_SIZE`), as it
+  runs out of memory in 32-bit on a 16 GB Mac.
+- **Both** (`--by both`): the two rankings merged by reciprocal rank
+  fusion, as `fuse` merges E5 and BM25.
+
+```bash
+uv run docqa describe ../pictures
+uv run docqa picture ../pictures "Where do I type my gift card code at checkout?"
+uv run docqa picture ../pictures "Which items are we about to run out of?" --reader staff
+uv run docqa pictures ../pictures ../evals/pictures.json --by space --misses
+```
+
+Vectors and descriptions are saved in `pictures/.docqa/pictures/`, one
+file per model, under each picture's SHA-256: a renamed picture keeps
+them, a changed one is read again, and a change to `INSTRUCTION`,
+`DESCRIPTION_TOKENS` or `VERSION` makes every description again. The
+access filter runs before the ranking, so a staff picture takes no
+place in a customer's results. `docqa describe --provider anthropic`
+(or `google`, `openai`) describes with the hosted model in `HOSTED`;
+its descriptions are not saved. Qwen3-VL needs `torchvision`, a
+dependency since this lesson; SmolVLM2 also needs `num2words`, so run
+it with `uv run --with num2words docqa ...`.
+
+On 27 December 2026 (M2 Pro), `docqa pictures` with each model, MRR,
+and the first run's time (loading, embedding or describing, 51
+searches):
+
+| Way and model | Words | Look | All | Time |
+| --- | --- | --- | --- | --- |
+| space, LAION CLIP B/32 | 0.70 | 0.52 | 0.59 | 14 s |
+| space, SigLIP 2 base 224 | 0.19 | 0.29 | 0.25 | 15 s |
+| space, SigLIP 2 base 512 | 0.24 | 0.28 | 0.27 | 17 s |
+| words, Qwen3-VL 2B Instruct | 0.93 | 0.60 | 0.72 | 233 s |
+| words, Granite Vision 3.3 2B | 0.81 | 0.66 | 0.71 | 355 s |
+| words, SmolVLM2 2.2B Instruct | 0.55 | 0.44 | 0.48 | 1409 s |
+| both, CLIP and Qwen3-VL | 0.84 | 0.52 | 0.64 | |
+
+Descriptions win on questions that use the printed words; look
+questions stay hard for every model. Qwen3-VL called the dishwasher
+symbol a washing machine and the crossed-out flame a water droplet,
+and wrote "coffee" on a drawing of two mugs with no words; Granite
+Vision named the flame and the two mug sizes, and called most drawings
+screenshots; SmolVLM2 wrote a few words per picture and never copied
+the printed words. SmolVLM2's 9 GB of 32-bit weights left a 16 GB Mac
+swapping, which is most of its time. With an earlier set of 13
+pictures and 26 questions, all three describers scored 0.74: the
+lookalike pictures added since are what tell them apart.
+
 ## Checks
 
 ```bash

@@ -115,6 +115,22 @@ from docqa.links import (
 from docqa.links import RIGHT as LINK_RIGHT
 from docqa.pairwise import BothOrders, Comparison
 from docqa.parents import children, nearest_parents
+from docqa.pictures import (
+    DESCRIBER,
+    SPACE_MODEL,
+    Found,
+    Picture,
+    descriptions,
+    first_place,
+    fuse_found,
+    load_picture_cases,
+    picture_scores,
+    rank,
+    read_pictures,
+    space_model,
+    space_vectors,
+)
+from docqa.pictures import TOP as PICTURE_TOP
 from docqa.providers import (
     HOSTED,
     KEYS,
@@ -3789,6 +3805,201 @@ def link_text(link: Link) -> str:
     )
 
 
+# The two ways a question in words finds a picture.
+WAYS = ("words", "space", "both")
+
+
+def picture_describer(
+    folder: Path, model: str | None, provider: str | None
+) -> tuple[str, Callable[[Path], str], bool]:
+    """The describer's name, a function that describes one picture, and
+    whether its descriptions are saved: the --provider's hosted model,
+    whose are not, or the open-weight --model, loaded only when a
+    picture has no saved description."""
+    from docqa.pictures import (
+        describe_anthropic,
+        describe_google,
+        describe_openai,
+        local_describer,
+    )
+
+    if provider:
+        if model:
+            sys.exit(
+                "docqa: --model names a local describer; leave out --provider"
+            )
+        load_dotenv(find_dotenv(usecwd=True))
+        if not has_key(provider):
+            sys.exit(
+                f"docqa: {KEYS[provider]} is not set; put it in a .env "
+                "file, or describe with the local model"
+            )
+        name = HOSTED[provider]
+        if provider == "google":
+            from google import genai
+
+            return name, describe_google(genai.Client(), name), False
+        if provider == "openai":
+            from openai import OpenAI
+
+            return name, describe_openai(OpenAI(), name), False
+        return name, describe_anthropic(Anthropic(), name), False
+    name = model or DESCRIBER
+    loaded: list[Callable[[Path], str]] = []
+
+    def describe(path: Path) -> str:
+        if not loaded:
+            loaded.append(local_describer(name))
+        return loaded[0](path)
+
+    return name, describe, True
+
+
+def read_picture_folder(folder: Path) -> list[Picture]:
+    """The pictures in the folder; stops when there are none."""
+    if not folder.is_dir():
+        sys.exit(f"docqa: {folder} is not a folder")
+    pictures = read_pictures(folder)
+    if not pictures:
+        sys.exit(f"docqa: {folder} holds no PNG, JPEG or WebP pictures")
+    return pictures
+
+
+def print_descriptions(options: argparse.Namespace) -> None:
+    """Describe every picture in the folder and print each description
+    under the picture's name and access."""
+    pictures = read_picture_folder(options.folder)
+    name, describe, keep = picture_describer(
+        options.folder, options.model, options.provider
+    )
+    written = descriptions(options.folder, pictures, name, describe, keep)
+    for picture in pictures:
+        print(f"{picture.name} ({picture.access})")
+        for line in written[picture.name].splitlines():
+            if line.strip():
+                print(
+                    textwrap.fill(
+                        line, 76, initial_indent="  ", subsequent_indent="  "
+                    )
+                )
+        print()
+    print(f"described by {name}")
+
+
+def picture_ranker(
+    options: argparse.Namespace, pictures: list[Picture]
+) -> Callable[[str, list[str]], list[Found]]:
+    """A function that ranks the pictures for a question and a reader's
+    groups, the --by way, with its --model."""
+    from docqa.embed import embed, embed_question, load_model
+
+    folder = options.folder
+    if options.by == "both":
+        if options.model:
+            sys.exit(
+                "docqa: --model picks the model of one way; leave it out "
+                "with --by both"
+            )
+        rankers = [
+            picture_ranker(
+                argparse.Namespace(**{**vars(options), "by": by}), pictures
+            )
+            for by in ("words", "space")
+        ]
+        return lambda question, groups: fuse_found(
+            [ranker(question, groups) for ranker in rankers]
+        )
+    if options.by == "space":
+        name = options.model or SPACE_MODEL
+        embed_pictures, embed_text = space_model(name)
+        vectors = space_vectors(folder, pictures, name, embed_pictures)
+        return lambda question, groups: rank(
+            embed_text(question), vectors, pictures, groups
+        )
+    describer, describe, keep = picture_describer(folder, options.model, None)
+    written = descriptions(folder, pictures, describer, describe, keep)
+    search_model = load_model()
+    texts = [written[picture.name] for picture in pictures]
+    vectors = dict(
+        zip(
+            [picture.name for picture in pictures],
+            embed(search_model, texts),
+            strict=True,
+        )
+    )
+    return lambda question, groups: rank(
+        embed_question(search_model, question), vectors, pictures, groups
+    )
+
+
+def print_picture_search(options: argparse.Namespace) -> None:
+    """Print the pictures closest to the question that the reader may
+    see, best first, each with its cosine similarity and access."""
+    pictures = read_picture_folder(options.folder)
+    ranked = picture_ranker(options, pictures)
+    found = ranked(options.question, READERS[options.reader])
+    for item in found[: options.top]:
+        picture = item.picture
+        print(f"{item.score:.3f}  {picture.name} ({picture.access})")
+    hidden = sum(p.access not in READERS[options.reader] for p in pictures)
+    print(
+        f"searched {len(pictures) - hidden} pictures by {options.by}; "
+        f"{hidden} only staff may see"
+    )
+
+
+def print_picture_scores(options: argparse.Namespace) -> None:
+    """Search for every case, as its reader, and print, for each kind of
+    question and in all, how often the right picture came first and in
+    the first three, and the mean reciprocal rank."""
+    pictures = read_picture_folder(options.folder)
+    try:
+        cases = load_picture_cases(options.cases)
+    except OSError as error:
+        sys.exit(f"docqa: cannot read {options.cases}: {error.strerror}")
+    except ValueError, KeyError, TypeError:
+        sys.exit(f"docqa: {options.cases} is not a file of picture cases")
+    names = {picture.name for picture in pictures}
+    for case in cases:
+        unknown = [name for name in case.pictures if name not in names]
+        if unknown:
+            sys.exit(
+                f"docqa: {options.cases} names a picture that is not in "
+                f"{options.folder}: {unknown[0]}"
+            )
+    ranked = picture_ranker(options, pictures)
+    results = [
+        (case, ranked(case.question, READERS[case.reader])) for case in cases
+    ]
+    places = [first_place(case, found) for case, found in results]
+    print(f"{'kind':<7}{'cases':>6}{'first':>7}{'top 3':>7}{'MRR':>7}")
+    kinds = sorted({case.kind for case in cases}, reverse=True)
+    for kind in [*kinds, "all"]:
+        kept = [
+            place
+            for case, place in zip(cases, places, strict=True)
+            if kind in ("all", case.kind)
+        ]
+        scores = picture_scores(kept)
+        print(
+            f"{kind:<7}{scores.cases:>6}{scores.first:>7}"
+            f"{scores.top_three:>7}{scores.mrr:>7.2f}"
+        )
+    print(
+        "first: the right picture came first; top 3: among the first "
+        "three; MRR: 1 / its place, averaged"
+    )
+    if options.misses:
+        for (case, found), place in zip(results, places, strict=True):
+            if place == 1:
+                continue
+            where = f"place {place}" if place else "not found"
+            print()
+            print(f"{case.kind}: {case.question}")
+            print(f"  wanted {', '.join(case.pictures)}: {where}")
+            print(f"  first: {found[0].picture.name} {found[0].score:.3f}")
+
+
 def print_places(options: argparse.Namespace) -> None:
     """Decide the place of every case's question, as staff ask it, and
     print for each right place how many went to the text, the tables and
@@ -4923,6 +5134,75 @@ def main() -> None:
         default=Path("../data") / LINKS_FILE,
         help="the file of checked links (default: ../data/links.csv)",
     )
+    pictures_parent = argparse.ArgumentParser(add_help=False)
+    pictures_parent.add_argument(
+        "folder", type=Path, help="the pictures' folder, such as ../pictures"
+    )
+    pictures_parent.add_argument(
+        "--by",
+        choices=WAYS,
+        default="words",
+        help="search the describer's descriptions with DocQA's embedding "
+        "model (words, the default), one shared space for pictures and "
+        "text (space), or both, merged by reciprocal rank fusion (both)",
+    )
+    pictures_parent.add_argument(
+        "--model",
+        help=f"the describer with --by words (default: {DESCRIBER}), or "
+        f"the shared-space model with --by space (default: {SPACE_MODEL})",
+    )
+    describe_command = commands.add_parser(
+        "describe",
+        help="let a vision-language model describe every picture, and "
+        "print what it wrote",
+    )
+    describe_command.add_argument(
+        "folder", type=Path, help="the pictures' folder, such as ../pictures"
+    )
+    describe_command.add_argument(
+        "--model",
+        help=f"the open-weight describer (default: {DESCRIBER})",
+    )
+    describe_command.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        help="describe with this provider's hosted model instead; its "
+        "descriptions are not saved",
+    )
+    picture_command = commands.add_parser(
+        "picture",
+        parents=[pictures_parent],
+        help="find the pictures that answer a question in words",
+    )
+    picture_command.add_argument("question", help="the question")
+    picture_command.add_argument(
+        "--reader",
+        choices=sorted(READERS),
+        default="customer",
+        help="who is asking (default: customer, who sees public pictures "
+        "only)",
+    )
+    picture_command.add_argument(
+        "--top",
+        type=int,
+        default=PICTURE_TOP,
+        help=f"how many pictures to show (default: {PICTURE_TOP})",
+    )
+    pictures_command = commands.add_parser(
+        "pictures",
+        parents=[pictures_parent],
+        help="search for every case in a file of picture questions, and "
+        "print how often the right picture came first and in the first "
+        "three",
+    )
+    pictures_command.add_argument(
+        "cases", type=Path, help="a file of picture questions"
+    )
+    pictures_command.add_argument(
+        "--misses",
+        action="store_true",
+        help="also print every case whose picture did not come first",
+    )
     places_command = commands.add_parser(
         "places",
         help="decide for every case whether its answer is in the text, the "
@@ -5457,6 +5737,18 @@ def main() -> None:
 
     if options.command == "links":
         print_links(options)
+        return
+
+    if options.command == "describe":
+        print_descriptions(options)
+        return
+
+    if options.command == "picture":
+        print_picture_search(options)
+        return
+
+    if options.command == "pictures":
+        print_picture_scores(options)
         return
 
     if options.command == "layouts":
