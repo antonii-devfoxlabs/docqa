@@ -197,6 +197,7 @@ def test_the_rows_become_one_more_passage_dated_today() -> None:
         ("several.json", TEXT),
         ("sql.json", TABLES),
         ("sql_held_out.json", TABLES),
+        ("links.json", TABLES),
         ("both.json", BOTH),
     ],
 )

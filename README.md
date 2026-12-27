@@ -2096,8 +2096,10 @@ writes.
 
 Some questions are not answered by any passage: "How many orders were
 returned last month?" needs a count over the shop's orders. `data/` holds
-three CSV files, written for the course: 357 orders placed from 1
-September to 30 November 2026, their 518 order lines, and 32 returns.
+four CSV files, written for the course: 357 orders placed from 1
+September to 30 November 2026, their 518 order lines, 32 returns, and
+the 4 links between a product and its maker (see "Questions that follow
+links" below).
 
 ```bash
 uv run docqa tables ../data
@@ -2106,10 +2108,11 @@ uv run docqa sqls ../evals/sql.json --local \
   --setting names --setting schema --setting notes --setting examples
 ```
 
-`docqa tables` makes the tables `orders`, `order_lines` and `returns` in
-the database of `compose.yaml` from `SCHEMA` in `src/docqa/tables.py`, and
-fills them from the CSV files, in one transaction. Run it again after the
-files change: it makes the tables again.
+`docqa tables` makes the tables `orders`, `order_lines`, `returns` and
+`links` in the database of `compose.yaml` from `SCHEMA` in
+`src/docqa/tables.py`, and fills them from the CSV files, in one
+transaction. Run it again after the files change: it makes the tables
+again.
 
 `docqa sql` is text-to-SQL (`src/docqa/sql.py`): a model reads the tables
 and writes one PostgreSQL query for the question, DocQA runs it, prints
@@ -2137,12 +2140,12 @@ It passes these walls, in order (`src/docqa/sql.py`):
 1. **The check** (`check_query`) reads the query with
    [sqlglot](https://github.com/tobymao/sqlglot) before PostgreSQL sees it:
    one statement, a `SELECT`, nothing that writes or locks, only the shop's
-   three tables (or names the query's own `WITH` makes) and only the
+   four tables (or names the query's own `WITH` makes) and only the
    functions in `ALLOWED_FUNCTIONS`. `pg_sleep`, `pg_tables` and
    `CURRENT_DATE` are refused: the prompt gives the day, so the server's
    clock would give a wrong answer.
 2. **The role.** The query runs as `docqa_reader`, a login role that may
-   only `SELECT` from `orders`, `order_lines` and `returns`. `docqa tables`
+   only `SELECT` from the four tables. `docqa tables`
    makes it if it is missing and grants it the tables again each time it
    makes them. On this computer its password is `docqa_reader`, like
    `compose.yaml`'s; on another server make the role with a password of its
@@ -2308,6 +2311,87 @@ from `docqa sql` above):
 The passages never cost a both question, and they cost the tables
 questions of two writers of three, DocQA's own among them. So the
 passages go only to a question placed in both.
+
+## Questions that follow links: `docqa links` and the `links` table
+
+"Which supplier makes the product that was returned most often?" takes
+two hops: the returns give the product, and a document says who makes
+it. No passage holds both, and no table said who makes what. A
+knowledge graph stores such links as triples, subject | relation |
+object; DocQA keeps the one kind it needs, `made by`, as a fourth
+table, `links`, filled from `data/links.csv`: the 4 links the
+documents state, checked by a person (the documents disagree on who
+makes the mugs, so a person decided).
+
+```bash
+uv run docqa tables ../data
+uv run docqa sql "Which supplier makes the product that was returned most often?" \
+  --local --today 2026-12-01
+uv run docqa sqls ../evals/links.json --local --misses
+```
+
+A query follows a link with a JOIN on `links.subject = product`.
+`evals/links.json` holds 10 cases written for the course, each a count
+over the tables and a `made by` link.
+
+```bash
+uv run docqa links ../documents --local
+```
+
+`docqa links` (`src/docqa/links.py`) does graph-based RAG's costly
+step for this one kind of link: a model reads every passage and writes
+one line per link, product | made by | maker, with the products listed
+in the instruction so it names them as `order_lines` does. Each link
+keeps its passage's file. Then each link is compared with
+`data/links.csv`: right, wrong, or no known maker, when no rule in
+`MAKERS` (a person's words for each maker) recognises the name. It
+prints how many names the model wrote for the 2 makers, the checked
+links it found and missed, how many links come from staff-only files,
+and any product the shop does not sell. `--local` reads with `LINKER`
+(Qwen3 4B Instruct) on this computer, replies saved beside the store;
+`--model` picks another local model. Without `--local`, `--provider
+anthropic` (the default), `google` or `openai` asks the hosted model in
+`HOSTED`, as for `docqa sql`.
+
+On 27 December 2026 (M2 Pro), the 134 passages:
+
+| Model | Links | Right | Wrong | No known maker | Checked found |
+| --- | --- | --- | --- | --- | --- |
+| Qwen3 4B Instruct 2507 | 12 | 7 | 1 | 4 | 4 of 4 |
+| Phi-4-mini-instruct | 15 | 4 | 5 | 6 | 4 of 4 |
+| Granite 4.2 3B | 14 | 4 | 2 | 8 | 3 of 4 |
+
+Every model linked products to Inês, the potter who speaks in
+`workshop-live-qa.md`, a name no rule knows. Phi-4-mini turned
+"Kilnworth does not make the Harbour range" into two links to
+Kilnworth, and gave Kilnworth the lamp shades. Granite wrote a file
+name and a sentence as makers, and missed the one link only the
+staff-only price list states. So the links table stays checked by a
+person, and `docqa links` is how a model-built graph would be measured
+before anyone trusted it.
+
+`docqa sqls ../evals/links.json` on 27 December 2026, right queries of
+10: Qwen3 4B Instruct 2507 5, Granite 4.2 3B 1, Phi-4-mini-instruct 0,
+Qwen3 1.7B 0. Qwen3 4B joined `links` on `subject` in every query; its
+misses counted cancelled orders, joined each return to every line of
+its order, or summed whole order totals. Phi-4-mini joined the product
+to `object`, the link the wrong way round, and the two smaller models
+wrote date ranges no question asked for. `docqa sql` answers the
+two-hop question above right, from a query that joins each return to
+every line of its order: a right answer from a wrong query, which is
+why `sqls` compares rows with the reference query's.
+
+The new table's lines are in every query prompt, so it changes the old
+questions too. Right queries of the 30 in `sql.json` and
+`sql_held_out.json`, before (lesson 2.11.1) and with `links`: Qwen3 4B
+24 and 22, Phi-4-mini 17 and 16, Granite 19 and 17.
+
+`docqa places ../evals/links.json` sends 5 of the 10 to the text, 4 to
+both and 1 to the tables (Qwen3 1.7B, sure at 0.5). Two rewordings of
+the tables line that name the makers put more tables questions in the
+tables but sent more both questions to the text: wrong places of 141
+rose from 15 to 27 and 20. So `PLACES` keeps its words, and staff ask
+link questions with `docqa sql`.
 
 ## Checks
 

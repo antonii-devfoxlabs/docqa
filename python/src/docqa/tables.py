@@ -1,5 +1,7 @@
 """The shop's orders, order lines and returns as tables in PostgreSQL, for
-questions that ask for a count or a total, not for a passage."""
+questions that ask for a count or a total, not for a passage, and the
+links between the things the documents name, so a query can follow
+them."""
 
 from pathlib import Path
 
@@ -40,11 +42,22 @@ CREATE TABLE returns (
     reason text NOT NULL,  -- 'broken', 'unwanted' or 'wrong item'
     refund numeric(7, 2) NOT NULL  -- in euros
 );
+-- Links the documents state between two things, checked by a person: one
+-- row per link, the edges of a small knowledge graph. Every link today is
+-- 'made by', from a product to its maker. A product no document names a
+-- maker for has no row.
+CREATE TABLE links (
+    subject text NOT NULL,  -- a product, as in order_lines
+    relation text NOT NULL,  -- 'made by'
+    -- the maker: 'the workshop in Portugal' or 'Kilnworth Ceramics'
+    object text NOT NULL,
+    source text NOT NULL  -- the document that states the link
+);
 """
 
 # The tables in the order they are filled: a row may point only at an
 # order that is already there.
-TABLES = ["orders", "order_lines", "returns"]
+TABLES = ["orders", "order_lines", "returns", "links"]
 
 
 def plain_schema(schema: str = SCHEMA) -> str:
@@ -99,7 +112,7 @@ def allow_reader(
     connection: psycopg.Connection, schema: str, reader: str
 ) -> None:
     """Make the reader's role if it is missing, and let it read the
-    shop's tables in schema: SELECT on these three, and nothing on any
+    shop's tables in schema: SELECT on these four, and nothing on any
     other table, the passages and their vectors included. A table made
     again has no grants, so every load gives them again."""
     login = conninfo_to_dict(reader)

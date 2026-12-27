@@ -61,7 +61,7 @@ def test_the_plain_schema_keeps_every_column_and_drops_every_note() -> None:
     assert "--" not in plain
     assert "status text NOT NULL," in plain
     assert "received_on date NOT NULL," in plain
-    assert plain.count("CREATE TABLE") == 3
+    assert plain.count("CREATE TABLE") == 4
     # A line that held only a note is gone, not left empty.
     assert "\n\n" not in plain.strip()
 
@@ -70,7 +70,7 @@ def test_each_setting_tells_the_model_more_about_the_tables() -> None:
     names, schema, notes, examples = (
         tables_text(setting) for setting in SQL_SETTINGS
     )
-    assert names == "Tables: orders, order_lines, returns"
+    assert names == "Tables: orders, order_lines, returns, links"
     assert "CREATE TABLE returns" in schema and "--" not in schema
     assert notes == SCHEMA.strip()
     assert examples.startswith(notes)
@@ -193,9 +193,9 @@ def shop(url: str) -> str:
 
 def test_the_tables_are_filled_from_their_csv_files(url: str) -> None:
     with psycopg.connect(url) as connection:
-        assert load_tables(connection, DATA) == [357, 518, 32]
+        assert load_tables(connection, DATA) == [357, 518, 32, 4]
         # A second load makes the tables again: the same rows, not twice.
-        assert load_tables(connection, DATA) == [357, 518, 32]
+        assert load_tables(connection, DATA) == [357, 518, 32, 4]
 
 
 def test_loading_never_drops_a_table_further_down_the_search_path(
@@ -286,7 +286,9 @@ def test_an_empty_query_fails_instead_of_returning_no_rows(shop: str) -> None:
     assert result.error == "the model wrote no query"
 
 
-@pytest.mark.parametrize("name", ["sql.json", "sql_held_out.json"])
+@pytest.mark.parametrize(
+    "name", ["sql.json", "sql_held_out.json", "links.json"]
+)
 def test_every_reference_query_runs_and_returns_one_row(
     shop: str, name: str
 ) -> None:
@@ -463,7 +465,9 @@ def test_the_check_lets_a_query_that_only_reads_the_shop_through(
     assert check_query(query) is None
 
 
-@pytest.mark.parametrize("name", ["sql.json", "sql_held_out.json"])
+@pytest.mark.parametrize(
+    "name", ["sql.json", "sql_held_out.json", "links.json"]
+)
 def test_every_reference_query_and_example_passes_the_check(
     name: str,
 ) -> None:
@@ -570,7 +574,9 @@ def test_a_comment_at_the_end_never_hides_the_bracket(shop: str) -> None:
     assert result.rows == [(357,)]
 
 
-@pytest.mark.parametrize("name", ["sql.json", "sql_held_out.json"])
+@pytest.mark.parametrize(
+    "name", ["sql.json", "sql_held_out.json", "links.json"]
+)
 def test_the_walls_keep_every_reference_querys_rows(
     shop: str, name: str
 ) -> None:
@@ -930,8 +936,8 @@ def test_docqa_tables_prints_the_rows_of_each_table(
     run(monkeypatch, "tables", str(DATA))
     assert capsys.readouterr().out == "".join(
         f"{table}: {rows} rows\n"
-        for table, rows in zip(TABLES, [357, 518, 32], strict=True)
-    ) + (f"{READER} may read: orders, order_lines, returns\n")
+        for table, rows in zip(TABLES, [357, 518, 32, 4], strict=True)
+    ) + (f"{READER} may read: orders, order_lines, returns, links\n")
 
 
 def test_docqa_sql_says_which_wall_stopped_the_query(

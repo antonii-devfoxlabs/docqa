@@ -1,0 +1,25 @@
+{
+ "today": "2026-12-01",
+ "cases": [
+  {"question": "Who makes the product that was returned most often?",
+   "sql": "SELECT object FROM links WHERE relation = 'made by' AND subject = (SELECT product FROM returns GROUP BY product ORDER BY count(*) DESC LIMIT 1)"},
+  {"question": "Which maker's products came back in the most returns?",
+   "sql": "SELECT k.object FROM returns r JOIN links k ON k.subject = r.product AND k.relation = 'made by' GROUP BY k.object ORDER BY count(*) DESC LIMIT 1"},
+  {"question": "How many items made by Kilnworth Ceramics were sold?",
+   "sql": "SELECT sum(l.quantity) FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN links k ON k.subject = l.product AND k.relation = 'made by' WHERE k.object = 'Kilnworth Ceramics' AND o.status <> 'cancelled'"},
+  {"question": "How much was refunded for products made by the workshop in Portugal?",
+   "sql": "SELECT sum(r.refund) FROM returns r JOIN links k ON k.subject = r.product AND k.relation = 'made by' WHERE k.object = 'the workshop in Portugal'"},
+  {"question": "How many orders included something made by Kilnworth Ceramics?",
+   "sql": "SELECT count(DISTINCT l.order_id) FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN links k ON k.subject = l.product AND k.relation = 'made by' WHERE k.object = 'Kilnworth Ceramics' AND o.status <> 'cancelled'"},
+  {"question": "How many returned items are of products with no known maker?",
+   "sql": "SELECT sum(r.quantity) FROM returns r WHERE r.product NOT IN (SELECT subject FROM links WHERE relation = 'made by')"},
+  {"question": "How many items made by the workshop in Portugal came back broken?",
+   "sql": "SELECT sum(r.quantity) FROM returns r JOIN links k ON k.subject = r.product AND k.relation = 'made by' WHERE k.object = 'the workshop in Portugal' AND r.reason = 'broken'"},
+  {"question": "Whose products sold the most items in November 2026?",
+   "sql": "SELECT k.object FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN links k ON k.subject = l.product AND k.relation = 'made by' WHERE o.status <> 'cancelled' AND o.placed_on >= '2026-11-01' AND o.placed_on < '2026-12-01' GROUP BY k.object ORDER BY sum(l.quantity) DESC LIMIT 1"},
+  {"question": "How much did orders to Germany pay for items made by Kilnworth Ceramics?",
+   "sql": "SELECT sum(l.quantity * l.price) FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN links k ON k.subject = l.product AND k.relation = 'made by' WHERE k.object = 'Kilnworth Ceramics' AND o.country = 'Germany' AND o.status <> 'cancelled'"},
+  {"question": "Which product made by the workshop in Portugal was never returned?",
+   "sql": "SELECT k.subject FROM links k WHERE k.relation = 'made by' AND k.object = 'the workshop in Portugal' AND k.subject NOT IN (SELECT product FROM returns)"}
+ ]
+}

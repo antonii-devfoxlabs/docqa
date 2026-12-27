@@ -100,6 +100,19 @@ from docqa.ingest import (
     without_duplicates,
 )
 from docqa.judge import JUDGE, STYLES, Judgement
+from docqa.links import (
+    LINK_TOKENS,
+    LINKER,
+    LINKS_FILE,
+    UNKNOWN,
+    WRONG,
+    Link,
+    link_verdict,
+    propose_links,
+    read_link_file,
+    score_links,
+)
+from docqa.links import RIGHT as LINK_RIGHT
 from docqa.pairwise import BothOrders, Comparison
 from docqa.parents import children, nearest_parents
 from docqa.providers import (
@@ -3692,6 +3705,90 @@ def place_order(text: str) -> list[str]:
     return order
 
 
+def print_links(options: argparse.Namespace) -> None:
+    """Let a model read every passage and propose the links each states,
+    product | made by | maker; print each link with its file and how it
+    compares with the checked file, then the counts: how long it took,
+    how many names it wrote for the makers, the checked links it found
+    and missed, and how many links come from files only staff may
+    read."""
+    answer, finish = link_reader(options)
+    passages = read_store(options.folder)
+    access = {passage.source: passage.meta.access for passage in passages}
+    checked = read_link_file(options.links)
+    proposed = propose_links(passages, answer)
+    finish()
+    for link in proposed.links:
+        print(f"{link_verdict(link, checked):<15}{link_text(link)}")
+    minutes, seconds = divmod(round(proposed.seconds), 60)
+    print()
+    print(
+        f"{len(passages)} passages, {len(proposed.links)} links proposed "
+        f"in {minutes} min {seconds} s"
+    )
+    score = score_links(proposed.links, checked)
+    print(f"names written for the makers: {score.names}")
+    counts = score.counts
+    print(
+        f"right {counts[LINK_RIGHT]}, wrong {counts[WRONG]}, "
+        f"no known maker {counts[UNKNOWN]}"
+    )
+    print(f"checked links found: {len(score.found)} of {len(checked)}")
+    for link in score.missed:
+        print(f"  missed: {link_text(link)}")
+    staff = sum(
+        access.get(link.source) != "public" for link in proposed.links
+    )
+    print(f"from files only staff may read: {staff}")
+    if proposed.unknown:
+        names = ", ".join(proposed.unknown)
+        print(f"products the shop does not sell: {names}")
+
+
+def link_reader(
+    options: argparse.Namespace,
+) -> tuple[Callable[[str], str], Callable[[], None]]:
+    """A function that sends one passage's prompt to the model that reads
+    the links and returns its reply, and one to call when every passage is
+    read: the --provider's hosted model through its own SDK, or with
+    --local, the open-weight model on this computer, whose replies are
+    saved beside the store."""
+    if options.local:
+        if options.provider:
+            sys.exit(
+                "docqa: --provider picks a hosted model; leave out --local"
+            )
+        saved = Answerer(options.folder, options.model or LINKER)
+        asked = 0
+
+        def answer(prompt: str) -> str:
+            nonlocal asked
+            reply = saved.answer("", prompt, LINK_TOKENS)
+            asked += 1
+            # A long run keeps what it has: the replies are saved every 20.
+            if asked % 20 == 0:
+                saved.save()
+            return reply
+
+        return answer, saved.unload
+    if options.model:
+        sys.exit("docqa: --model names a local model; add --local")
+    asker = hosted_asker(
+        options.provider or "anthropic", "propose the links with --local"
+    )
+    # As with queries, a hosted model's thinking counts against the limit.
+    return lambda prompt: asker("", prompt, max(LINK_TOKENS, 1000)), (
+        lambda: None
+    )
+
+
+def link_text(link: Link) -> str:
+    """One link on one line, with the file that states it."""
+    return (
+        f"{link.subject} | {link.relation} | {link.object}  ({link.source})"
+    )
+
+
 def print_places(options: argparse.Namespace) -> None:
     """Decide the place of every case's question, as staff ask it, and
     print for each right place how many went to the text, the tables and
@@ -4796,6 +4893,36 @@ def main() -> None:
             help="the documents' folder, where local replies are saved "
             "(default: ../documents)",
         )
+    links_command = commands.add_parser(
+        "links",
+        help="let a model read every passage and propose which product is "
+        "made by whom, and compare its links with the checked ones",
+    )
+    links_command.add_argument(
+        "folder", type=Path, help="the documents' folder, ingested"
+    )
+    links_command.add_argument(
+        "--local",
+        action="store_true",
+        help="read with an open-weight model on this computer, not a "
+        "hosted one",
+    )
+    links_command.add_argument(
+        "--model",
+        help=f"with --local: the model that reads (default: {LINKER})",
+    )
+    links_command.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        help="without --local: the hosted model's provider (default: "
+        "anthropic)",
+    )
+    links_command.add_argument(
+        "--links",
+        type=Path,
+        default=Path("../data") / LINKS_FILE,
+        help="the file of checked links (default: ../data/links.csv)",
+    )
     places_command = commands.add_parser(
         "places",
         help="decide for every case whether its answer is in the text, the "
@@ -5326,6 +5453,10 @@ def main() -> None:
 
     if options.command == "places":
         print_places(options)
+        return
+
+    if options.command == "links":
+        print_links(options)
         return
 
     if options.command == "layouts":
