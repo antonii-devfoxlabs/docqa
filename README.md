@@ -2409,10 +2409,12 @@ says what the picture shows.
 
 - **One shared space** (`--by space`): a model with an image half and
   a text half puts a picture and a sentence about it close together.
-  `SPACE_MODEL` is LAION's CLIP ViT-B/32 (MIT), loaded with
-  sentence-transformers; `--model google/siglip2-base-patch16-224`
-  picks SigLIP 2 (Apache 2.0).
-- **Describe, then embed** (`--by words`, the default): a
+  `SPACE_MODEL` is Google's SigLIP 2 base at 512 pixels (Apache 2.0),
+  loaded with sentence-transformers; its questions are padded to 64
+  tokens, as it was trained (`SIGLIP_TEXT`). `--model` picks another,
+  such as LAION's CLIP ViT-B/32 (MIT),
+  `laion/CLIP-ViT-B-32-laion2B-s34B-b79K`.
+- **Describe, then embed** (`--by descriptions`, the default): a
   vision-language model, `DESCRIBER` (Qwen3-VL 2B Instruct, Apache
   2.0), writes one or two sentences and the printed words of each
   picture, and E5 searches the descriptions as it searches passages.
@@ -2436,7 +2438,9 @@ them, a changed one is read again, and a change to `INSTRUCTION`,
 access filter runs before the ranking, so a staff picture takes no
 place in a customer's results. `docqa describe --provider anthropic`
 (or `google`, `openai`) describes with the hosted model in `HOSTED`;
-its descriptions are not saved. Qwen3-VL needs `torchvision`, a
+its descriptions are not saved. `docqa picture` and `docqa pictures`
+take the same `--provider` with `--by descriptions`, and describe every
+picture again on each run. Qwen3-VL needs `torchvision`, a
 dependency since this lesson; SmolVLM2 also needs `num2words`, so run
 it with `uv run --with num2words docqa ...`.
 
@@ -2447,15 +2451,18 @@ searches):
 | Way and model | Words | Look | All | Time |
 | --- | --- | --- | --- | --- |
 | space, LAION CLIP B/32 | 0.70 | 0.52 | 0.59 | 14 s |
-| space, SigLIP 2 base 224 | 0.19 | 0.29 | 0.25 | 15 s |
-| space, SigLIP 2 base 512 | 0.24 | 0.28 | 0.27 | 17 s |
-| words, Qwen3-VL 2B Instruct | 0.93 | 0.60 | 0.72 | 233 s |
-| words, Granite Vision 3.3 2B | 0.81 | 0.66 | 0.71 | 355 s |
-| words, SmolVLM2 2.2B Instruct | 0.55 | 0.44 | 0.48 | 1409 s |
-| both, CLIP and Qwen3-VL | 0.84 | 0.52 | 0.64 | |
+| space, SigLIP 2 base 224 | 0.78 | 0.62 | 0.68 | 15 s |
+| space, SigLIP 2 base 512 | 0.83 | 0.66 | 0.72 | 14 s |
+| descriptions, Qwen3-VL 2B Instruct | 0.93 | 0.60 | 0.72 | 233 s |
+| descriptions, Granite Vision 3.3 2B | 0.81 | 0.66 | 0.71 | 355 s |
+| descriptions, SmolVLM2 2.2B Instruct | 0.55 | 0.44 | 0.48 | 1409 s |
+| both, SigLIP 2 512 and Qwen3-VL | 0.93 | 0.63 | 0.74 | |
 
-Descriptions win on questions that use the printed words; look
-questions stay hard for every model. Qwen3-VL called the dishwasher
+Descriptions win on questions that use the printed words; SigLIP 2 at
+512 pixels is level with the best describer over every case, best on
+look questions, and about 15 times faster; look questions stay hard
+for every model. Padded only to the longest question, SigLIP 2 scored
+0.25: the padding is part of the model. Qwen3-VL called the dishwasher
 symbol a washing machine and the crossed-out flame a water droplet,
 and wrote "coffee" on a drawing of two mugs with no words; Granite
 Vision named the flame and the two mug sizes, and called most drawings

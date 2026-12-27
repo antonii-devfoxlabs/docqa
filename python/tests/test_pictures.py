@@ -17,7 +17,10 @@ from docqa import embed as embed_module
 from docqa import pictures as pictures_module
 from docqa.cli import main
 from docqa.pictures import (
+    CLIP,
     INSTRUCTION,
+    SIGLIP,
+    SIGLIP_TEXT,
     Found,
     Picture,
     PictureCase,
@@ -32,6 +35,7 @@ from docqa.pictures import (
     picture_scores,
     rank,
     read_pictures,
+    space_model,
     space_vectors,
 )
 from docqa.providers import HOSTED
@@ -516,13 +520,15 @@ def test_docqa_picture_hides_staff_pictures_from_a_customer(
     out = capsys.readouterr().out
     assert "stock-levels.png" not in out
     assert out.endswith(
-        "searched 22 pictures by words; 4 only staff may see\n"
+        "searched 22 pictures by descriptions; 4 only staff may see\n"
     )
     monkeypatch.setattr("sys.argv", [*arguments, "--reader", "staff"])
     main()
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].endswith("  stock-levels.png (staff)")
-    assert lines[-1] == "searched 26 pictures by words; 0 only staff may see"
+    assert lines[-1] == (
+        "searched 26 pictures by descriptions; 0 only staff may see"
+    )
     assert len(lines) == 4
 
 
@@ -545,7 +551,7 @@ def test_docqa_picture_by_the_shared_space(
     assert fake_models == []
     vectors = pictures / ".docqa" / "pictures" / "vectors"
     assert [path.name for path in vectors.iterdir()] == [
-        "laion--CLIP-ViT-B-32-laion2B-s34B-b79K.json"
+        "google--siglip2-base-patch16-512.json"
     ]
 
 
@@ -656,3 +662,84 @@ def test_docqa_picture_by_both_ways(
         "docqa: --model picks the model of one way; leave it out with "
         "--by both"
     )
+
+
+def test_docqa_pictures_describes_with_a_provider(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    pictures: Path,
+    tmp_path: Path,
+    fake_models: list[str],
+) -> None:
+    # The hosted describer is named with --provider; --model would load
+    # an open-weight model of that name.
+    cases = tmp_path / "cases.json"
+    cases.write_text(
+        '[{"question": "Show me the sign in page", "kind": "words",'
+        ' "pictures": ["sign-in.png"]}]',
+        encoding="utf-8",
+    )
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setattr("docqa.cli.load_dotenv", lambda *args: None)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
+    monkeypatch.setattr("docqa.cli.Anthropic", lambda: anthropic_client(sent))
+    arguments = ["docqa", "pictures", str(pictures), str(cases)]
+    monkeypatch.setattr("sys.argv", [*arguments, "--provider", "anthropic"])
+    main()
+    assert capsys.readouterr().out.startswith(
+        "kind    cases  first  top 3    MRR\nwords       1"
+    )
+    assert len(sent) == 26
+    assert fake_models == []
+    assert not (pictures / ".docqa").exists()
+    monkeypatch.setattr(
+        "sys.argv",
+        [*arguments, "--provider", "anthropic", "--by", "space"],
+    )
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert stopped.value.code == (
+        "docqa: --provider picks a hosted describer; use it with "
+        "--by descriptions"
+    )
+
+
+class RecordingSpaceModel:
+    """Stands in for a shared-space model and keeps what each encode was
+    asked to do with its text."""
+
+    asked: list[dict[str, Any]] = []
+
+    def __init__(self, model_name: str) -> None:
+        self.model_name = model_name
+
+    def encode(
+        self, inputs: list[Any], processing_kwargs: dict[str, Any]
+    ) -> list[list[float]]:
+        RecordingSpaceModel.asked.append(processing_kwargs)
+        return [[3.0, 4.0] for _ in inputs]
+
+
+@pytest.mark.parametrize(
+    ("model_name", "padding"),
+    [(SIGLIP, SIGLIP_TEXT), (CLIP, {})],
+)
+def test_space_model_pads_a_siglip_question_to_64_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+    model_name: str,
+    padding: dict[str, Any],
+) -> None:
+    # SigLIP was trained on questions padded to 64 tokens; padded to the
+    # longest input only, its questions missed the pictures (MRR 0.25).
+    RecordingSpaceModel.asked = []
+    monkeypatch.setattr(
+        "sentence_transformers.SentenceTransformer", RecordingSpaceModel
+    )
+    _, embed_question = space_model(model_name)
+    assert embed_question("Which colours?") == [0.6, 0.8]
+    assert RecordingSpaceModel.asked == [padding]
+    assert SIGLIP_TEXT["text"] == {
+        "padding": "max_length",
+        "max_length": 64,
+        "truncation": True,
+    }

@@ -3806,7 +3806,7 @@ def link_text(link: Link) -> str:
 
 
 # The two ways a question in words finds a picture.
-WAYS = ("words", "space", "both")
+WAYS = ("descriptions", "space", "both")
 
 
 def picture_describer(
@@ -3894,6 +3894,11 @@ def picture_ranker(
     from docqa.embed import embed, embed_question, load_model
 
     folder = options.folder
+    if options.provider and options.by != "descriptions":
+        sys.exit(
+            "docqa: --provider picks a hosted describer; use it with "
+            "--by descriptions"
+        )
     if options.by == "both":
         if options.model:
             sys.exit(
@@ -3904,7 +3909,7 @@ def picture_ranker(
             picture_ranker(
                 argparse.Namespace(**{**vars(options), "by": by}), pictures
             )
-            for by in ("words", "space")
+            for by in ("descriptions", "space")
         ]
         return lambda question, groups: fuse_found(
             [ranker(question, groups) for ranker in rankers]
@@ -3916,7 +3921,9 @@ def picture_ranker(
         return lambda question, groups: rank(
             embed_text(question), vectors, pictures, groups
         )
-    describer, describe, keep = picture_describer(folder, options.model, None)
+    describer, describe, keep = picture_describer(
+        folder, options.model, options.provider
+    )
     written = descriptions(folder, pictures, describer, describe, keep)
     search_model = load_model()
     texts = [written[picture.name] for picture in pictures]
@@ -5141,15 +5148,22 @@ def main() -> None:
     pictures_parent.add_argument(
         "--by",
         choices=WAYS,
-        default="words",
+        default="descriptions",
         help="search the describer's descriptions with DocQA's embedding "
-        "model (words, the default), one shared space for pictures and "
-        "text (space), or both, merged by reciprocal rank fusion (both)",
+        "model (descriptions, the default), one shared space for pictures "
+        "and text (space), or both, merged by reciprocal rank fusion (both)",
     )
     pictures_parent.add_argument(
         "--model",
-        help=f"the describer with --by words (default: {DESCRIBER}), or "
-        f"the shared-space model with --by space (default: {SPACE_MODEL})",
+        help="the describer with --by descriptions (default: "
+        f"{DESCRIBER}), or the shared-space model with --by space "
+        f"(default: {SPACE_MODEL})",
+    )
+    pictures_parent.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        help="with --by descriptions, describe with this provider's hosted "
+        "model; its descriptions are not saved, so every run asks again",
     )
     describe_command = commands.add_parser(
         "describe",

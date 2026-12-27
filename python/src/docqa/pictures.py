@@ -1,7 +1,7 @@
 """Pictures found by a question in words: the help centre's screenshots and
 drawings, searched two ways. In one shared space, where a model with an
 image half and a text half puts a picture and a sentence about it close
-together. Or by words: a vision-language model writes a description of
+together. Or by descriptions: a vision-language model writes a description of
 each picture, and DocQA's own embedding model searches the descriptions as
 it searches passages."""
 
@@ -35,15 +35,24 @@ FORMATS = {
 # The shared space: LAION's open CLIP, trained by LAION on two billion
 # picture and caption pairs (MIT licence), and Google's SigLIP 2 (Apache
 # 2.0). Both have an image half and a text half that put a picture and a
-# caption of it close together.
+# caption of it close together. SigLIP 2 at 512 pixels found the most on
+# DocQA's pictures (MRR 0.72, against CLIP's 0.59) and is the default.
 CLIP = "laion/CLIP-ViT-B-32-laion2B-s34B-b79K"
-SIGLIP = "google/siglip2-base-patch16-224"
-SPACE_MODEL = CLIP
+SIGLIP = "google/siglip2-base-patch16-512"
+SPACE_MODEL = SIGLIP
+# SigLIP was trained on questions padded to 64 tokens. Padded only to the
+# longest question, as sentence-transformers does by default, its text
+# vectors land far from the pictures: on DocQA's cases MRR fell from 0.68
+# to 0.25. CLIP needs no such padding.
+SIGLIP_TEXT = {
+    "text": {"padding": "max_length", "max_length": 64, "truncation": True}
+}
 
 # The describer, a vision-language model that reads a picture and writes
 # about it: Qwen3-VL 2B Instruct (Apache 2.0). Of the three measured on
-# DocQA's pictures, it found the most by the words printed on them, tied
-# with Granite Vision 3.3 in all, and described them fastest.
+# DocQA's pictures, it found the most by the words printed on them, about
+# level with Granite Vision 3.3 over every case (MRR 0.72 and 0.71), and
+# described them fastest.
 DESCRIBER = "Qwen/Qwen3-VL-2B-Instruct"
 # Granite Vision gives garbled text in four-byte numbers on the chip's
 # graphics part and runs out of memory there; two bytes a weight is fine.
@@ -148,7 +157,8 @@ QuestionEmbedder = Callable[[str], list[float]]
 def space_model(model_name: str) -> tuple[Embedder, QuestionEmbedder]:
     """A shared-space model's two halves: one turns pictures into vectors,
     the other a question, both set to length 1."""
-    # Imported here, so a search by words never loads the image model.
+    # Imported here, so a search of the descriptions never loads the image
+    # model.
     from sentence_transformers import SentenceTransformer
 
     # transformers 5.27 checks SigLIP's token ids against a default
@@ -162,11 +172,16 @@ def space_model(model_name: str) -> tuple[Embedder, QuestionEmbedder]:
     def pictures(paths: list[Path]) -> list[list[float]]:
         images = [open_picture(path) for path in paths]
         vectors = model.encode(images)
-        return [normalize([float(x) for x in vector]) for vector in vectors]
+        return [
+            normalize([float(value) for value in vector])
+            for vector in vectors
+        ]
+
+    text_options = SIGLIP_TEXT if "siglip" in model_name.lower() else {}
 
     def question(text: str) -> list[float]:
-        vector = model.encode([text])[0]
-        return normalize([float(x) for x in vector])
+        vector = model.encode([text], processing_kwargs=text_options)[0]
+        return normalize([float(value) for value in vector])
 
     return pictures, question
 
@@ -183,14 +198,26 @@ def space_vectors(
     path = model_file(folder, "vectors", model_name)
     made_by = {"version": VERSION, "model": model_name}
     saved = load_saved(path, made_by)
-    missing = [p for p in pictures if p.fingerprint not in saved]
+    missing = [
+        picture for picture in pictures if picture.fingerprint not in saved
+    ]
     if missing:
-        vectors = embed_pictures([folder / p.name for p in missing])
+        vectors = embed_pictures(
+            [folder / picture.name for picture in missing]
+        )
         for picture, vector in zip(missing, vectors, strict=True):
             saved[picture.fingerprint] = vector
-        kept = {p.fingerprint for p in pictures}
-        save(path, made_by, {k: v for k, v in saved.items() if k in kept})
-    return {p.name: saved[p.fingerprint] for p in pictures}
+        kept = {picture.fingerprint for picture in pictures}
+        save(
+            path,
+            made_by,
+            {
+                fingerprint: value
+                for fingerprint, value in saved.items()
+                if fingerprint in kept
+            },
+        )
+    return {picture.name: saved[picture.fingerprint] for picture in pictures}
 
 
 # A picture's path in, its description out.
@@ -198,9 +225,11 @@ Describer = Callable[[Path], str]
 
 
 def local_describer(name: str = DESCRIBER) -> Describer:
-    """An open-weight vision-language model on this computer, on the
-    chip's graphics part when there is one. Greedy decoding: on one
-    computer, the same picture always gets the same description."""
+    """An open-weight vision-language model on this computer: on a Mac's
+    graphics chip (Metal, which PyTorch calls mps), and on the processor
+    elsewhere, as DocQA's PyTorch on Linux and Windows is the CPU build.
+    Greedy decoding: on one computer, the same picture always gets the
+    same description."""
     # Imported here, so the tests, which describe nothing, never load it.
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
@@ -349,13 +378,23 @@ def descriptions(
         "tokens": DESCRIPTION_TOKENS,
     }
     saved = load_saved(path, made_by) if keep else {}
-    missing = [p for p in pictures if p.fingerprint not in saved]
+    missing = [
+        picture for picture in pictures if picture.fingerprint not in saved
+    ]
     for picture in missing:
         saved[picture.fingerprint] = describe(folder / picture.name)
     if missing and keep:
-        kept = {p.fingerprint for p in pictures}
-        save(path, made_by, {k: v for k, v in saved.items() if k in kept})
-    return {p.name: saved[p.fingerprint] for p in pictures}
+        kept = {picture.fingerprint for picture in pictures}
+        save(
+            path,
+            made_by,
+            {
+                fingerprint: value
+                for fingerprint, value in saved.items()
+                if fingerprint in kept
+            },
+        )
+    return {picture.name: saved[picture.fingerprint] for picture in pictures}
 
 
 def rank(
@@ -367,8 +406,11 @@ def rank(
     """The pictures the reader's groups may read, closest to the question
     first. The access filter comes before the ranking, as in every DocQA
     search, so a picture the reader may not see takes no place."""
-    allowed = [p for p in pictures if p.access in groups]
-    found = [Found(p, dot(question, vectors[p.name])) for p in allowed]
+    allowed = [picture for picture in pictures if picture.access in groups]
+    found = [
+        Found(picture, dot(question, vectors[picture.name]))
+        for picture in allowed
+    ]
     return sorted(found, key=lambda item: item.score, reverse=True)
 
 
