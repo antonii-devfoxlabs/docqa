@@ -44,10 +44,10 @@ export function callDocqa(
 }
 
 /** Opens one of DocQA's streams, such as POST /ask/stream, signed in
- * with the server's token. It has no time limit: an answer may take
- * minutes, DocQA sends its status at once and a ping every 15 seconds.
- * The request stops when leaving fires, the browser's own request
- * signal, so DocQA stops the model when the reader leaves. */
+ * with the server's token. No time limit: an answer may take minutes,
+ * and DocQA sends its status within 15 seconds, then a ping every 15.
+ * leaving is the browser's own request signal: when it fires, this
+ * request stops, even before DocQA has sent its status. */
 export function streamDocqa(
   path: string,
   init: RequestInit,
