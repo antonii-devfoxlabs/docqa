@@ -135,6 +135,25 @@ test("a missing key is a 503 that names the variable", async () => {
   }
 });
 
+test("a provider name that does not exist is a 503 that names it", async () => {
+  sentBodies = [];
+  const provider = process.env.SUGGEST_PROVIDER;
+  process.env.SUGGEST_PROVIDER = "openia";
+  try {
+    const response = await POST(
+      suggestFromBrowser({ question: "Why?", answer: "Because." }),
+    );
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      detail:
+        "SUGGEST_PROVIDER is openia: use anthropic, google, local or openai",
+    });
+  } finally {
+    process.env.SUGGEST_PROVIDER = provider;
+  }
+  assert.equal(sentBodies.length, 0);
+});
+
 test("a provider's refusal becomes a 502 with the reason", async () => {
   reply = { status: 400, text: "The model does not exist" };
   const response = await POST(

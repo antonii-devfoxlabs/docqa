@@ -10,6 +10,7 @@ import {
   missingKey,
   suggester,
 } from "../../../lib/suggesters.ts";
+import type { Provider } from "../../../lib/suggesters.ts";
 
 /** A reply in DocQA's shape, {"detail": "a sentence"}, so the page reads
  * this route's refusals with the same problemText. */
@@ -53,7 +54,15 @@ export async function POST(request: Request): Promise<Response> {
         `answer at most ${ANSWER_LIMIT}`,
     );
   }
-  const provider = chosenProvider();
+  let provider: Provider;
+  try {
+    provider = chosenProvider();
+  } catch (error) {
+    // A wrong SUGGEST_PROVIDER is the server's setting, not the
+    // browser's fault: say which value is wrong instead of a bare 500.
+    const reason = error instanceof Error ? error.message : String(error);
+    return refusal(503, reason);
+  }
   const key = missingKey(provider);
   if (key !== undefined) {
     return refusal(503, `${key} is not set on the page's server`);
