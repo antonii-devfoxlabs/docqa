@@ -2758,6 +2758,11 @@ starts. A streamed answer that broke off or whose client left is not
 kept; a kept answer streams as `passages`, one `token` holding the whole
 answer, and `done`. `docqa stream` prints `Cached: yes` or `no`.
 
+`incoming/lamp-shades-new.md` is a newer version of
+`documents/lamp-shades.md`, written for this course (linen shades now
+have a damp-proof coating): copy it over `documents/lamp-shades.md`
+and send `POST /ingest` to watch the customers' kept answers go.
+
 ## Checks
 
 ```bash

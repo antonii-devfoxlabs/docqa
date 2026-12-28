@@ -1021,7 +1021,7 @@ def test_docqa_stream_prints_the_answer_then_its_timings(
     again = capsys.readouterr().out.splitlines()
     assert again[0] == lines[0]
     assert again[3] == "Cached:      yes"
-    assert again[6].split()[3] == "(1"
+    assert again[6].split()[3:] == ["(1", "piece)"]
 
 
 def test_docqa_stream_shows_the_server_s_refusal(

@@ -347,7 +347,10 @@ def stream(url: str, question: str, model: str, token: str) -> None:
     print(f"Cached:      {'yes' if finished['cached'] else 'no'}")
     print(f"Passages:    {seconds(timings.passages)}")
     print(f"First token: {seconds(timings.first_token)}")
-    print(f"Whole:       {seconds(timings.whole)} ({timings.pieces} pieces)")
+    pieces = "piece" if timings.pieces == 1 else "pieces"
+    print(
+        f"Whole:       {seconds(timings.whole)} ({timings.pieces} {pieces})"
+    )
 
 
 def read_store(folder: Path) -> list[Passage]:
