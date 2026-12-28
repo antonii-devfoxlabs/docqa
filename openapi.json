@@ -1,0 +1,1123 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DocQA",
+    "summary": "Answers questions from a set of documents, with sources.",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "description": "Says the server runs. The one route that needs no token.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "summary": "Me",
+        "description": "Who the server takes you to be, from your token.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, another scheme, or an unknown or ended token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/documents": {
+      "get": {
+        "summary": "List Documents",
+        "description": "Every document you may read.",
+        "operationId": "list_documents",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Document"
+                  },
+                  "type": "array",
+                  "title": "Response List Documents"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, another scheme, or an unknown or ended token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/documents/{name}": {
+      "get": {
+        "summary": "Get Document",
+        "description": "One document you may read, by its file name.",
+        "operationId": "get_document",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, another scheme, or an unknown or ended token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such document, or one you may not read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ingest": {
+      "post": {
+        "summary": "Ingest",
+        "description": "Start reading new and changed files, in a background job.",
+        "operationId": "ingest",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "headers": {
+              "Location": {
+                "description": "Where to ask how far the job has come.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, another scheme, or an unknown or ended token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but only staff may do this.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/jobs/{job_id}": {
+      "get": {
+        "summary": "Get Job",
+        "description": "Where an ingest job is, and what it did, as you may see it.",
+        "operationId": "get_job",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, another scheme, or an unknown or ended token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search": {
+      "post": {
+        "summary": "Search",
+        "description": "The passages you may read that best match the question.",
+        "operationId": "search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, another scheme, or an unknown or ended token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/ask": {
+      "post": {
+        "summary": "Ask",
+        "description": "An answer from the passages you may read, with its sources.",
+        "operationId": "ask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, another scheme, or an unknown or ended token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A hosted model whose key the server does not have.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/ask/stream": {
+      "post": {
+        "summary": "Ask Stream",
+        "description": "The answer of POST /ask, piece by piece, as the model writes it.",
+        "operationId": "ask_stream",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Server-sent events: passages, each token, then done, or error if the answer breaks off.",
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "oneOf": [
+                    {
+                      "title": "passages",
+                      "properties": {
+                        "event": {
+                          "const": "passages"
+                        },
+                        "data": {
+                          "type": "string",
+                          "contentMediaType": "application/json",
+                          "contentSchema": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/components/schemas/Hit"
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "event",
+                        "data"
+                      ]
+                    },
+                    {
+                      "title": "token",
+                      "properties": {
+                        "event": {
+                          "const": "token"
+                        },
+                        "data": {
+                          "type": "string",
+                          "contentMediaType": "application/json",
+                          "contentSchema": {
+                            "$ref": "#/components/schemas/Piece"
+                          }
+                        }
+                      },
+                      "required": [
+                        "event",
+                        "data"
+                      ]
+                    },
+                    {
+                      "title": "done",
+                      "properties": {
+                        "event": {
+                          "const": "done"
+                        },
+                        "data": {
+                          "type": "string",
+                          "contentMediaType": "application/json",
+                          "contentSchema": {
+                            "$ref": "#/components/schemas/Finished"
+                          }
+                        }
+                      },
+                      "required": [
+                        "event",
+                        "data"
+                      ]
+                    },
+                    {
+                      "title": "error",
+                      "properties": {
+                        "event": {
+                          "const": "error"
+                        },
+                        "data": {
+                          "type": "string",
+                          "contentMediaType": "application/json",
+                          "contentSchema": {
+                            "$ref": "#/components/schemas/Failed"
+                          }
+                        }
+                      },
+                      "required": [
+                        "event",
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, another scheme, or an unknown or ended token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A hosted model whose key the server does not have.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AskRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Question"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "bm25",
+              "meaning",
+              "hybrid",
+              "rerank"
+            ],
+            "title": "Method",
+            "description": "How the passages are ranked.",
+            "default": "rerank"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "Qwen/Qwen3-1.7B",
+              "Qwen/Qwen3-4B-Instruct-2507",
+              "microsoft/Phi-4-mini-instruct",
+              "ibm-granite/granite-4.2-3b",
+              "claude-haiku-5-5",
+              "gemini-3.5-flash-lite",
+              "gpt-6-luna"
+            ],
+            "title": "Model",
+            "description": "The model that writes the answer. A hosted one needs its provider's key on the server, or the reply is 503.",
+            "default": "Qwen/Qwen3-1.7B"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "AskRequest",
+        "description": "What a client sends to POST /ask, as JSON."
+      },
+      "AskResponse": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "Qwen/Qwen3-1.7B",
+              "Qwen/Qwen3-4B-Instruct-2507",
+              "microsoft/Phi-4-mini-instruct",
+              "ibm-granite/granite-4.2-3b",
+              "claude-haiku-5-5",
+              "gemini-3.5-flash-lite",
+              "gpt-6-luna"
+            ],
+            "title": "Model"
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources",
+            "description": "The files the answer cites; empty when it declines."
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            },
+            "type": "array",
+            "title": "Passages",
+            "description": "What the model read, best first."
+          },
+          "cached": {
+            "type": "boolean",
+            "title": "Cached",
+            "description": "True when the answer came from the cache, not the model."
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "model",
+          "answer",
+          "sources",
+          "passages",
+          "cached"
+        ],
+        "title": "AskResponse",
+        "description": "What POST /ask sends back: the answer, the files it cites, the\npassages the model read, so a page can show each source, and whether\nthe answer came from the cache."
+      },
+      "Document": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "passages": {
+            "type": "integer",
+            "title": "Passages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "passages"
+        ],
+        "title": "Document",
+        "description": "One document a reader may see."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "Health",
+        "description": "What GET /health sends back."
+      },
+      "Hit": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "The file the passage comes from."
+          },
+          "heading": {
+            "type": "string",
+            "title": "Heading"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "description": "How well it matches, by the method's own scale: compare scores of one reply only."
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "heading",
+          "text",
+          "score"
+        ],
+        "title": "Hit",
+        "description": "One passage a search found, with the score its method gave it."
+      },
+      "IngestResult": {
+        "properties": {
+          "files": {
+            "type": "integer",
+            "title": "Files"
+          },
+          "passages": {
+            "type": "integer",
+            "title": "Passages"
+          },
+          "read": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Read"
+          },
+          "unchanged": {
+            "type": "integer",
+            "title": "Unchanged"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Removed"
+          },
+          "skipped": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Skipped"
+          },
+          "forgotten": {
+            "type": "integer",
+            "title": "Forgotten",
+            "description": "How many of this reader's kept answers the ingest made stale."
+          }
+        },
+        "type": "object",
+        "required": [
+          "files",
+          "passages",
+          "read",
+          "unchanged",
+          "removed",
+          "skipped",
+          "forgotten"
+        ],
+        "title": "IngestResult",
+        "description": "What a finished ingest did, as one reader may see it: the counts\ndocqa ingest prints, over the files this reader may read."
+      },
+      "JobView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "step": {
+            "type": "string",
+            "title": "Step"
+          },
+          "files_done": {
+            "type": "integer",
+            "title": "Files Done"
+          },
+          "files_total": {
+            "type": "integer",
+            "title": "Files Total"
+          },
+          "created": {
+            "type": "string",
+            "title": "Created"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started"
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "step",
+          "files_done",
+          "files_total",
+          "created",
+          "started",
+          "finished",
+          "result",
+          "error"
+        ],
+        "title": "JobView",
+        "description": "What POST /ingest and GET /jobs/{id} send back: where a job is,\nhow far it has come and, once it is done, what it did."
+      },
+      "Me": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "reader": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "staff"
+            ],
+            "title": "Reader"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "reader"
+        ],
+        "title": "Me",
+        "description": "What GET /me sends back: who the server takes the caller to be."
+      },
+      "SearchRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Question"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "bm25",
+              "meaning",
+              "hybrid",
+              "rerank"
+            ],
+            "title": "Method",
+            "description": "How the passages are ranked.",
+            "default": "rerank"
+          },
+          "top": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Top",
+            "description": "How many passages come back.",
+            "default": 3
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "SearchRequest",
+        "description": "What a client sends to POST /search, as JSON."
+      },
+      "SearchResponse": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "bm25",
+              "meaning",
+              "hybrid",
+              "rerank"
+            ],
+            "title": "Method"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            },
+            "type": "array",
+            "title": "Hits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "method",
+          "hits"
+        ],
+        "title": "SearchResponse",
+        "description": "What POST /search sends back: the question, how it was searched,\nand the passages."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "Failed": {
+        "description": "The data of an error event: why the answer stopped before its end.\nNo done event follows, so what came before is not a whole answer.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "Failed",
+        "type": "object"
+      },
+      "Finished": {
+        "description": "The data of the done event that ends POST /ask/stream: the whole\nanswer, checked, and the files it cites.",
+        "properties": {
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "model": {
+            "enum": [
+              "Qwen/Qwen3-1.7B",
+              "Qwen/Qwen3-4B-Instruct-2507",
+              "microsoft/Phi-4-mini-instruct",
+              "ibm-granite/granite-4.2-3b",
+              "claude-haiku-5-5",
+              "gemini-3.5-flash-lite",
+              "gpt-6-luna"
+            ],
+            "title": "Model",
+            "type": "string"
+          },
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "question",
+          "model",
+          "answer",
+          "sources",
+          "cached"
+        ],
+        "title": "Finished",
+        "type": "object"
+      },
+      "Piece": {
+        "description": "The data of one token event of POST /ask/stream: the next piece of\nthe answer, as the model wrote it.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Piece",
+        "type": "object"
+      },
+      "Problem": {
+        "description": "What a refused request sends back: one sentence for a person.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "Problem",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "description": "A token from docqa user add.",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

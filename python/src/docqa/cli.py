@@ -27,6 +27,7 @@ from docqa.compare import (
     sign_test,
 )
 from docqa.conflicts import CLASH, DEPTH, NLI, Clash
+from docqa.contract import CONTRACT
 from docqa.cutoff import (
     FLOOR,
     FLOORS,
@@ -279,6 +280,49 @@ def serve(folder: Path, port: int) -> None:
     # plain text over http://, so the server stays here until it sits
     # behind HTTPS.
     uvicorn.run(create_app(folder), host="127.0.0.1", port=port)
+
+
+def contract_command(
+    action: str,
+    folder: Path,
+    contract: Path,
+    reply: Path | None,
+    operation: str,
+    status: int,
+) -> None:
+    """docqa contract: write the API's description to openapi.json, check
+    a saved reply against it, or list its routes."""
+    from docqa.contract import contract_text, operations_of, reply_problems
+
+    if action == "write":
+        from docqa.api import create_app
+
+        read_store(folder)
+        text = contract_text(create_app(folder).openapi())
+        old = (
+            contract.read_text(encoding="utf-8") if contract.exists() else ""
+        )
+        contract.write_text(text, encoding="utf-8")
+        what = "unchanged" if text == old else "written"
+        print(f"docqa: {contract} {what}", file=sys.stderr)
+        return
+    if action == "routes":
+        # A file to read may come as REPLY: an older description, say.
+        source = reply or contract
+        description = json.loads(source.read_text(encoding="utf-8"))
+        for line in operations_of(description):
+            print(line.rstrip())
+        return
+    if reply is None or not operation:
+        sys.exit("docqa: contract check needs REPLY and --operation")
+    description = json.loads(contract.read_text(encoding="utf-8"))
+    body = json.loads(reply.read_text(encoding="utf-8"))
+    problems = reply_problems(description, operation, status, body)
+    for problem in problems:
+        print(f"docqa: {problem}", file=sys.stderr)
+    if problems:
+        sys.exit(1)
+    print(f"{reply} keeps to {operation} {status} in {contract}")
 
 
 def user_command(folder: Path, action: str, name: str, reader: str) -> None:
@@ -6079,6 +6123,45 @@ def main() -> None:
         default=f"http://127.0.0.1:{PORT}",
         help=f"where docqa serve runs (default: http://127.0.0.1:{PORT})",
     )
+    contract_parser = commands.add_parser(
+        "contract",
+        help="the API's contract, ../openapi.json: write it from the code, "
+        "check a reply saved from the server against it, or list its "
+        "routes and the statuses each one answers",
+    )
+    contract_parser.add_argument(
+        "action", choices=["write", "check", "routes"]
+    )
+    contract_parser.add_argument(
+        "reply",
+        nargs="?",
+        type=Path,
+        help="for check: a file holding one JSON reply; for routes: a "
+        "description to read instead of the contract",
+    )
+    contract_parser.add_argument(
+        "--operation",
+        default="",
+        help="for check: the operationId the reply came from, such as ask",
+    )
+    contract_parser.add_argument(
+        "--status",
+        type=int,
+        default=200,
+        help="for check: the reply's HTTP status (default: 200)",
+    )
+    contract_parser.add_argument(
+        "--contract",
+        type=Path,
+        default=CONTRACT,
+        help=f"the contract's file (default: {CONTRACT})",
+    )
+    contract_parser.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="for write: the documents' folder (default: ../documents)",
+    )
     user_parser = commands.add_parser(
         "user",
         help="the users docqa serve lets in: add one and print their "
@@ -6110,6 +6193,17 @@ def main() -> None:
 
     if options.command == "serve":
         serve(options.documents, options.port)
+        return
+
+    if options.command == "contract":
+        contract_command(
+            options.action,
+            options.documents,
+            options.contract,
+            options.reply,
+            options.operation,
+            options.status,
+        )
         return
 
     if options.command == "stream":

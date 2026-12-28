@@ -7,11 +7,13 @@ from typing import Any, get_args
 
 import pytest
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 
 from docqa.api import PROVIDER_OF, AnswerModel, Models, create_app
 from docqa.cache import Cache, Kept, Key, version_of
 from docqa.cli import main
 from docqa.compare import MeaningIndex
+from docqa.contract import contract_text, find_operation, reply_problems
 from docqa.ingest import Passage
 from docqa.jobs import Job, Jobs, jobs_path
 from docqa.providers import HOSTED, has_key
@@ -1586,3 +1588,284 @@ def test_forget_older_drops_old_versions_and_counts_by_reader() -> None:
     assert lost == {"customer": 1, "staff": 1}
     assert len(cache) == 1
     assert cache.get(key("two", "customer", "c2")) == kept("2")
+
+
+# The contract: openapi.json, beside python/, and replies that keep to it.
+
+CONTRACT_FILE = Path(__file__).parents[2] / "openapi.json"
+
+
+def test_the_saved_contract_is_the_apps(served: TestClient) -> None:
+    """openapi.json is what clients read. A change to a route or a model
+    that is not saved to it fails here, so every change to the contract
+    shows in the diff of openapi.json, where a reviewer can see it."""
+    description = served.app.openapi()  # type: ignore[attr-defined]
+    saved = CONTRACT_FILE.read_text(encoding="utf-8")
+    assert contract_text(description) == saved, (
+        "openapi.json is not the app's contract; run: uv run docqa "
+        "contract write, then read the diff of openapi.json"
+    )
+
+
+def test_every_route_names_its_operation_after_its_function(
+    served: TestClient,
+) -> None:
+    description = served.app.openapi()  # type: ignore[attr-defined]
+    ids = [
+        operation["operationId"]
+        for operations in description["paths"].values()
+        for operation in operations.values()
+    ]
+    assert ids == [
+        "health",
+        "me",
+        "list_documents",
+        "get_document",
+        "ingest",
+        "get_job",
+        "search",
+        "ask",
+        "ask_stream",
+    ]
+
+
+def test_every_route_but_health_lists_its_401(served: TestClient) -> None:
+    description = served.app.openapi()  # type: ignore[attr-defined]
+    for path, operations in description["paths"].items():
+        for method, operation in operations.items():
+            listed = "401" in operation["responses"]
+            assert listed == (path != "/health"), f"{method} {path}"
+
+
+def ask_hosted_without_key(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> Any:
+    for name in ["GEMINI_API_KEY", "GOOGLE_API_KEY"]:
+        monkeypatch.delenv(name, raising=False)
+    body = {"question": "returns", "model": "gemini-3.5-flash-lite"}
+    return client.post(path, json=body)
+
+
+NO_HEADER = {"Authorization": ""}
+UNKNOWN_TOKEN = {"Authorization": "Bearer dq_made-up"}
+
+# Each refusal a route can answer, made to happen: the operation, the
+# request, and the status it must get. The requests go as ana, unless
+# they send other headers.
+REFUSALS: list[tuple[str, str, str, dict[str, Any], dict[str, str], int]] = [
+    ("me", "GET", "/me", {}, NO_HEADER, 401),
+    ("list_documents", "GET", "/documents", {}, UNKNOWN_TOKEN, 401),
+    ("search", "POST", "/search", {"question": "x"}, UNKNOWN_TOKEN, 401),
+    ("get_document", "GET", "/documents/staff-handbook.md", {}, {}, 404),
+    ("get_job", "GET", "/jobs/no-such-job", {}, {}, 404),
+    ("ingest", "POST", "/ingest", {}, {}, 403),
+    ("search", "POST", "/search", {"question": ""}, {}, 422),
+    ("ask", "POST", "/ask", {"question": "x", "reader": "staff"}, {}, 422),
+    ("ask_stream", "POST", "/ask/stream", {"modle": "x"}, {}, 422),
+]
+
+
+@pytest.mark.parametrize(
+    ("operation", "method", "path", "body", "headers", "status"),
+    REFUSALS,
+    ids=[f"{row[0]}-{row[-1]}" for row in REFUSALS],
+)
+def test_every_refusal_keeps_to_the_contract(
+    served: TestClient,
+    operation: str,
+    method: str,
+    path: str,
+    body: dict[str, Any],
+    headers: dict[str, str],
+    status: int,
+) -> None:
+    """The contract's refusals are written by hand, so they can lie. Each
+    one is made to happen here, and its reply checked against it."""
+    response = served.request(
+        method, path, json=body or None, headers=headers
+    )
+    assert response.status_code == status
+    description = served.app.openapi()  # type: ignore[attr-defined]
+    assert (
+        reply_problems(description, operation, status, response.json()) == []
+    )
+
+
+@pytest.mark.parametrize(
+    ("operation", "path"), [("ask", "/ask"), ("ask_stream", "/ask/stream")]
+)
+def test_a_missing_key_keeps_to_the_contract(
+    served: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    path: str,
+) -> None:
+    response = ask_hosted_without_key(served, monkeypatch, path)
+    assert response.status_code == 503
+    description = served.app.openapi()  # type: ignore[attr-defined]
+    assert reply_problems(description, operation, 503, response.json()) == []
+
+
+def test_every_success_keeps_to_the_contract(served: TestClient) -> None:
+    description = served.app.openapi()  # type: ignore[attr-defined]
+    replies = [
+        ("health", served.get("/health")),
+        ("me", served.get("/me")),
+        ("list_documents", served.get("/documents")),
+        ("get_document", served.get("/documents/returns-policy.md")),
+        ("search", served.post("/search", json={"question": "returns"})),
+        ("ask", served.post("/ask", json={"question": "returns"})),
+        ("ingest", served.post("/ingest", headers=AS_SAM)),
+    ]
+    for operation, response in replies:
+        problems = reply_problems(
+            description, operation, response.status_code, response.json()
+        )
+        assert problems == [], operation
+
+
+def test_ingest_says_where_its_job_is_as_the_contract_lists(
+    served: TestClient,
+) -> None:
+    response = served.post("/ingest", headers=AS_SAM)
+    description = served.app.openapi()  # type: ignore[attr-defined]
+    _, _, operation = find_operation(description, "ingest")
+    assert "Location" in operation["responses"]["202"]["headers"]
+    assert response.headers["location"] == f"/jobs/{response.json()['id']}"
+
+
+def event_problems(
+    description: dict[str, Any], name: str, data: Any
+) -> list[str]:
+    """What is wrong with one event of POST /ask/stream, by the contract."""
+    _, _, operation = find_operation(description, "ask_stream")
+    content = operation["responses"]["200"]["content"]["text/event-stream"]
+    kinds = {
+        kind["properties"]["event"]["const"]: kind
+        for kind in content["itemSchema"]["oneOf"]
+    }
+    if name not in kinds:
+        return [f"the contract lists no {name} event, only {list(kinds)}"]
+    schema = {
+        **kinds[name]["properties"]["data"]["contentSchema"],
+        "components": description["components"],
+    }
+    return [
+        error.message
+        for error in Draft202012Validator(schema).iter_errors(data)
+    ]
+
+
+def test_every_event_keeps_to_the_contract(
+    served: TestClient, models: FakeModels
+) -> None:
+    description = served.app.openapi()  # type: ignore[attr-defined]
+    body = {"question": "returns"}
+    answered = streamed_events(served, body)
+    kept = streamed_events(served, body)
+    models.fail = "the model ran out of memory"
+    broken = streamed_events(served, {"question": "gift cards"})
+    received = answered + kept + broken
+    assert {name for name, _ in received} == {
+        "passages",
+        "token",
+        "done",
+        "error",
+    }
+    for name, data in received:
+        assert event_problems(description, name, data) == [], name
+
+
+def test_reply_problems_names_what_is_wrong(served: TestClient) -> None:
+    description = served.app.openapi()  # type: ignore[attr-defined]
+    good = {"name": "ana", "reader": "customer"}
+    assert reply_problems(description, "me", 200, good) == []
+    assert reply_problems(description, "me", 200, {"name": "ana"}) == [
+        "body: 'reader' is a required property"
+    ]
+    assert reply_problems(
+        description, "me", 200, {"name": "ana", "reader": "admin"}
+    ) == ["reader: 'admin' is not one of ['customer', 'staff']"]
+    assert reply_problems(description, "me", 404, {"detail": "x"}) == [
+        "GET /me lists no 404, only 200, 401"
+    ]
+    with pytest.raises(KeyError):
+        find_operation(description, "delete_everything")
+
+
+def test_docqa_contract_checks_a_saved_reply(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reply = tmp_path / "me.json"
+    reply.write_text('{"name": "ana", "reader": "staff"}', encoding="utf-8")
+    argv = [
+        "docqa",
+        "contract",
+        "check",
+        str(reply),
+        "--operation",
+        "me",
+        "--contract",
+        str(CONTRACT_FILE),
+    ]
+    monkeypatch.setattr("sys.argv", argv)
+    main()
+    assert capsys.readouterr().out == (
+        f"{reply} keeps to me 200 in {CONTRACT_FILE}\n"
+    )
+    reply.write_text('{"name": "ana"}', encoding="utf-8")
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert stopped.value.code == 1
+    assert capsys.readouterr().err == (
+        "docqa: body: 'reader' is a required property\n"
+    )
+
+
+def test_docqa_contract_writes_the_app_s_description(
+    served: TestClient,
+    documents: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = tmp_path / "openapi.json"
+    argv = [
+        "docqa",
+        "contract",
+        "write",
+        "--documents",
+        str(documents),
+        "--contract",
+        str(written),
+    ]
+    monkeypatch.setattr("sys.argv", argv)
+    main()
+    assert capsys.readouterr().err == f"docqa: {written} written\n"
+    assert written.read_text(encoding="utf-8") == CONTRACT_FILE.read_text(
+        encoding="utf-8"
+    )
+    main()
+    assert capsys.readouterr().err == f"docqa: {written} unchanged\n"
+
+
+def test_docqa_contract_lists_each_route_and_its_statuses(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    argv = ["docqa", "contract", "routes", "--contract", str(CONTRACT_FILE)]
+    monkeypatch.setattr("sys.argv", argv)
+    main()
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 9
+    assert lines[0].split() == ["GET", "/health", "health", "200"]
+    assert lines[-1].split() == [
+        "POST",
+        "/ask/stream",
+        "ask_stream",
+        "200",
+        "401",
+        "422",
+        "503",
+    ]

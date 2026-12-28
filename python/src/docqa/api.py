@@ -10,9 +10,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
+from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import models_json_schema
 
 from docqa.answers import DECLINE
 from docqa.cache import Cache, Kept, Key, same_question, version_of
@@ -60,6 +62,11 @@ PROVIDER_OF = {model: provider for provider, model in HOSTED.items()}
 # How many passages POST /ask gives the model: as many as docqa ask.
 ASK_PASSAGES = 3
 
+# The version of the contract, openapi.json. Its first number goes up
+# when a change can break a client that worked before: a field gone from
+# a reply, a new required field in a request, a route gone.
+CONTRACT_VERSION = "1.0.0"
+
 
 class SearchRequest(BaseModel):
     """What a client sends to POST /search, as JSON."""
@@ -70,17 +77,24 @@ class SearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=500)
-    method: Method = "rerank"
-    top: int = Field(default=3, ge=1, le=10)
+    method: Method = Field(
+        default="rerank", description="How the passages are ranked."
+    )
+    top: int = Field(
+        default=3, ge=1, le=10, description="How many passages come back."
+    )
 
 
 class Hit(BaseModel):
     """One passage a search found, with the score its method gave it."""
 
-    source: str
+    source: str = Field(description="The file the passage comes from.")
     heading: str
     text: str
-    score: float
+    score: float = Field(
+        description="How well it matches, by the method's own scale: "
+        "compare scores of one reply only."
+    )
 
 
 class SearchResponse(BaseModel):
@@ -98,9 +112,15 @@ class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=500)
-    method: Method = "rerank"
+    method: Method = Field(
+        default="rerank", description="How the passages are ranked."
+    )
     # The model of docqa ask --local: small enough for a laptop.
-    model: AnswerModel = "Qwen/Qwen3-1.7B"
+    model: AnswerModel = Field(
+        default="Qwen/Qwen3-1.7B",
+        description="The model that writes the answer. A hosted one needs "
+        "its provider's key on the server, or the reply is 503.",
+    )
 
 
 class AskResponse(BaseModel):
@@ -111,9 +131,15 @@ class AskResponse(BaseModel):
     question: str
     model: AnswerModel
     answer: str
-    sources: list[str]
-    passages: list[Hit]
-    cached: bool
+    sources: list[str] = Field(
+        description="The files the answer cites; empty when it declines."
+    )
+    passages: list[Hit] = Field(
+        description="What the model read, best first."
+    )
+    cached: bool = Field(
+        description="True when the answer came from the cache, not the model."
+    )
 
 
 class Piece(BaseModel):
@@ -167,8 +193,10 @@ class IngestResult(BaseModel):
     unchanged: int
     removed: list[str]
     skipped: dict[str, str]
-    # How many of this reader's kept answers the ingest made stale.
-    forgotten: int
+    forgotten: int = Field(
+        description="How many of this reader's kept answers the ingest made "
+        "stale."
+    )
 
 
 class JobView(BaseModel):
@@ -185,6 +213,105 @@ class JobView(BaseModel):
     finished: str | None
     result: IngestResult | None
     error: str | None
+
+
+class Problem(BaseModel):
+    """What a refused request sends back: one sentence for a person."""
+
+    detail: str
+
+
+class Health(BaseModel):
+    """What GET /health sends back."""
+
+    status: Literal["ok"]
+
+
+# What a route's responses= takes: a status, and its part of the contract.
+Responses = dict[int | str, dict[str, Any]]
+
+
+def schema_of(model: str) -> dict[str, Any]:
+    """A pointer to one of the contract's models."""
+    return {"$ref": f"#/components/schemas/{model}"}
+
+
+def refusal(why: str) -> dict[str, Any]:
+    """One refused status in the contract: its body is a Problem, as JSON,
+    also on a route whose success is a stream of events."""
+    return {
+        "description": why,
+        "content": {"application/json": {"schema": schema_of("Problem")}},
+    }
+
+
+# The statuses the routes answer besides their own, as the contract lists
+# them. Without these, the description says only what FastAPI can see:
+# the success and the 422 of a bad body.
+NOT_SIGNED_IN: Responses = {
+    401: refusal("No token, another scheme, or an unknown or ended token.")
+}
+NOT_STAFF: Responses = {
+    403: refusal("Signed in, but only staff may do this.")
+}
+NO_DOCUMENT: Responses = {
+    404: refusal("No such document, or one you may not read.")
+}
+NO_JOB: Responses = {404: refusal("No such job.")}
+NO_KEY: Responses = {
+    503: refusal("A hosted model whose key the server does not have.")
+}
+
+
+def event(name: str, data: dict[str, Any]) -> dict[str, Any]:
+    """One kind of server-sent event: its name and the JSON in its data."""
+    return {
+        "title": name,
+        "properties": {
+            "event": {"const": name},
+            "data": {
+                "type": "string",
+                "contentMediaType": "application/json",
+                "contentSchema": data,
+            },
+        },
+        "required": ["event", "data"],
+    }
+
+
+# The events of POST /ask/stream, in the order they come: passages once,
+# token many times, then done, or error if the answer breaks off.
+EVENTS = {
+    "oneOf": [
+        event("passages", {"type": "array", "items": schema_of("Hit")}),
+        event("token", schema_of("Piece")),
+        event("done", schema_of("Finished")),
+        event("error", schema_of("Failed")),
+    ]
+}
+STREAM: Responses = {
+    200: {
+        "description": "Server-sent events: passages, each token, then "
+        "done, or error if the answer breaks off.",
+        "content": {"text/event-stream": {"itemSchema": EVENTS}},
+    }
+}
+LOCATION: Responses = {
+    202: {
+        "headers": {
+            "Location": {
+                "description": "Where to ask how far the job has come.",
+                "schema": {"type": "string"},
+            }
+        }
+    }
+}
+
+
+def operation_id(route: APIRoute) -> str:
+    """A route's operationId is its function's name: ask, get_job. A
+    client made from the contract calls its methods by these names."""
+    return route.name
 
 
 class Document(BaseModel):
@@ -430,8 +557,30 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     app = FastAPI(
         title="DocQA",
         summary="Answers questions from a set of documents, with sources.",
+        version=CONTRACT_VERSION,
         lifespan=lifespan,
+        generate_unique_id_function=operation_id,
     )
+    plain_openapi = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        """FastAPI's description, plus the models that the refusals and
+        the stream's events point at. No route returns them as its own
+        JSON, so FastAPI does not list them by itself."""
+        first = app.openapi_schema is None
+        description = plain_openapi()
+        if first:
+            _, events = models_json_schema(
+                [
+                    (model, "serialization")
+                    for model in (Problem, Piece, Finished, Failed)
+                ],
+                ref_template="#/components/schemas/{model}",
+            )
+            description["components"]["schemas"].update(events["$defs"])
+        return description
+
+    app.openapi = openapi  # type: ignore[method-assign]
     # Where a test can look at what the server keeps.
     app.state.cache = cache
 
@@ -591,27 +740,34 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     # The one route anyone may call: it says the server runs, and nothing
     # about the documents.
     @app.get("/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok"}
+    def health() -> Health:
+        """Says the server runs. The one route that needs no token."""
+        return Health(status="ok")
 
     # Every other route hangs on this router, and the router asks for the
     # user before any of them runs: a route added later cannot forget.
-    signed_in = APIRouter(dependencies=[Depends(current_user)])
+    # Its responses go into every route's part of the contract too.
+    signed_in = APIRouter(
+        dependencies=[Depends(current_user)], responses=NOT_SIGNED_IN
+    )
 
     @signed_in.get("/me")
     def me(user: Annotated[User, Depends(current_user)]) -> Me:
+        """Who the server takes you to be, from your token."""
         return Me(name=user.name, reader=user.reader)
 
     @signed_in.get("/documents")
     def list_documents(
         user: Annotated[User, Depends(current_user)],
     ) -> list[Document]:
+        """Every document you may read."""
         return list(visible(current[0], user.reader).values())
 
-    @signed_in.get("/documents/{name}")
+    @signed_in.get("/documents/{name}", responses=NO_DOCUMENT)
     def get_document(
         name: str, user: Annotated[User, Depends(current_user)]
     ) -> Document:
+        """One document you may read, by its file name."""
         documents = visible(current[0], user.reader)
         if name not in documents:
             # The same answer for a staff document as for a missing one,
@@ -622,18 +778,22 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     # 202 Accepted: the work is taken on, not done. The worker reads the
     # files; the Location header says where to ask how far it has come.
     # Only staff start an ingest: it reads every file in the folder.
-    @signed_in.post("/ingest", status_code=202)
+    @signed_in.post(
+        "/ingest", status_code=202, responses=NOT_STAFF | LOCATION
+    )
     def ingest(
         response: Response, user: Annotated[User, Depends(staff_only)]
     ) -> JobView:
+        """Start reading new and changed files, in a background job."""
         job = jobs.submit()
         response.headers["Location"] = f"/jobs/{job.id}"
         return view(job, user.reader)
 
-    @signed_in.get("/jobs/{job_id}")
+    @signed_in.get("/jobs/{job_id}", responses=NO_JOB)
     def get_job(
         job_id: str, user: Annotated[User, Depends(current_user)]
     ) -> JobView:
+        """Where an ingest job is, and what it did, as you may see it."""
         job = jobs.get(job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="No such job")
@@ -643,6 +803,7 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     def search(
         request: SearchRequest, user: Annotated[User, Depends(current_user)]
     ) -> SearchResponse:
+        """The passages you may read that best match the question."""
         library = current[0]
         found = ranked(
             library,
@@ -660,10 +821,11 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     # A plain def, not async def: a local model blocks while it writes.
     # FastAPI runs a def route on a worker thread, so every other request
     # is still answered meanwhile.
-    @signed_in.post("/ask")
+    @signed_in.post("/ask", responses=NO_KEY)
     def ask(
         request: AskRequest, user: Annotated[User, Depends(current_user)]
     ) -> AskResponse:
+        """An answer from the passages you may read, with its sources."""
         models.check(request.model)
         # Read once: the key and the answer come from the same library,
         # even if an ingest swaps in a new one meanwhile.
@@ -711,10 +873,15 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
 
     # The same answer as POST /ask, as server-sent events: the passages,
     # then each piece of the answer as the model writes it, then done.
-    @signed_in.post("/ask/stream", response_class=EventSourceResponse)
+    @signed_in.post(
+        "/ask/stream",
+        response_class=EventSourceResponse,
+        responses=STREAM | NO_KEY,
+    )
     def ask_stream(
         asked: Annotated[Asked, Depends(guard)],
     ) -> Iterator[ServerSentEvent]:
+        """The answer of POST /ask, piece by piece, as the model writes it."""
         request, user, stop = asked
         library = current[0]
         key = key_of(library, user.reader, request)

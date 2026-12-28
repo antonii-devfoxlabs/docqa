@@ -2763,6 +2763,32 @@ answer, and `done`. `docqa stream` prints `Cached: yes` or `no`.
 have a damp-proof coating): copy it over `documents/lamp-shades.md`
 and send `POST /ingest` to watch the customers' kept answers go.
 
+### The contract: `openapi.json`
+
+`openapi.json`, in the repository's top folder, is the API's contract:
+its OpenAPI 3.1 description, which FastAPI builds from the routes and
+the Pydantic models, with what FastAPI cannot see added in `api.py`.
+Every route lists its refusals (401 on every route but `/health`, 403,
+404, 422, 503) with a `Problem` body (`{"detail": "..."}`), the 202 of
+`POST /ingest` lists its `Location` header, and `POST /ask/stream`
+lists its four events (`passages`, `token`, `done`, `error`) with the
+JSON each one carries. Each operation's `operationId` is its function's
+name (`ask`, `get_job`), which a client made from the contract uses for
+its methods. `info.version` is `CONTRACT_VERSION`: its first number goes
+up when a change can break a client that worked before.
+
+```bash
+uv run docqa contract write                  # from the code to ../openapi.json
+uv run docqa contract check reply.json --operation ask
+uv run docqa contract check refused.json --operation ask --status 503
+```
+
+A test fails when `openapi.json` is not the app's contract, so every
+change to it shows in its own diff. Others make each refusal and each
+success happen and check the reply against the contract
+(`reply_problems` in `contract.py`, with `jsonschema`), and check every
+event of a stream against its schema.
+
 ## Checks
 
 ```bash
