@@ -43,8 +43,7 @@ test("a long wait says why", () => {
   );
   assert.equal(
     waitingText("reading", 3, LONG_WAIT_SECONDS),
-    "Found 3 passages; the model is reading them… The first question " +
-      "after DocQA starts loads its models first, which can take " +
-      "minutes.",
+    "Found 3 passages; the model is reading them… A model that is not " +
+      "loaded yet, or a busy machine, can take minutes.",
   );
 });

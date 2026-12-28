@@ -48,8 +48,9 @@ function fieldText(item: unknown): string {
 }
 
 /** The sentence for a request that got no reply at all. fetch throws a
- * TypeError when nothing answers: the page's own server is not running,
- * or the connection broke while the answer arrived. */
+ * TypeError when nothing answers, and in the browser that is the page's
+ * own server: the browser talks to no other. A connection that breaks
+ * once the answer has started is the box's to name, not this. */
 export function failureText(error: unknown): string {
   if (error instanceof TypeError) {
     return "No reply from the page's server: is npm run dev still running?";

@@ -2927,10 +2927,11 @@ Every way an answer can end has its own words on the page:
 | What happened | What the page shows |
 | --- | --- |
 | Waiting for passages, then for the first word | `Searching your documents…`, then `Found 3 passages; the model is reading them…`, with the seconds so far |
-| Still waiting after 15 seconds | why: the first question after DocQA starts loads its models |
+| Still waiting after 15 seconds | why it may take minutes: a model that is not loaded yet, or a busy machine |
 | DocQA refused (401, 422, 503) | its sentence; for FastAPI's 422 list, each wrong field and what is wrong with it |
 | A reply that is not JSON | `500: the server sent no explanation` |
 | No reply from the page's server | `No reply from the page's server: is npm run dev still running?` |
+| The connection broke once the answer had started | `The answer broke off: the connection was lost` |
 | The reader pressed **Stop** | `Cancelled.`, and no rating buttons: a part of an answer is not rated |
 | The answer declined (`declined` in the reply) | that the documents do not answer it, and what to try |
 | The answer cites nothing, but did not decline | to check it against the passages |

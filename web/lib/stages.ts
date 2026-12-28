@@ -2,8 +2,8 @@
 
 /** ready: nothing is on its way. searching: the question went out, and
  * DocQA is finding passages. reading: the passages came, and the model
- * reads them, but has not written a word yet; on the first question it
- * is loaded first. answering: the words are arriving. */
+ * reads them, but has not written a word yet, and may first have to be
+ * loaded. answering: the words are arriving. */
 export type Stage = "ready" | "searching" | "reading" | "answering";
 
 /** The stage after one event of DocQA's stream. An event that is not
@@ -46,8 +46,8 @@ export function waitingText(
   }
   if (waited >= LONG_WAIT_SECONDS) {
     text +=
-      " The first question after DocQA starts loads its models first," +
-      " which can take minutes.";
+      " A model that is not loaded yet, or a busy machine, can take" +
+      " minutes.";
   }
   return text;
 }

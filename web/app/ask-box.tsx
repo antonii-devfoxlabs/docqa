@@ -87,29 +87,40 @@ export function AskBox() {
       return;
     }
     let ended = false;
-    await readEvents(reply.body, (streamed) => {
-      setStage((before) => nextStage(before, streamed.name));
-      if (streamed.name === "passages") {
-        // The first event: what DocQA found, best first, before the
-        // model writes a word.
-        const found: Hit[] = JSON.parse(streamed.data);
-        setPassages(found);
-      } else if (streamed.name === "token") {
-        const piece: Piece = JSON.parse(streamed.data);
-        // Several pieces can arrive before React draws again, so each
-        // one is added to the text as it is then, not as it was when
-        // ask began.
-        setWritten((before) => before + piece.text);
-      } else if (streamed.name === "done") {
-        const done: Finished = JSON.parse(streamed.data);
-        setFinished(done);
-        ended = true;
-      } else if (streamed.name === "error") {
-        const failed: Failed = JSON.parse(streamed.data);
-        setProblem(`The answer broke off: ${failed.detail}`);
-        ended = true;
+    try {
+      await readEvents(reply.body, (streamed) => {
+        setStage((before) => nextStage(before, streamed.name));
+        if (streamed.name === "passages") {
+          // The first event: what DocQA found, best first, before the
+          // model writes a word.
+          const found: Hit[] = JSON.parse(streamed.data);
+          setPassages(found);
+        } else if (streamed.name === "token") {
+          const piece: Piece = JSON.parse(streamed.data);
+          // Several pieces can arrive before React draws again, so each
+          // one is added to the text as it is then, not as it was when
+          // ask began.
+          setWritten((before) => before + piece.text);
+        } else if (streamed.name === "done") {
+          const done: Finished = JSON.parse(streamed.data);
+          setFinished(done);
+          ended = true;
+        } else if (streamed.name === "error") {
+          const failed: Failed = JSON.parse(streamed.data);
+          setProblem(`The answer broke off: ${failed.detail}`);
+          ended = true;
+        }
+      });
+    } catch (error) {
+      // The reply had started, so the page's server did answer: the
+      // connection broke on the way. A Stop is not this; it goes on to
+      // ask's catch.
+      if (error instanceof TypeError) {
+        setProblem("The answer broke off: the connection was lost");
+        return;
       }
-    });
+      throw error;
+    }
     if (!ended) {
       setProblem("The answer broke off: the stream ended early");
     }
