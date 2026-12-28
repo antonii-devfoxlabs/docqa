@@ -27,6 +27,14 @@ test("drops lines that are not questions, and answers a model added", () => {
   ]);
 });
 
+test("drops a line with no words, such as a lone question mark", () => {
+  // Qwen3 0.6B put a lone "?" in its reply on 28 December 2026.
+  const reply = "1. Where is the strainer?\n2. ?\n3. - ?";
+  assert.deepEqual(parseSuggestions(reply, "Is it dishwasher safe?"), [
+    "Where is the strainer?",
+  ]);
+});
+
 test("drops the question already asked and repeats, ignoring case", () => {
   const reply =
     "How do refunds work?\n" +

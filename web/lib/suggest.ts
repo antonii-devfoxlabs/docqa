@@ -37,6 +37,8 @@ export function suggestionPrompt(question: string, answer: string): string {
 const LIST_MARKER = /^(?:\d+[.)]|[-*•])\s*/;
 // A label a model may put in front of a question.
 const LABEL = /^question\s*\d*\s*:\s*/i;
+// A letter or a digit in any language: a line without one asks nothing.
+const WORD = /[\p{L}\p{N}]/u;
 
 /** The same question, written with other capitals, spaces or a missing
  * question mark, gives the same key. */
@@ -47,9 +49,9 @@ function sameKey(question: string): string {
     .trim();
 }
 
-/** The suggestions in a model's reply: lines that are short questions,
- * without list markers or labels, never the question already asked, each
- * once, at most SUGGESTION_COUNT. Anything else a model writes, such as
+/** The suggestions in a model's reply: lines that are short questions
+ * with words in them, without list markers or labels, never the question
+ * already asked, each once, at most SUGGESTION_COUNT. Anything else a model writes, such as
  * an answer it made up, is dropped. */
 export function parseSuggestions(text: string, asked: string): string[] {
   const seen = new Set([sameKey(asked)]);
@@ -62,6 +64,7 @@ export function parseSuggestions(text: string, asked: string): string[] {
     const key = sameKey(question);
     if (
       !question.endsWith("?") ||
+      !WORD.test(question) ||
       question.length > SUGGESTION_LIMIT ||
       seen.has(key)
     ) {
