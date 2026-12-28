@@ -63,8 +63,9 @@ ASK_PASSAGES = 3
 class SearchRequest(BaseModel):
     """What a client sends to POST /search, as JSON."""
 
-    # A misspelt field, such as "readr", is refused, not dropped: dropped,
-    # it would turn a staff search into a customer's without a word.
+    # A field the model does not have is refused, not dropped: a misspelt
+    # "methd" would otherwise run another search without a word, and a
+    # "reader" gets 422, since who reads comes from the token alone.
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=500)
