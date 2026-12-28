@@ -13,6 +13,7 @@ import type {
   Problem,
 } from "../lib/types.ts";
 import { CitedAnswer } from "./cited-answer.tsx";
+import { FeedbackButtons } from "./feedback-buttons.tsx";
 import { SourcePreviews } from "./source-previews.tsx";
 
 export function AskBox() {
@@ -81,27 +82,36 @@ export function AskBox() {
   // even if numbers are in its text.
   const linked = finished === null || finished.sources.length > 0;
 
+  // The answer stands after the question's form, not inside it: the
+  // feedback has a form of its own, and HTML allows no form in a form.
   return (
-    <form onSubmit={ask}>
-      <label>
-        Your question
-        <input
-          maxLength={500}
-          value={question}
-          onChange={(event) => setQuestion(event.target.value)}
-        />
-      </label>
-      <button disabled={asking || question === ""}>
-        {asking ? "Asking…" : "Ask"}
-      </button>
+    <>
+      <form onSubmit={ask}>
+        <label>
+          Your question
+          <input
+            maxLength={500}
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+          />
+        </label>
+        <button disabled={asking || question === ""}>
+          {asking ? "Asking…" : "Ask"}
+        </button>
+      </form>
       {problem !== "" && <p role="alert">{problem}</p>}
       {written !== "" && <CitedAnswer parts={parts} linked={linked} />}
+      {finished !== null && (
+        // A new answer has a new id, and a new key gives it new buttons,
+        // with nothing chosen yet.
+        <FeedbackButtons key={finished.id} answerId={finished.id} />
+      )}
       {passages.length > 0 && (
         <SourcePreviews
           passages={passages}
           cited={linked ? citedNumbers(parts) : []}
         />
       )}
-    </form>
+    </>
   );
 }

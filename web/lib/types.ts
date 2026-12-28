@@ -8,6 +8,10 @@ export type DocqaDocument = Schemas["Document"];
 export type AskRequest = Schemas["AskRequest"];
 export type Answer = Schemas["AskResponse"];
 export type Problem = Schemas["Problem"];
+// A rating of one answer, and the rating as DocQA kept it.
+export type FeedbackRequest = Schemas["FeedbackRequest"];
+export type Rating = FeedbackRequest["rating"];
+export type Rated = Schemas["Rated"];
 // One passage DocQA found: its file, heading, text and score.
 export type Hit = Schemas["Hit"];
 

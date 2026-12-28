@@ -2046,7 +2046,9 @@ loosen its own gate, posts the table as a comment on the pull request and
 in the run's summary, and fails the check when a threshold is not met. On
 a push to `main` it measures `main` and saves its caches (the models, a
 2.8 GB cache, and `documents/.docqa`), which every pull request can read;
-a cache made by a pull request is only for that pull request. A pull
+a cache made by a pull request is only for that pull request. The base
+is measured on the change's `evals/questions.json`, so a pull request
+that adds a case is not blamed for that case's score. A pull
 request from a fork gets a read-only token: its run still fails or
 passes, with the table in the summary, but posts no comment.
 
@@ -2652,8 +2654,9 @@ checks that it answers 401 without a token and that none takes a
 | `POST /ingest` | Staff only. Queues an ingest job and answers at once: 202 Accepted, the job, and `Location: /jobs/{id}`; while a job is still queued, a second request gets that same job |
 | `GET /jobs/{id}` | The job: `status` (`queued`, `running`, `done`, `failed`), `step`, `files_done` of `files_total`, and once done the counts and the files read and removed, over the files this user may read; 404 for an unknown id |
 | `POST /search` | The passages a question finds; the JSON body is `SearchRequest`: `question` (1 to 500 characters), `method` (`bm25`, `meaning`, `hybrid` or `rerank`, the default), `top` (1 to 10, default 3) |
-| `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know"), those passages, and `cached` (whether the answer came from the cache); the body is `AskRequest`: `question`, `method`, and `model`, the model that answers |
+| `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know"), those passages, `cached` (whether the answer came from the cache) and `id`, the answer's id for `POST /feedback`; the body is `AskRequest`: `question`, `method`, and `model`, the model that answers |
 | `POST /ask/stream` | The same answer as server-sent events (`text/event-stream`), as the model writes it; the same body as `POST /ask` |
+| `POST /feedback` | Rates an answer this user was given: `answer_id`, `rating` (`up` or `down`) and an optional `note` (up to 500 characters); 404 for an id the server does not know |
 
 `model` is one of four open-weight models on this computer,
 `Qwen/Qwen3-1.7B` (the default), `Qwen/Qwen3-4B-Instruct-2507`,
@@ -2707,7 +2710,7 @@ open response of server-sent events, in this order:
 | --- | --- | --- |
 | `passages` | The three passages, as in `POST /ask` | Before the model starts |
 | `token` | `{"text": ...}`, one piece of the answer | As the model writes it |
-| `done` | `question`, `model`, `answer` (the whole answer), `sources` and `cached` | Once the answer is whole; the decline and citation checks run only here |
+| `done` | `question`, `model`, `answer` (the whole answer), `sources`, `cached` and `id` | Once the answer is whole; the decline and citation checks run only here |
 | `error` | `{"detail": ...}` | The answer broke off; no `done` follows |
 
 The status goes out with the first event, so a request the server cannot
@@ -2762,6 +2765,41 @@ answer, and `done`. `docqa stream` prints `Cached: yes` or `no`.
 `documents/lamp-shades.md`, written for this course (linen shades now
 have a damp-proof coating): copy it over `documents/lamp-shades.md`
 and send `POST /ingest` to watch the customers' kept answers go.
+
+### Feedback: `POST /feedback` and `docqa feedback`
+
+The server remembers every answer it gives (`feedback.py`, `Answers`)
+under a new id, which `POST /ask` and the `done` event send with the
+answer: the question, the model, the method, the answer, the passages
+it was given and the version of the documents. A cached answer gets a
+new id too, since each reader rates their own copy. `POST /feedback`
+names the answer by that id alone, so a browser cannot rate an answer
+the server never gave: the body has no question, answer or passages,
+and a field it does not know is a 422. It answers 404 for an unknown id,
+another user's answer, or an answer given before the server last
+started; the server keeps the newest 500 answers.
+
+A rating is saved in `<folder>/.docqa/feedback.json`, which Git ignores:
+the whole answer, the user, `rating`, `note` and the date. One rating
+per answer: a second takes the first one's place.
+
+`docqa feedback` counts the ratings per model and prints every answer
+rated down with its note. `--drafts FILE` turns each question rated
+down into a draft case in `FILE`, with kind `feedback`, no passages and
+no `must`, and the answers, notes and sources under `feedback`. A
+question already in a JSON file of the same folder (`questions.json`,
+`held_out.json`, `no_answer.json`, …) is left out, and so is one
+already drafted. `docqa eval` and `docqa cases` refuse a draft, so a
+person labels each one, as `evals/guide.md` says, and moves it into the
+eval set: a question the documents answer into `questions.json`, one
+they do not into `no_answer.json`. `--drafts` refuses a file that holds
+labelled cases, such as `questions.json`: drafts there would stop every
+eval run. Use a file of their own, `evals/feedback.json`.
+
+```bash
+uv run docqa feedback
+uv run docqa feedback --drafts ../evals/feedback.json
+```
 
 ### The contract: `openapi.json`
 
@@ -2871,6 +2909,16 @@ so a citation that arrives as `[1` and `]` becomes a link once its
 bracket closes. React writes every answer and passage as text, never
 as HTML, so words a document or a model wrote cannot add a link or a
 script to the page.
+
+### Feedback buttons
+
+Under a finished answer the box shows **👍 Right** and **👎 Wrong**
+(`app/feedback-buttons.tsx`). A click sends the answer's id from the
+`done` event and the rating to the server route `POST /api/feedback`,
+which passes it on to DocQA's `POST /feedback` with the token. After
+**👎 Wrong** the reader may add what was wrong and press **Send
+Note**; the rating is sent again with the note and takes the first one's
+place. A new answer gets new buttons.
 
 ### Types from the contract: `lib/docqa-api.ts`
 

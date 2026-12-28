@@ -3,7 +3,7 @@
   "info": {
     "title": "DocQA",
     "summary": "Answers questions from a set of documents, with sources.",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "paths": {
     "/health": {
@@ -556,6 +556,70 @@
           }
         ]
       }
+    },
+    "/feedback": {
+      "post": {
+        "summary": "Feedback",
+        "description": "Rate an answer you were given: up when it was right, down when\nit was wrong, with a note on what was wrong.",
+        "operationId": "feedback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rated"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, another scheme, or an unknown or ended token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such answer: an unknown id, another user's answer, or one given before the server last started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -647,6 +711,11 @@
             "type": "boolean",
             "title": "Cached",
             "description": "True when the answer came from the cache, not the model."
+          },
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "This answer's id: send it to POST /feedback to rate the answer."
           }
         },
         "type": "object",
@@ -656,7 +725,8 @@
           "answer",
           "sources",
           "passages",
-          "cached"
+          "cached",
+          "id"
         ],
         "title": "AskResponse",
         "description": "What POST /ask sends back: the answer, the files it cites, the\npassages the model read, so a page can show each source, and whether\nthe answer came from the cache."
@@ -684,6 +754,41 @@
         ],
         "title": "Document",
         "description": "One document a reader may see."
+      },
+      "FeedbackRequest": {
+        "properties": {
+          "answer_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Answer Id",
+            "description": "The id of the answer, from POST /ask or the done event."
+          },
+          "rating": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Rating",
+            "description": "up: the answer was right; down: it was wrong."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Note",
+            "description": "What was wrong, in the reader's words.",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "answer_id",
+          "rating"
+        ],
+        "title": "FeedbackRequest",
+        "description": "What a client sends to POST /feedback, as JSON: which answer, and\nwhether it was right."
       },
       "HTTPValidationError": {
         "properties": {
@@ -913,6 +1018,34 @@
         "title": "Me",
         "description": "What GET /me sends back: who the server takes the caller to be."
       },
+      "Rated": {
+        "properties": {
+          "answer_id": {
+            "type": "string",
+            "title": "Answer Id"
+          },
+          "rating": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Rating"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "answer_id",
+          "rating",
+          "note"
+        ],
+        "title": "Rated",
+        "description": "What POST /feedback sends back: the rating as the server kept it.\nA second rating of the same answer takes the first one's place."
+      },
       "SearchRequest": {
         "properties": {
           "question": {
@@ -1071,6 +1204,11 @@
           "cached": {
             "title": "Cached",
             "type": "boolean"
+          },
+          "id": {
+            "description": "This answer's id: send it to POST /feedback to rate the answer.",
+            "title": "Id",
+            "type": "string"
           }
         },
         "required": [
@@ -1078,7 +1216,8 @@
           "model",
           "answer",
           "sources",
-          "cached"
+          "cached",
+          "id"
         ],
         "title": "Finished",
         "type": "object"

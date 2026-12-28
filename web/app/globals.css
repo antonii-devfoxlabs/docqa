@@ -63,3 +63,19 @@ input {
   margin-bottom: 0;
   font-size: 0.9em;
 }
+
+/* The rating under an answer: the chosen button stays pressed. */
+.feedback {
+  margin: 0.5rem 0;
+  padding: 0.25rem 0.75rem;
+  border-left: 3px solid #d0d5dd;
+}
+
+.feedback button[aria-pressed="true"] {
+  font-weight: 600;
+  outline: 2px solid #1570ef;
+}
+
+[role="status"] {
+  color: #067647;
+}

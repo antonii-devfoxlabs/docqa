@@ -43,6 +43,29 @@ export function callDocqa(
   return signedIn(new Request(`${setting("DOCQA_URL")}${path}`, init));
 }
 
+/** Sends the browser's JSON body on to one of DocQA's POST routes with
+ * the server's token, and passes DocQA's status and body back as they
+ * are: its 404, 422 and 503 too. The browser never sees the token. */
+export async function passOn(
+  path: string,
+  request: Request,
+): Promise<Response> {
+  let reply: Response;
+  try {
+    reply = await callDocqa(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: await request.text(),
+    });
+  } catch (error) {
+    return noReply(error);
+  }
+  return new Response(await reply.text(), {
+    status: reply.status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 /** Opens one of DocQA's streams, such as POST /ask/stream, signed in
  * with the server's token. No time limit: an answer may take minutes,
  * and DocQA sends its status within 15 seconds, then a ping every 15.

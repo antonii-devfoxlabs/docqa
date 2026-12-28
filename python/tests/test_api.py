@@ -14,6 +14,7 @@ from docqa.cache import Cache, Kept, Key, version_of
 from docqa.cli import main
 from docqa.compare import MeaningIndex
 from docqa.contract import contract_text, find_operation, reply_problems
+from docqa.feedback import Answers, Ratings, feedback_path
 from docqa.ingest import Passage
 from docqa.jobs import Job, Jobs, jobs_path
 from docqa.providers import HOSTED, has_key
@@ -1137,7 +1138,7 @@ def test_every_route_but_health_needs_a_token(served: TestClient) -> None:
             )
             assert response.headers["www-authenticate"] == "Bearer"
             checked.append(f"{method.upper()} {path}")
-    assert len(checked) == 8, checked
+    assert len(checked) == 9, checked
 
 
 def test_no_route_takes_the_reader_from_the_client(
@@ -1626,6 +1627,7 @@ def test_every_route_names_its_operation_after_its_function(
         "search",
         "ask",
         "ask_stream",
+        "feedback",
     ]
 
 
@@ -1647,6 +1649,7 @@ def ask_hosted_without_key(
 
 
 NO_HEADER = {"Authorization": ""}
+NO_SUCH_ANSWER = {"answer_id": "no-such-answer", "rating": "down"}
 UNKNOWN_TOKEN = {"Authorization": "Bearer dq_made-up"}
 
 # Each refusal a route can answer, made to happen: the operation, the
@@ -1667,6 +1670,9 @@ REFUSALS: list[tuple[str, str, str, dict[str, Any], dict[str, str], int]] = [
     ("search", "POST", "/search", {"question": ""}, {}, 422),
     ("ask", "POST", "/ask", {"question": "x", "reader": "staff"}, {}, 422),
     ("ask_stream", "POST", "/ask/stream", {"modle": "x"}, {}, 422),
+    ("feedback", "POST", "/feedback", {}, NO_HEADER, 401),
+    ("feedback", "POST", "/feedback", NO_SUCH_ANSWER, {}, 404),
+    ("feedback", "POST", "/feedback", {"answer_id": "x"}, {}, 422),
 ]
 
 
@@ -1742,6 +1748,9 @@ def test_every_success_keeps_to_the_contract(served: TestClient) -> None:
         ("ask", served.post("/ask", json={"question": "returns"})),
         ("ingest", served.post("/ingest", headers=AS_SAM)),
     ]
+    answer_id = replies[5][1].json()["id"]
+    rated = {"answer_id": answer_id, "rating": "up"}
+    replies.append(("feedback", served.post("/feedback", json=rated)))
     for operation, response in replies:
         problems = reply_problems(
             description, operation, response.status_code, response.json()
@@ -1883,9 +1892,9 @@ def test_docqa_contract_lists_each_route_and_its_statuses(
     monkeypatch.setattr("sys.argv", argv)
     main()
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == 9
+    assert len(lines) == 10
     assert lines[0].split() == ["GET", "/health", "health", "200"]
-    assert lines[-1].split() == [
+    assert lines[-2].split() == [
         "POST",
         "/ask/stream",
         "ask_stream",
@@ -1894,3 +1903,122 @@ def test_docqa_contract_lists_each_route_and_its_statuses(
         "422",
         "503",
     ]
+    assert lines[-1].split() == [
+        "POST",
+        "/feedback",
+        "feedback",
+        "200",
+        "401",
+        "404",
+        "422",
+    ]
+
+
+def test_every_answer_gets_an_id_of_its_own(served: TestClient) -> None:
+    """A kept answer is given again under a new id: a rating names what
+    one reader was shown, at one time."""
+    body = {"question": "returns"}
+    first = served.post("/ask", json=body).json()
+    again = served.post("/ask", json=body).json()
+    streamed = dict(streamed_events(served, body))
+    assert again["cached"] and streamed["done"]["cached"]
+    ids = {first["id"], again["id"], streamed["done"]["id"]}
+    assert len(ids) == 3
+
+
+def rate(
+    served: TestClient,
+    answer_id: str,
+    rating: str,
+    note: str = "",
+    headers: dict[str, str] | None = None,
+) -> Any:
+    body = {"answer_id": answer_id, "rating": rating, "note": note}
+    return served.post("/feedback", json=body, headers=headers)
+
+
+def test_feedback_keeps_the_answer_the_server_gave(
+    served: TestClient, documents: Path
+) -> None:
+    answer = served.post("/ask", json={"question": "returns"}).json()
+    response = rate(served, answer["id"], "down", "It never says how long.")
+    assert response.status_code == 200
+    assert response.json() == {
+        "answer_id": answer["id"],
+        "rating": "down",
+        "note": "It never says how long.",
+    }
+    [kept] = Ratings(feedback_path(documents)).listed()
+    assert kept["user"] == "ana"
+    assert kept["reader"] == "customer"
+    assert kept["question"] == "returns"
+    assert kept["model"] == "Qwen/Qwen3-1.7B"
+    assert kept["answer"] == answer["answer"]
+    assert kept["sources"] == answer["sources"]
+    assert [hit["text"] for hit in kept["passages"]] == [
+        hit["text"] for hit in answer["passages"]
+    ]
+    assert kept["rating"] == "down"
+
+
+def test_a_streamed_answer_is_rated_by_the_id_in_done(
+    served: TestClient, documents: Path
+) -> None:
+    events = dict(streamed_events(served, {"question": "gift cards"}))
+    assert rate(served, events["done"]["id"], "up").status_code == 200
+    [kept] = Ratings(feedback_path(documents)).listed()
+    assert kept["answer"] == events["done"]["answer"]
+
+
+def test_a_second_rating_takes_the_first_ones_place(
+    served: TestClient, documents: Path
+) -> None:
+    answer_id = served.post("/ask", json={"question": "returns"}).json()["id"]
+    rate(served, answer_id, "up")
+    rate(served, answer_id, "down", "Wrong number of days.")
+    [kept] = Ratings(feedback_path(documents)).listed()
+    assert (kept["rating"], kept["note"]) == ("down", "Wrong number of days.")
+
+
+def test_another_users_answer_is_missing(
+    served: TestClient, documents: Path
+) -> None:
+    """Sam cannot rate Ana's answer, nor learn that it exists: the same
+    404 as for an id nobody was given."""
+    answer_id = served.post("/ask", json={"question": "returns"}).json()["id"]
+    others = rate(served, answer_id, "down", headers=AS_SAM)
+    unknown = rate(served, "no-such-answer", "down")
+    assert others.status_code == unknown.status_code == 404
+    assert others.json() == unknown.json() == {"detail": "No such answer"}
+    assert not feedback_path(documents).exists()
+
+
+def test_feedback_takes_no_answer_text_from_the_client(
+    served: TestClient,
+) -> None:
+    """What was asked and answered comes from the server's memory. A body
+    that brings its own answer is refused, not trusted."""
+    answer_id = served.post("/ask", json={"question": "returns"}).json()["id"]
+    body = {"answer_id": answer_id, "rating": "down", "answer": "Made up."}
+    response = served.post("/feedback", json=body)
+    assert response.status_code == 422
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["body", "answer"]
+
+
+def test_a_rating_is_up_or_down(served: TestClient) -> None:
+    answer_id = served.post("/ask", json={"question": "returns"}).json()["id"]
+    response = rate(served, answer_id, "thumbs-down")
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "rating"]
+
+
+def test_the_server_forgets_the_oldest_answer_past_its_limit() -> None:
+    answers = Answers(limit=2)
+    given = [
+        answers.give("ana", "customer", q, "m", "rerank", "a", [], [], "v")
+        for q in ("one", "two", "three")
+    ]
+    assert answers.find(given[0].id, "ana") is None
+    assert answers.find(given[2].id, "ana") == given[2]
+    assert answers.find(given[2].id, "sam") is None

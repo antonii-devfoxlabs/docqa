@@ -354,6 +354,76 @@ def user_command(folder: Path, action: str, name: str, reader: str) -> None:
             print(f"{user.name:<12} {user.reader}")
 
 
+def feedback_command(folder: Path, drafts: Path | None) -> None:
+    """docqa feedback: count the ratings readers gave each model, and show
+    every answer marked wrong; with drafts, add a draft eval case to that
+    file for each question marked wrong that no case file beside it asks
+    yet."""
+    from docqa.feedback import (
+        DRAFT_KIND,
+        Ratings,
+        drafts_from,
+        feedback_path,
+        known_questions,
+    )
+
+    check_folder(folder)
+    stored: list[dict[str, Any]] = []
+    if drafts is not None and drafts.exists():
+        stored = json.loads(drafts.read_text(encoding="utf-8"))
+        # Drafts in a file of labelled cases would stop docqa eval and the
+        # Evals workflow on their unknown kind: they need a file of their
+        # own.
+        if any(case.get("kind") != DRAFT_KIND for case in stored):
+            sys.exit(
+                f"docqa: {drafts.as_posix()} holds labelled cases; write "
+                "the drafts to a file of their own, such as "
+                "../evals/feedback.json"
+            )
+    rated = Ratings(feedback_path(folder)).listed()
+    if not rated:
+        sys.exit(
+            f"docqa: no ratings yet in {feedback_path(folder).as_posix()}"
+        )
+    counts: dict[str, dict[str, int]] = {}
+    for entry in rated:
+        by_rating = counts.setdefault(entry["model"], {"up": 0, "down": 0})
+        by_rating[entry["rating"]] += 1
+    width = max(len("model"), *(len(model) for model in counts))
+    print(f"{'model':<{width}}  {'up':>4}  {'down':>4}")
+    for model, by_rating in sorted(counts.items()):
+        print(
+            f"{model:<{width}}  {by_rating['up']:>4}  {by_rating['down']:>4}"
+        )
+    for entry in rated:
+        if entry["rating"] != "down":
+            continue
+        print()
+        print(f"down  {entry['model']}  {entry['rated'][:10]}")
+        print_wrapped(f"question: {entry['question']}", "      ")
+        print_wrapped(f"answer: {entry['answer']}", "      ")
+        if entry["note"]:
+            print_wrapped(f"note: {entry['note']}", "      ")
+    if drafts is None:
+        return
+    new, skipped = drafts_from(rated, known_questions(drafts.parent))
+    print()
+    for question, name in skipped.items():
+        print(f"already in {name}: {question}")
+    if not new:
+        print(f"no new drafts for {drafts.as_posix()}")
+        return
+    drafts.write_text(
+        json.dumps(stored + new, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    word = "draft" if len(new) == 1 else "drafts"
+    print(
+        f"{len(new)} new {word} in {drafts.as_posix()}: give each its "
+        "kind, passages, must and points, then move it into the eval set"
+    )
+
+
 def stream(url: str, question: str, model: str, token: str) -> None:
     """Print a served answer piece by piece, as POST /ask/stream sends it,
     then its sources and when the passages, the first piece and the end
@@ -6090,8 +6160,9 @@ def main() -> None:
         "serve",
         help="answer HTTP requests on this computer: GET /health, GET /me, "
         "GET /documents, GET /documents/{name}, POST /ingest, GET "
-        "/jobs/{id}, POST /search, POST /ask and POST /ask/stream; every "
-        "route but /health needs a token from docqa user add",
+        "/jobs/{id}, POST /search, POST /ask, POST /ask/stream and POST "
+        "/feedback; every route but /health needs a token from docqa user "
+        "add",
     )
     serve_command.add_argument(
         "--documents",
@@ -6165,6 +6236,25 @@ def main() -> None:
         default=Path("../documents"),
         help="for write: the documents' folder (default: ../documents)",
     )
+    feedback_parser = commands.add_parser(
+        "feedback",
+        help="the ratings readers gave DocQA's answers: up and down per "
+        "model, then every answer marked wrong; --drafts turns them into "
+        "draft eval cases",
+    )
+    feedback_parser.add_argument(
+        "--drafts",
+        type=Path,
+        help="a JSON file of draft cases, such as ../evals/feedback.json, "
+        "to add a draft to for each question marked wrong that no case "
+        "file in its folder asks yet",
+    )
+    feedback_parser.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
     user_parser = commands.add_parser(
         "user",
         help="the users docqa serve lets in: add one and print their "
@@ -6196,6 +6286,10 @@ def main() -> None:
 
     if options.command == "serve":
         serve(options.documents, options.port)
+        return
+
+    if options.command == "feedback":
+        feedback_command(options.documents, options.drafts)
         return
 
     if options.command == "contract":

@@ -184,6 +184,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Feedback
+         * @description Rate an answer you were given: up when it was right, down when
+         *     it was wrong, with a note on what was wrong.
+         */
+        post: operations["feedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -241,6 +262,11 @@ export interface components {
              * @description True when the answer came from the cache, not the model.
              */
             cached: boolean;
+            /**
+             * Id
+             * @description This answer's id: send it to POST /feedback to rate the answer.
+             */
+            id: string;
         };
         /**
          * Document
@@ -253,6 +279,30 @@ export interface components {
             title: string;
             /** Passages */
             passages: number;
+        };
+        /**
+         * FeedbackRequest
+         * @description What a client sends to POST /feedback, as JSON: which answer, and
+         *     whether it was right.
+         */
+        FeedbackRequest: {
+            /**
+             * Answer Id
+             * @description The id of the answer, from POST /ask or the done event.
+             */
+            answer_id: string;
+            /**
+             * Rating
+             * @description up: the answer was right; down: it was wrong.
+             * @enum {string}
+             */
+            rating: "up" | "down";
+            /**
+             * Note
+             * @description What was wrong, in the reader's words.
+             * @default
+             */
+            note?: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -359,6 +409,22 @@ export interface components {
             reader: "customer" | "staff";
         };
         /**
+         * Rated
+         * @description What POST /feedback sends back: the rating as the server kept it.
+         *     A second rating of the same answer takes the first one's place.
+         */
+        Rated: {
+            /** Answer Id */
+            answer_id: string;
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "up" | "down";
+            /** Note */
+            note: string;
+        };
+        /**
          * SearchRequest
          * @description What a client sends to POST /search, as JSON.
          */
@@ -436,6 +502,11 @@ export interface components {
             sources: string[];
             /** Cached */
             cached: boolean;
+            /**
+             * Id
+             * @description This answer's id: send it to POST /feedback to rate the answer.
+             */
+            id: string;
         };
         /**
          * Piece
@@ -819,6 +890,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    feedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rated"];
+                };
+            };
+            /** @description No token, another scheme, or an unknown or ended token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such answer: an unknown id, another user's answer, or one given before the server last started. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

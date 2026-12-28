@@ -61,6 +61,10 @@ jobs:
           if [ -d ../documents/.docqa ]; then
             cp -R ../documents/.docqa "$RUNNER_TEMP/base/documents/"
           fi
+          # The head's questions, not the base's: a change that adds a case
+          # must not move the yardstick, or a new hard question would count
+          # as the change making search worse.
+          cp ../evals/questions.json "$RUNNER_TEMP/base/evals/questions.json"
           cd "$RUNNER_TEMP/base/python"
           uv sync --locked
           uv run docqa ingest ../documents

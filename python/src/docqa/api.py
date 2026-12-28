@@ -18,6 +18,7 @@ from pydantic.json_schema import models_json_schema
 
 from docqa.answers import DECLINE
 from docqa.cache import Cache, Kept, Key, same_question, version_of
+from docqa.feedback import Answers, Rating, Ratings, feedback_path
 from docqa.generate import build_prompt as build_answer_text
 from docqa.generate import cited_sources, generate_local, stream_local
 from docqa.ingest import Passage, skipped_files, without_duplicates
@@ -65,7 +66,7 @@ ASK_PASSAGES = 3
 # The version of the contract, openapi.json. Its first number goes up
 # when a change can break a client that worked before: a field gone from
 # a reply, a new required field in a request, a route gone.
-CONTRACT_VERSION = "1.0.0"
+CONTRACT_VERSION = "1.1.0"
 
 
 class SearchRequest(BaseModel):
@@ -140,6 +141,10 @@ class AskResponse(BaseModel):
     cached: bool = Field(
         description="True when the answer came from the cache, not the model."
     )
+    id: str = Field(
+        description="This answer's id: send it to POST /feedback to rate "
+        "the answer."
+    )
 
 
 class Piece(BaseModel):
@@ -158,6 +163,10 @@ class Finished(BaseModel):
     answer: str
     sources: list[str]
     cached: bool
+    id: str = Field(
+        description="This answer's id: send it to POST /feedback to rate "
+        "the answer."
+    )
 
 
 class Failed(BaseModel):
@@ -215,6 +224,36 @@ class JobView(BaseModel):
     error: str | None
 
 
+class FeedbackRequest(BaseModel):
+    """What a client sends to POST /feedback, as JSON: which answer, and
+    whether it was right."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer_id: str = Field(
+        min_length=1,
+        max_length=64,
+        description="The id of the answer, from POST /ask or the done event.",
+    )
+    rating: Rating = Field(
+        description="up: the answer was right; down: it was wrong."
+    )
+    note: str = Field(
+        default="",
+        max_length=500,
+        description="What was wrong, in the reader's words.",
+    )
+
+
+class Rated(BaseModel):
+    """What POST /feedback sends back: the rating as the server kept it.
+    A second rating of the same answer takes the first one's place."""
+
+    answer_id: str
+    rating: Rating
+    note: str
+
+
 class Problem(BaseModel):
     """What a refused request sends back: one sentence for a person."""
 
@@ -258,6 +297,12 @@ NO_DOCUMENT: Responses = {
     404: refusal("No such document, or one you may not read.")
 }
 NO_JOB: Responses = {404: refusal("No such job.")}
+NO_ANSWER: Responses = {
+    404: refusal(
+        "No such answer: an unknown id, another user's answer, or one "
+        "given before the server last started."
+    )
+}
 NO_KEY: Responses = {
     503: refusal("A hosted model whose key the server does not have.")
 }
@@ -476,6 +521,8 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     jobs = Jobs(jobs_path(folder))
     users = Users(users_path(folder))
     cache = Cache()
+    answers = Answers()
+    ratings = Ratings(feedback_path(folder))
     # Reads "Authorization: Bearer <token>". With no such header it
     # answers 401 itself, before any route runs.
     bearer = HTTPBearer(description="A token from docqa user add.")
@@ -583,6 +630,7 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     app.openapi = openapi  # type: ignore[method-assign]
     # Where a test can look at what the server keeps.
     app.state.cache = cache
+    app.state.answers = answers
 
     def view(job: Job, reader: Reader) -> JobView:
         """The job as this reader may see it: no file they may not read,
@@ -737,6 +785,32 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
             question=same_question(request.question),
         )
 
+    def remembered(
+        library: Library, user: User, request: AskRequest, kept: Kept
+    ) -> str:
+        """Remember a whole answer for feedback; its new id. A kept
+        answer gets a new id each time it is given: a rating names the
+        answer one reader saw, at one time."""
+        given = answers.give(
+            user=user.name,
+            reader=user.reader,
+            question=request.question,
+            model=request.model,
+            method=request.method,
+            answer=kept.answer,
+            sources=kept.sources,
+            passages=[
+                {
+                    "source": passage.source,
+                    "heading": passage.heading,
+                    "text": passage.text,
+                }
+                for passage, _ in kept.found
+            ],
+            version=library.versions[user.reader],
+        )
+        return given.id
+
     # The one route anyone may call: it says the server runs, and nothing
     # about the documents.
     @app.get("/health")
@@ -856,6 +930,7 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
             sources=kept.sources,
             passages=hits_of(kept.found),
             cached=cached,
+            id=remembered(library, user, request, kept),
         )
 
     def guard(
@@ -899,6 +974,7 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
                     answer=kept.answer,
                     sources=kept.sources,
                     cached=True,
+                    id=remembered(library, user, request, kept),
                 ),
             )
             return
@@ -943,18 +1019,38 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
         # Checked only now: a decline or a citation shows in the whole
         # answer, not in a piece of it.
         sources = [] if declined(answer) else cited_sources(answer, context)
+        whole = Kept(answer, sources, passages_of(library, found))
         finished = Finished(
             question=request.question,
             model=request.model,
             answer=answer,
             sources=sources,
             cached=False,
+            id=remembered(library, user, request, whole),
         )
         # Only a whole answer is kept: one that broke off returned above,
         # and one whose client left was stopped part-way.
         if not stop.is_set():
-            cache.put(key, Kept(answer, sources, passages_of(library, found)))
+            cache.put(key, whole)
         yield ServerSentEvent(event="done", data=finished)
+
+    # A reader's verdict on one answer. The body names the answer by its
+    # id alone: the question, the answer and the passages come from what
+    # the server remembers, never from the client.
+    @signed_in.post("/feedback", responses=NO_ANSWER)
+    def feedback(
+        request: FeedbackRequest,
+        user: Annotated[User, Depends(current_user)],
+    ) -> Rated:
+        """Rate an answer you were given: up when it was right, down when
+        it was wrong, with a note on what was wrong."""
+        given = answers.find(request.answer_id, user.name)
+        if given is None:
+            raise HTTPException(status_code=404, detail="No such answer")
+        entry = ratings.rate(given, request.rating, request.note)
+        return Rated(
+            answer_id=given.id, rating=entry["rating"], note=entry["note"]
+        )
 
     app.include_router(signed_in)
     return app

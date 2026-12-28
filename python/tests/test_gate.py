@@ -212,3 +212,15 @@ def test_docqas_thresholds_name_scores_that_docqa_writes() -> None:
     written = {"found", "recall@3", "nDCG@3", "MRR", "recall@10", *NAMES}
     thresholds = load_thresholds(REPOSITORY / "evals" / "thresholds.toml")
     assert {threshold.name for threshold in thresholds} <= written
+
+
+def test_the_base_is_measured_on_the_heads_questions() -> None:
+    # A pull request that adds a case changes questions.json. If the base
+    # kept its own questions, the head's average would take in the new,
+    # often hard case alone and the gate would blame the change for it.
+    workflow = Path(__file__).parents[2] / ".github/workflows/evals.yml"
+    text = workflow.read_text(encoding="utf-8")
+    base_step = text.split("- name: Measure the base")[1].split("- name:")[0]
+    copy = 'cp ../evals/questions.json "$RUNNER_TEMP/base/evals/'
+    assert copy in base_step
+    assert base_step.index(copy) < base_step.index("docqa compare")
