@@ -2954,6 +2954,67 @@ contract, the local ones first. A hosted model answers only when its
 provider's key is set on DocQA's server; without it, the page shows
 DocQA's 503, such as `503: OPENAI_API_KEY is not set on the server`.
 
+### Suggested questions: a direct model call
+
+Under a whole answer that did not decline, the page shows **Try
+asking:** and up to three questions the reader could ask next. A click
+puts one in the question box; the reader presses **Ask**. This is the
+one place where the page's server calls a model itself, without
+DocQA:
+
+- `app/api/suggest/route.ts` is `POST /api/suggest`. It takes the
+  question and the answer, checks them (a question of 1 to 500
+  characters, an answer of at most 4,000), asks the model, and returns
+  `{"suggestions": [...]}`. Its refusals have DocQA's shape,
+  `{"detail": "..."}`: 422 for a wrong body, 503 when the provider's
+  key is not set, 502 when the model fails.
+- `lib/suggest.ts` holds the instructions, the prompt and
+  `parseSuggestions`, which keeps only lines that end with `?`, drops
+  list markers, `Question:` labels, repeats and the question already
+  asked, and keeps three at most.
+- `lib/suggesters.ts` asks the model, server only. `SUGGEST_PROVIDER`
+  in `.env.local` chooses who runs it:
+
+| `SUGGEST_PROVIDER` | Runs | Package | Key |
+| --- | --- | --- | --- |
+| `local` (default) | `onnx-community/Qwen3-0.6B-ONNX`, 4-bit, in this server | `@huggingface/transformers` | none |
+| `anthropic` | `claude-haiku-5-5`, Messages API | `@anthropic-ai/sdk` | `ANTHROPIC_API_KEY` |
+| `google` | `gemini-3.5-flash-lite`, Interactions API | `@google/genai` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
+| `openai` | `gpt-6-luna`, Responses API | `openai` | `OPENAI_API_KEY` |
+
+`SUGGEST_MODEL` names another model of the same provider. Google and
+OpenAI are asked with `store: false`, so they do not keep the request
+after they answer. A hosted provider gets 60 seconds and one try: each
+SDK retries a timeout or a 5xx by default (Anthropic's and OpenAI's two
+more times, Google's Interactions client four more), which would turn
+60 seconds into minutes for an extra the page can do without. The local model is downloaded on the first
+suggestion (about 0.9 GB, into
+`node_modules/@huggingface/transformers/.cache`) and stays loaded.
+Qwen3 is asked with `enable_thinking: false`: with thinking on, it
+spends the 200-token limit before it writes a question.
+
+Why this call skips DocQA, and why the answers do not: a suggestion
+reads no document and no user's data, it never becomes part of an
+answer or a rating, the evals do not measure it, and the page works
+without it. Anything that changes what DocQA searches or answers, such
+as rewriting the question before the search, belongs in DocQA, where
+the evals see it.
+
+Measured on 28 December 2026 over 11 recorded answers from
+`evals/grades.json` (16 GB MacBook, Node.js 24, 4-bit, files already
+downloaded):
+
+| Model | Answers with three questions | Seconds per call (median) |
+| --- | --- | --- |
+| Qwen3 0.6B | 11 of 11 | 1.9 |
+| Gemma 3 1B | 11 of 11 | 2.0 |
+| Granite 4.0 350M | 3 of 11 | 1.0 |
+
+Granite carries on the prompt's `Question:` and `Answer:` pattern and
+writes answers of its own; `parseSuggestions` drops them. A suggestion
+can be a question the documents do not answer: DocQA then declines it,
+as it should.
+
 ### Types from the contract: `lib/docqa-api.ts`
 
 `lib/docqa-api.ts` is made from `../openapi.json` by openapi-typescript;
@@ -2977,7 +3038,7 @@ here, and commit both files.
 
 ```bash
 npm run typecheck   # next typegen, then tsc
-npm test            # node:test, with stand-ins for DocQA
+npm test            # node:test, stand-ins for DocQA and the providers
 npm run build
 ```
 

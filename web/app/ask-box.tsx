@@ -12,6 +12,7 @@ import {
 } from "../lib/problems.ts";
 import { nextStage, waitingText } from "../lib/stages.ts";
 import type { Stage } from "../lib/stages.ts";
+import type { Suggestions } from "../lib/suggest.ts";
 import type {
   AskRequest,
   Failed,
@@ -24,6 +25,13 @@ import { CitedAnswer } from "./cited-answer.tsx";
 import { FeedbackButtons } from "./feedback-buttons.tsx";
 import { SourcePreviews } from "./source-previews.tsx";
 
+/** The questions suggested for one answer, or why there are none. */
+interface Suggested {
+  answerId: string;
+  questions: string[];
+  problem: string;
+}
+
 export function AskBox() {
   const [question, setQuestion] = useState("");
   const [model, setModel] = useState<Model>(MODELS[0]);
@@ -35,6 +43,7 @@ export function AskBox() {
   const [waited, setWaited] = useState(0);
   const [stopper, setStopper] = useState<AbortController | null>(null);
   const [cancelled, setCancelled] = useState(false);
+  const [suggested, setSuggested] = useState<Suggested | null>(null);
 
   async function ask(event: FormEvent<HTMLFormElement>) {
     // A form sends its fields by loading a new page; this one stays.
@@ -105,6 +114,11 @@ export function AskBox() {
           const done: Finished = JSON.parse(streamed.data);
           setFinished(done);
           ended = true;
+          if (!done.declined) {
+            // Not awaited: the answer is whole, and the box is ready for
+            // the next question while the suggestions are on their way.
+            suggestNext(asked.question, done);
+          }
         } else if (streamed.name === "error") {
           const failed: Failed = JSON.parse(streamed.data);
           setProblem(`The answer broke off: ${failed.detail}`);
@@ -124,6 +138,30 @@ export function AskBox() {
     if (!ended) {
       setProblem("The answer broke off: the stream ended early");
     }
+  }
+
+  /** Asks the page's server for questions to ask next, and keeps them
+   * with the id of the answer they belong to. They are an extra: when
+   * they fail, one quiet line says why, and nothing else changes. */
+  async function suggestNext(asked: string, done: Finished) {
+    let problem = "";
+    let questions: string[] = [];
+    try {
+      const reply = await fetch("/api/suggest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: asked, answer: done.answer }),
+      });
+      if (reply.ok) {
+        const suggestions: Suggestions = await reply.json();
+        questions = suggestions.suggestions;
+      } else {
+        problem = problemText(reply.status, await reply.text());
+      }
+    } catch (error) {
+      problem = failureText(error);
+    }
+    setSuggested({ answerId: done.id, questions, problem });
   }
 
   const parts = splitCitations(
@@ -199,6 +237,25 @@ export function AskBox() {
         // A new answer has a new id, and a new key gives it new buttons,
         // with nothing chosen yet.
         <FeedbackButtons key={finished.id} answerId={finished.id} />
+      )}
+      {finished !== null && suggested?.answerId === finished.id && (
+        // Only the suggestions for the answer on the page: those for an
+        // earlier answer that arrive late are not shown.
+        <div className="suggestions">
+          {suggested.questions.length > 0 && <p>Try asking:</p>}
+          {suggested.questions.map((next) => (
+            <button
+              key={next}
+              type="button"
+              onClick={() => setQuestion(next)}
+            >
+              {next}
+            </button>
+          ))}
+          {suggested.problem !== "" && (
+            <p className="quiet">No suggestions: {suggested.problem}</p>
+          )}
+        </div>
       )}
       {passages.length > 0 && (
         <SourcePreviews

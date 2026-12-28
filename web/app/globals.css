@@ -93,3 +93,16 @@ input {
   padding: 0.25rem 0.75rem;
   border-left: 3px solid #f79009;
 }
+
+/* Questions to ask next, under an answer: a click puts one in the box. */
+.suggestions button {
+  display: block;
+  margin: 0.25rem 0;
+  text-align: left;
+}
+
+/* A suggestion that did not come: an extra, so it does not shout. */
+.quiet {
+  color: #475467;
+  font-size: 0.9em;
+}
