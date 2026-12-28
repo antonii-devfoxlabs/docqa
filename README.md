@@ -2806,7 +2806,8 @@ npm run dev                  # http://localhost:3000, with docqa serve running
   `GET /me` and `GET /documents` on the server, with the typed client,
   and lists what the token may read.
 - `app/ask-box.tsx` is a client component (`"use client"`): the question
-  box, its state and its click run in the browser.
+  box, its state and its click run in the browser. It asks through
+  `/api/ask/stream` and shows the answer piece by piece as it arrives.
 - `app/api/ask/route.ts` is a server route, `POST /api/ask`: it sends the
   browser's question on to DocQA's `POST /ask` with the token and passes
   DocQA's status and body back as they are. It answers 502 when DocQA
@@ -2818,6 +2819,26 @@ npm run dev                  # http://localhost:3000, with docqa serve running
 - It reads `DOCQA_URL` and `DOCQA_TOKEN` from `.env.local`.
   It imports `server-only`, so the build fails if code that runs in the
   browser imports it: the token never leaves the server.
+
+### Streaming on the page: `/api/ask/stream`
+
+`app/api/ask/stream/route.ts` is the server route `POST /api/ask/stream`.
+It sends the question on to DocQA's `POST /ask/stream` with the token
+(`streamDocqa` in `lib/docqa.ts`) and passes the events back as they
+arrive, unread, with `Content-Type: text/event-stream`. A refusal (401,
+422, 503) comes before any event, as JSON, and is passed on as it is;
+502 means DocQA does not answer. The request has no time limit: DocQA
+sends its status at once and a `: ping` comment every 15 seconds, so a
+first question that loads the models gets no 504. It is stopped with the
+browser's own request signal, so when the reader leaves, DocQA stops
+the model at its next piece.
+
+`lib/events.ts` reads server-sent events in the browser: `readEvents`
+takes the bytes as they come, `cutEvents` cuts off every event a blank
+line has ended and keeps the rest for the next chunk, and `parseEvent`
+reads one event's lines. The box types each event's data with the
+contract's `Piece`, `Finished` and `Failed` (`lib/types.ts`); the stream
+itself is `unknown` to openapi-typescript.
 
 ### Types from the contract: `lib/docqa-api.ts`
 
@@ -2842,7 +2863,7 @@ here, and commit both files.
 
 ```bash
 npm run typecheck   # next typegen, then tsc
-npm test            # node:test, with a stand-in for DocQA
+npm test            # node:test, with stand-ins for DocQA
 npm run build
 ```
 

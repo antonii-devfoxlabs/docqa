@@ -21,17 +21,17 @@ function setting(name: string): string {
 // nothing.
 const WAIT_SECONDS = 240;
 
-/** Sends one request to DocQA, signed in with the server's token. */
-function signedIn(request: Request): Promise<Response> {
+/** A copy of the request with the server's token, stopped by signal. */
+function withToken(request: Request, signal: AbortSignal): Request {
   const headers = new Headers(request.headers);
   headers.set("Authorization", `Bearer ${setting("DOCQA_TOKEN")}`);
+  return new Request(request, { headers, signal });
+}
+
+/** Sends one request to DocQA, signed in with the server's token. */
+function signedIn(request: Request): Promise<Response> {
   const waitSeconds = Number(process.env.DOCQA_WAIT_SECONDS ?? WAIT_SECONDS);
-  return fetch(
-    new Request(request, {
-      headers,
-      signal: AbortSignal.timeout(waitSeconds * 1000),
-    }),
-  );
+  return fetch(withToken(request, AbortSignal.timeout(waitSeconds * 1000)));
 }
 
 /** Sends one request to DocQA's API as it is, for code that passes the
@@ -41,6 +41,52 @@ export function callDocqa(
   init: RequestInit = {},
 ): Promise<Response> {
   return signedIn(new Request(`${setting("DOCQA_URL")}${path}`, init));
+}
+
+/** Opens one of DocQA's streams, such as POST /ask/stream, signed in
+ * with the server's token. It has no time limit: an answer may take
+ * minutes, DocQA sends its status at once and a ping every 15 seconds.
+ * The request stops when leaving fires, the browser's own request
+ * signal, so DocQA stops the model when the reader leaves. */
+export function streamDocqa(
+  path: string,
+  init: RequestInit,
+  leaving: AbortSignal,
+): Promise<Response> {
+  const request = new Request(`${setting("DOCQA_URL")}${path}`, init);
+  return fetch(withToken(request, leaving));
+}
+
+/** The reply to the browser when DocQA gave none: 504 Gateway Timeout
+ * when it was too slow, 502 Bad Gateway when it is not there at all. Any
+ * other error is this server's own, such as a missing setting, and is
+ * thrown on to the terminal. */
+export function noReply(error: unknown): Response {
+  if (tooSlow(error)) {
+    return Response.json(
+      { detail: "DocQA was too slow; the first question loads its models" },
+      { status: 504 },
+    );
+  }
+  if (error instanceof TypeError) {
+    return Response.json(
+      { detail: "DocQA does not answer: is uv run docqa serve running?" },
+      { status: 502 },
+    );
+  }
+  throw error;
+}
+
+/** Our own wait ends with a TimeoutError. Node's fetch also stops waiting
+ * after 300 seconds, whatever the wait, with this code in its cause. */
+function tooSlow(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const cause = error.cause as { code?: string } | undefined;
+  return (
+    error.name === "TimeoutError" || cause?.code === "UND_ERR_HEADERS_TIMEOUT"
+  );
 }
 
 /** A client typed from openapi.json: TypeScript checks each path, each

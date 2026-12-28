@@ -8,3 +8,10 @@ export type DocqaDocument = Schemas["Document"];
 export type AskRequest = Schemas["AskRequest"];
 export type Answer = Schemas["AskResponse"];
 export type Problem = Schemas["Problem"];
+
+// The data of the events of POST /ask/stream. openapi-typescript types
+// the stream itself as unknown, but the contract keeps each event's data
+// as a schema of its own.
+export type Piece = Schemas["Piece"];
+export type Finished = Schemas["Finished"];
+export type Failed = Schemas["Failed"];
