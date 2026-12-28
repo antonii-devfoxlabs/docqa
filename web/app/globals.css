@@ -49,6 +49,11 @@ input {
   border-color: #1570ef;
 }
 
+/* Keeps the model's line breaks: some models answer in a list. */
+.answer {
+  white-space: pre-line;
+}
+
 /* The card a citation link points at: #passage-2 in the address. */
 .passage:target {
   outline: 3px solid #1570ef;

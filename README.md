@@ -2860,6 +2860,12 @@ whole text under **Read the whole passage**. Each card's id is
 | A number DocQA never sent, such as `[4]` | marked, with no link |
 | Any number in an answer DocQA counted no source for (a decline) | plain text |
 
+While the answer streams, every number DocQA sent is a link and its
+card is marked `cited`. The `done` event confirms that, or, for a
+decline, takes the links and marks back. Each link names its passage
+in `aria-label` too, for screen readers, which skip the `title`
+tooltip.
+
 The answer is split again on every piece, from the whole text so far,
 so a citation that arrives as `[1` and `]` becomes a link once its
 bracket closes. React writes every answer and passage as text, never

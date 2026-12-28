@@ -1,6 +1,6 @@
 import type { AnswerPart } from "../lib/citations.ts";
 
-/** The answer, with each citation drawn by what it can do. linked is
+/** The answer, each citation drawn as a link, a mark or text. linked is
  * false when DocQA counted no source, as for an answer that declined:
  * its numbers cite nothing, so none of them is a link. */
 export function CitedAnswer({
@@ -11,7 +11,7 @@ export function CitedAnswer({
   linked: boolean;
 }) {
   return (
-    <p>
+    <p className="answer">
       {parts.map((part, index) => {
         if (part.kind === "text") {
           return part.text;
@@ -37,6 +37,9 @@ export function CitedAnswer({
             className="citation"
             href={`#passage-${part.number}`}
             title={`${part.passage.source}: ${part.passage.heading}`}
+            // A title shows only under a mouse. A screen reader reads
+            // aria-label instead, so the link names its passage there.
+            aria-label={`Passage ${part.number}: ${part.passage.source}`}
           >
             {label}
           </a>
