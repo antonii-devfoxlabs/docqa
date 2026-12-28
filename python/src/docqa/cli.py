@@ -313,9 +313,12 @@ def stream(url: str, question: str, model: str, token: str) -> None:
     came."""
     from docqa.sse import StreamError, stream_answer
 
+    shown = []
+
     def show(piece: str) -> None:
         # flush: the piece goes to the screen now, not when a line ends.
         print(piece, end="", flush=True)
+        shown.append(piece)
 
     if not token:
         sys.exit(
@@ -328,7 +331,9 @@ def stream(url: str, question: str, model: str, token: str) -> None:
             f"{url}/ask/stream", body, token, show
         )
     except StreamError as error:
-        print()
+        if shown:
+            # End the half-written answer's line before the error.
+            print()
         sys.exit(f"docqa: {error}")
     except OSError as error:
         sys.exit(f"docqa: no server at {url}: {error}")

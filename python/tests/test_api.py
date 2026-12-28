@@ -1008,7 +1008,9 @@ def test_docqa_stream_prints_the_answer_then_its_timings(
 
 
 def test_docqa_stream_shows_the_server_s_refusal(
-    listening: str, monkeypatch: pytest.MonkeyPatch
+    listening: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     for name in ["GEMINI_API_KEY", "GOOGLE_API_KEY"]:
         monkeypatch.delenv(name, raising=False)
@@ -1021,6 +1023,8 @@ def test_docqa_stream_shows_the_server_s_refusal(
     assert str(stopped.value) == (
         "docqa: 503: GEMINI_API_KEY is not set on the server"
     )
+    # No piece came, so there is no half-written line to end.
+    assert capsys.readouterr().out == ""
 
 
 def test_docqa_stream_shows_an_answer_that_broke_off(
