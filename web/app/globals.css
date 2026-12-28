@@ -79,3 +79,17 @@ input {
 [role="status"] {
   color: #067647;
 }
+
+/* What the page waits for, and a cancelled answer: news, but not the
+   green of a thing done. */
+.waiting,
+.cancelled {
+  color: #475467;
+}
+
+/* An answer with nothing to cite, a cancelled one, an empty list. */
+.declined,
+.cancelled {
+  padding: 0.25rem 0.75rem;
+  border-left: 3px solid #f79009;
+}

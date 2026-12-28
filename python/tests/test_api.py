@@ -428,6 +428,7 @@ def test_a_decline_names_no_source_even_with_a_number(
     asked = served.post("/ask", json=body).json()
     assert asked["answer"] == reply
     assert asked["sources"] == []
+    assert asked["declined"] is True
     assert len(asked["passages"]) == 3
 
 
@@ -852,6 +853,26 @@ def test_ask_stream_names_no_source_for_a_decline(
     done = streamed_events(served, body)[-1][1]
     assert done["answer"] == "I don't know. [2]"
     assert done["sources"] == []
+    assert done["declined"] is True
+
+
+def test_an_answer_that_cites_nothing_is_not_a_decline(
+    served: TestClient, models: FakeModels
+) -> None:
+    """No sources has two causes: the model declined, or it answered
+    without a citation. A page shows them differently, so every reply
+    says which, the kept one from the cache too."""
+    models.reply = "Staff get 30 percent off."
+    body = {"question": "How much discount do staff get?"}
+    asked = served.post("/ask", json=body, headers=AS_SAM).json()
+    assert (asked["sources"], asked["declined"]) == ([], False)
+    done = streamed_events(served, body, AS_SAM)[-1][1]
+    assert done["cached"] is True
+    assert (done["sources"], done["declined"]) == ([], False)
+    models.reply = "I don't know."
+    fresh = {"question": "Can I bring my dog to the workshop?"}
+    done = streamed_events(served, fresh, AS_SAM)[-1][1]
+    assert (done["sources"], done["declined"]) == ([], True)
 
 
 def test_ask_stream_gives_a_customer_no_staff_passage(

@@ -66,7 +66,7 @@ ASK_PASSAGES = 3
 # The version of the contract, openapi.json. Its first number goes up
 # when a change can break a client that worked before: a field gone from
 # a reply, a new required field in a request, a route gone.
-CONTRACT_VERSION = "1.1.0"
+CONTRACT_VERSION = "1.2.0"
 
 
 class SearchRequest(BaseModel):
@@ -133,7 +133,12 @@ class AskResponse(BaseModel):
     model: AnswerModel
     answer: str
     sources: list[str] = Field(
-        description="The files the answer cites; empty when it declines."
+        description="The files the answer cites; empty when it declines or "
+        "cites none."
+    )
+    declined: bool = Field(
+        description="True when the answer says it does not know: the "
+        "passages it read do not answer the question."
     )
     passages: list[Hit] = Field(
         description="What the model read, best first."
@@ -162,6 +167,10 @@ class Finished(BaseModel):
     model: AnswerModel
     answer: str
     sources: list[str]
+    declined: bool = Field(
+        description="True when the answer says it does not know: the "
+        "passages it read do not answer the question."
+    )
     cached: bool
     id: str = Field(
         description="This answer's id: send it to POST /feedback to rate "
@@ -928,6 +937,7 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
             model=request.model,
             answer=kept.answer,
             sources=kept.sources,
+            declined=declined(kept.answer),
             passages=hits_of(kept.found),
             cached=cached,
             id=remembered(library, user, request, kept),
@@ -973,6 +983,7 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
                     model=request.model,
                     answer=kept.answer,
                     sources=kept.sources,
+                    declined=declined(kept.answer),
                     cached=True,
                     id=remembered(library, user, request, kept),
                 ),
@@ -1025,6 +1036,7 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
             model=request.model,
             answer=answer,
             sources=sources,
+            declined=declined(answer),
             cached=False,
             id=remembered(library, user, request, whole),
         )

@@ -2654,7 +2654,7 @@ checks that it answers 401 without a token and that none takes a
 | `POST /ingest` | Staff only. Queues an ingest job and answers at once: 202 Accepted, the job, and `Location: /jobs/{id}`; while a job is still queued, a second request gets that same job |
 | `GET /jobs/{id}` | The job: `status` (`queued`, `running`, `done`, `failed`), `step`, `files_done` of `files_total`, and once done the counts and the files read and removed, over the files this user may read; 404 for an unknown id |
 | `POST /search` | The passages a question finds; the JSON body is `SearchRequest`: `question` (1 to 500 characters), `method` (`bm25`, `meaning`, `hybrid` or `rerank`, the default), `top` (1 to 10, default 3) |
-| `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know"), those passages, `cached` (whether the answer came from the cache) and `id`, the answer's id for `POST /feedback`; the body is `AskRequest`: `question`, `method`, and `model`, the model that answers |
+| `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know" and for an answer that cites none), `declined` (whether it said "I don't know"), those passages, `cached` (whether the answer came from the cache) and `id`, the answer's id for `POST /feedback`; the body is `AskRequest`: `question`, `method`, and `model`, the model that answers |
 | `POST /ask/stream` | The same answer as server-sent events (`text/event-stream`), as the model writes it; the same body as `POST /ask` |
 | `POST /feedback` | Rates an answer this user was given: `answer_id`, `rating` (`up` or `down`) and an optional `note` (up to 500 characters); 404 for an id the server does not know |
 
@@ -2710,7 +2710,7 @@ open response of server-sent events, in this order:
 | --- | --- | --- |
 | `passages` | The three passages, as in `POST /ask` | Before the model starts |
 | `token` | `{"text": ...}`, one piece of the answer | As the model writes it |
-| `done` | `question`, `model`, `answer` (the whole answer), `sources`, `cached` and `id` | Once the answer is whole; the decline and citation checks run only here |
+| `done` | `question`, `model`, `answer` (the whole answer), `sources`, `declined`, `cached` and `id` | Once the answer is whole; the decline and citation checks run only here |
 | `error` | `{"detail": ...}` | The answer broke off; no `done` follows |
 
 The status goes out with the first event, so a request the server cannot
@@ -2919,6 +2919,39 @@ which passes it on to DocQA's `POST /feedback` with the token. After
 **👎 Wrong** the reader may add what was wrong and press **Send
 Note**; the rating is sent again with the note and takes the first one's
 place. A new answer gets new buttons.
+
+### Loading, empty and error states
+
+Every way an answer can end has its own words on the page:
+
+| What happened | What the page shows |
+| --- | --- |
+| Waiting for passages, then for the first word | `Searching your documents…`, then `Found 3 passages; the model is reading them…`, with the seconds so far |
+| Still waiting after 15 seconds | why: the first question after DocQA starts loads its models |
+| DocQA refused (401, 422, 503) | its sentence; for FastAPI's 422 list, each wrong field and what is wrong with it |
+| A reply that is not JSON | `500: the server sent no explanation` |
+| No reply from the page's server | `No reply from the page's server: is npm run dev still running?` |
+| The reader pressed **Stop** | `Cancelled.`, and no rating buttons: a part of an answer is not rated |
+| The answer declined (`declined` in the reply) | that the documents do not answer it, and what to try |
+| The answer cites nothing, but did not decline | to check it against the passages |
+| DocQA is not running when the page loads | the 502 sentence instead of an error page |
+| The reader may read no document | `None yet` under **Documents you may read** |
+
+`lib/problems.ts` turns a refusal's status and body, read as text, into
+one sentence (`problemText`), names a failure with no reply
+(`failureText`), and tells a cancel from a failure (`wasCancelled`).
+`lib/stages.ts` moves the stage on with each event of the stream
+(`nextStage`) and says what the page waits for (`waitingText`). The box
+keeps its `AbortController` while an answer is on its way; **Stop**
+calls its `abort()`, and the server route's request signal stops the
+model at its next piece. A `finally` ends every request, so the box
+never stays busy. A rating that cannot be sent puts the old choice back
+and says why.
+
+The **Model** list (`lib/models.ts`) offers every model in the
+contract, the local ones first. A hosted model answers only when its
+provider's key is set on DocQA's server; without it, the page shows
+DocQA's 503, such as `503: OPENAI_API_KEY is not set on the server`.
 
 ### Types from the contract: `lib/docqa-api.ts`
 

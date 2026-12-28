@@ -3,7 +3,7 @@
   "info": {
     "title": "DocQA",
     "summary": "Answers questions from a set of documents, with sources.",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "paths": {
     "/health": {
@@ -697,7 +697,12 @@
             },
             "type": "array",
             "title": "Sources",
-            "description": "The files the answer cites; empty when it declines."
+            "description": "The files the answer cites; empty when it declines or cites none."
+          },
+          "declined": {
+            "type": "boolean",
+            "title": "Declined",
+            "description": "True when the answer says it does not know: the passages it read do not answer the question."
           },
           "passages": {
             "items": {
@@ -724,6 +729,7 @@
           "model",
           "answer",
           "sources",
+          "declined",
           "passages",
           "cached",
           "id"
@@ -1201,6 +1207,11 @@
             "title": "Sources",
             "type": "array"
           },
+          "declined": {
+            "description": "True when the answer says it does not know: the passages it read do not answer the question.",
+            "title": "Declined",
+            "type": "boolean"
+          },
           "cached": {
             "title": "Cached",
             "type": "boolean"
@@ -1216,6 +1227,7 @@
           "model",
           "answer",
           "sources",
+          "declined",
           "cached",
           "id"
         ],

@@ -21,3 +21,5 @@ export type Hit = Schemas["Hit"];
 export type Piece = Schemas["Piece"];
 export type Finished = Schemas["Finished"];
 export type Failed = Schemas["Failed"];
+// The models DocQA may answer with: the same list in every reply.
+export type Model = Finished["model"];

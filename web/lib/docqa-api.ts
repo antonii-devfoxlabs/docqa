@@ -249,9 +249,14 @@ export interface components {
             answer: string;
             /**
              * Sources
-             * @description The files the answer cites; empty when it declines.
+             * @description The files the answer cites; empty when it declines or cites none.
              */
             sources: string[];
+            /**
+             * Declined
+             * @description True when the answer says it does not know: the passages it read do not answer the question.
+             */
+            declined: boolean;
             /**
              * Passages
              * @description What the model read, best first.
@@ -500,6 +505,11 @@ export interface components {
             answer: string;
             /** Sources */
             sources: string[];
+            /**
+             * Declined
+             * @description True when the answer says it does not know: the passages it read do not answer the question.
+             */
+            declined: boolean;
             /** Cached */
             cached: boolean;
             /**

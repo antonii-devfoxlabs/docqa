@@ -4,13 +4,21 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { citedNumbers, splitCitations } from "../lib/citations.ts";
 import { readEvents } from "../lib/events.ts";
+import { MODELS } from "../lib/models.ts";
+import {
+  failureText,
+  problemText,
+  wasCancelled,
+} from "../lib/problems.ts";
+import { nextStage, waitingText } from "../lib/stages.ts";
+import type { Stage } from "../lib/stages.ts";
 import type {
   AskRequest,
   Failed,
   Finished,
   Hit,
+  Model,
   Piece,
-  Problem,
 } from "../lib/types.ts";
 import { CitedAnswer } from "./cited-answer.tsx";
 import { FeedbackButtons } from "./feedback-buttons.tsx";
@@ -18,35 +26,69 @@ import { SourcePreviews } from "./source-previews.tsx";
 
 export function AskBox() {
   const [question, setQuestion] = useState("");
+  const [model, setModel] = useState<Model>(MODELS[0]);
   const [passages, setPassages] = useState<Hit[]>([]);
   const [written, setWritten] = useState("");
   const [finished, setFinished] = useState<Finished | null>(null);
   const [problem, setProblem] = useState("");
-  const [asking, setAsking] = useState(false);
+  const [stage, setStage] = useState<Stage>("ready");
+  const [waited, setWaited] = useState(0);
+  const [stopper, setStopper] = useState<AbortController | null>(null);
+  const [cancelled, setCancelled] = useState(false);
 
   async function ask(event: FormEvent<HTMLFormElement>) {
     // A form sends its fields by loading a new page; this one stays.
     event.preventDefault();
-    setAsking(true);
+    const stopping = new AbortController();
+    setStopper(stopping);
+    setStage("searching");
+    setWaited(0);
     setPassages([]);
     setWritten("");
     setFinished(null);
     setProblem("");
-    const asked: AskRequest = { question };
+    setCancelled(false);
+    // One tick a second for as long as the answer is on its way.
+    const clock = setInterval(() => {
+      setWaited((before) => before + 1);
+    }, 1000);
+    try {
+      await stream({ question, model }, stopping.signal);
+    } catch (error) {
+      // No reply at all, or the reader pressed Stop: either way the
+      // stream is over, and the page says which.
+      if (wasCancelled(error)) {
+        setCancelled(true);
+      } else {
+        setProblem(failureText(error));
+      }
+    } finally {
+      // Runs after every ending, a thrown error included, so the box
+      // never stays busy.
+      clearInterval(clock);
+      setStopper(null);
+      setStage("ready");
+    }
+  }
+
+  /** Sends the question, and shows the answer as it arrives. Throws when
+   * nothing answers, and when the reader stops it. */
+  async function stream(asked: AskRequest, signal: AbortSignal) {
     const reply = await fetch("/api/ask/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(asked),
+      signal,
     });
     if (!reply.ok || reply.body === null) {
-      // A refusal comes before the stream starts, as JSON.
-      const refusal: Problem = await reply.json();
-      setProblem(`${reply.status}: ${refusal.detail}`);
-      setAsking(false);
+      // A refusal comes before the stream starts. Its body is read as
+      // text: it may be DocQA's JSON, FastAPI's list, or not JSON at all.
+      setProblem(problemText(reply.status, await reply.text()));
       return;
     }
     let ended = false;
     await readEvents(reply.body, (streamed) => {
+      setStage((before) => nextStage(before, streamed.name));
       if (streamed.name === "passages") {
         // The first event: what DocQA found, best first, before the
         // model writes a word.
@@ -71,7 +113,6 @@ export function AskBox() {
     if (!ended) {
       setProblem("The answer broke off: the stream ended early");
     }
-    setAsking(false);
   }
 
   const parts = splitCitations(
@@ -81,6 +122,7 @@ export function AskBox() {
   // DocQA decides what the whole answer cites: nothing when it declined,
   // even if numbers are in its text.
   const linked = finished === null || finished.sources.length > 0;
+  const waiting = waitingText(stage, passages.length, waited);
 
   // The answer stands after the question's form, not inside it: the
   // feedback has a form of its own, and HTML allows no form in a form.
@@ -95,12 +137,53 @@ export function AskBox() {
             onChange={(event) => setQuestion(event.target.value)}
           />
         </label>
-        <button disabled={asking || question === ""}>
-          {asking ? "Asking…" : "Ask"}
-        </button>
+        <label>
+          Model
+          <select
+            value={model}
+            onChange={(event) =>
+              setModel(MODELS[event.target.selectedIndex])
+            }
+          >
+            {MODELS.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        </label>
+        <button disabled={stage !== "ready" || question === ""}>Ask</button>
+        {stopper !== null && (
+          <button type="button" onClick={() => stopper.abort()}>
+            Stop
+          </button>
+        )}
       </form>
+      {waiting !== "" && (
+        <p role="status" className="waiting">
+          {waiting}
+          {/* Hidden from screen readers: they would read it every second. */}
+          <span aria-hidden="true"> {waited} s</span>
+        </p>
+      )}
       {problem !== "" && <p role="alert">{problem}</p>}
       {written !== "" && <CitedAnswer parts={parts} linked={linked} />}
+      {cancelled && (
+        <p role="status" className="cancelled">
+          Cancelled. What came so far is not a whole answer, so it cannot be
+          rated.
+        </p>
+      )}
+      {finished !== null && finished.declined && (
+        <p className="declined">
+          The documents you may read do not answer this. Try other words, or
+          ask about one of the documents listed below.
+        </p>
+      )}
+      {finished !== null && !finished.declined && !linked && (
+        <p className="declined">
+          This answer cites no passage. Check it against the passages below
+          before you rely on it.
+        </p>
+      )}
       {finished !== null && (
         // A new answer has a new id, and a new key gives it new buttons,
         // with nothing chosen yet.
