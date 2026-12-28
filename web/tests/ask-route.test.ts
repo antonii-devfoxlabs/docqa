@@ -114,7 +114,7 @@ test("504, not 502, when DocQA is slower than the wait", async () => {
     const response = await POST(askFromBrowser('{"question": "x"}'));
     assert.equal(response.status, 504);
     assert.deepEqual(await response.json(), {
-      detail: "DocQA took too long; the first question loads its models",
+      detail: "DocQA was too slow; the first question loads its models",
     });
   } finally {
     delete process.env.DOCQA_WAIT_SECONDS;
