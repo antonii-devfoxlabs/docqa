@@ -41,8 +41,8 @@ class OpenModel:
     review: str = ""
 
 
-# Checked against each model's card on Hugging Face on 28 December 2026
-# (docqa models --hub checks again).
+# Checked against each model's card on Hugging Face on 28 and 29 December
+# 2026 (docqa models --hub checks again).
 MODELS = (
     OpenModel("Qwen/Qwen3-0.6B", "context lines", "apache-2.0", 751_632_384),
     OpenModel(
@@ -68,6 +68,18 @@ MODELS = (
         "answers, judge",
         "apache-2.0",
         3_659_737_600,
+    ),
+    OpenModel(
+        "ibm-granite/granite-4.0-1b",
+        "answers (measured in evals/models)",
+        "apache-2.0",
+        1_631_750_144,
+    ),
+    OpenModel(
+        "allenai/OLMo-2-0425-1B-Instruct",
+        "answers (measured in evals/models)",
+        "apache-2.0",
+        1_484_916_736,
     ),
     OpenModel(
         "intfloat/multilingual-e5-small",

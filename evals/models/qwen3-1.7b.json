@@ -1,0 +1,299 @@
+{
+  "model": "Qwen/Qwen3-1.7B",
+  "cases": [
+    {
+      "question": "How long can I send a mug back?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "How long does a gift card last?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "How many requests a minute can one API key send?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "What bulb can I use in a linen shade?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Can I put a Harbour teapot in the dishwasher?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Do you deliver to Brazil?",
+      "found": true,
+      "given": true,
+      "whole": false
+    },
+    {
+      "question": "Can it come on Saturday?",
+      "found": false,
+      "given": false,
+      "whole": false
+    },
+    {
+      "question": "My mug arrived broken. Do I have to send it back?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Who pays the postage when I return something I no longer want?",
+      "found": true,
+      "given": true,
+      "whole": false
+    },
+    {
+      "question": "How much is delivery to Spain for a 70 euro order?",
+      "found": true,
+      "given": false,
+      "whole": false
+    },
+    {
+      "question": "Can I change my order after I have placed it?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "When is the chat open?",
+      "found": true,
+      "given": true,
+      "whole": false
+    },
+    {
+      "question": "How do I get tea stains out of a teapot?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "How much does a Harbour Large teapot cost?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Can I use a lamp shade outdoors?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Do you answer order questions on social media?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Can I swap a mug for one in a different colour?",
+      "found": true,
+      "given": false,
+      "whole": false
+    },
+    {
+      "question": "My bank took the money for my order twice.",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Is an old 60 watt bulb all right under my shade?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "What happens if I am out when the courier comes?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Can the order go to my mum's house instead of mine?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "gift card expiry",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "return sale item",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "pallet delivery",
+      "found": true,
+      "given": false,
+      "whole": false
+    },
+    {
+      "question": "complaints email",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "lamp shade sizes",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "How long will a pickup point keep my parcel?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Who pays the postage to send back a wrong item?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "What does a stockist API key start with?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Do I need the E14 ring for my small table lamp?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "What does the Retry-After header tell me?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "What is a SKU?",
+      "found": true,
+      "given": false,
+      "whole": true
+    },
+    {
+      "question": "What does the order status packed mean?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Quanto tempo tenho para devolver uma caneca?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Entregam no Brasil?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Qual é o horário do apoio por telefone?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "¿Puedo devolver un artículo comprado en rebajas?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Posso devolver um cartão-presente?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "How many days of holiday do I get a year?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "How much discount do staff get?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "How long do we have to pay a Kilnworth invoice?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "How is overtime paid?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Does Kilnworth make the Harbour teapots?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Is the blue glaze safe to drink from?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Can I bake a cake in one of your mugs?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Can you paint my name on a mug?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Can I visit the workshop where the mugs are made?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "Why does my mug have little black dots?",
+      "found": true,
+      "given": true,
+      "whole": true
+    },
+    {
+      "question": "How long does it take to make a teapot?",
+      "found": true,
+      "given": true,
+      "whole": true
+    }
+  ]
+}

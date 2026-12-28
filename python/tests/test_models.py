@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from docqa.compare import sign_test
-from docqa.evaluate import CaseResult, load_results, save_results
+from docqa.evaluate import CaseResult, load_cases, load_results, save_results
 from docqa.models import (
     MODELS,
     OpenModel,
@@ -17,13 +17,24 @@ ROOT = Path(__file__).parents[2]
 
 
 def code_texts() -> list[str]:
-    """DocQA's Python code and the web page's TypeScript, tests left out:
-    a test may name a model that DocQA itself never downloads."""
-    files = sorted((ROOT / "python" / "src").rglob("*.py"))
+    """DocQA's Python code and the web page's TypeScript, tests and the
+    list itself left out: a test may name a model that DocQA never
+    downloads, and models.py names every model it lists."""
+    files = [
+        path
+        for path in sorted((ROOT / "python" / "src").rglob("*.py"))
+        if path.name != "models.py"
+    ]
     for folder in ("lib", "app"):
         files += sorted((ROOT / "web" / folder).rglob("*.ts"))
         files += sorted((ROOT / "web" / folder).rglob("*.tsx"))
     return [path.read_text(encoding="utf-8") for path in files]
+
+
+def saved_run_models() -> set[str]:
+    """The models whose eval runs DocQA keeps in evals/models/."""
+    runs = (ROOT / "evals" / "models").glob("*.json")
+    return {load_results(path)[0] for path in runs}
 
 
 def test_every_model_named_in_the_code_is_listed() -> None:
@@ -32,9 +43,9 @@ def test_every_model_named_in_the_code_is_listed() -> None:
     assert missing == set(), "add these to MODELS in models.py"
 
 
-def test_every_listed_model_is_still_named_in_the_code() -> None:
-    named = named_models(code_texts())
-    stale = {model.name for model in MODELS} - named
+def test_every_listed_model_is_still_used() -> None:
+    used = named_models(code_texts()) | saved_run_models()
+    stale = {model.name for model in MODELS} - used
     assert stale == set(), "DocQA no longer uses these; take them out"
 
 
@@ -135,3 +146,18 @@ def test_model_change_with_nothing_moved_has_a_zero_interval() -> None:
         0.0,
         0.0,
     )
+
+
+def test_every_saved_run_asked_the_questions_of_the_eval_set() -> None:
+    evals = ROOT / "evals"
+    asked = sorted(
+        case.question for case in load_cases(evals / "questions.json")
+    )
+    runs = sorted((evals / "models").glob("*.json"))
+    assert runs, "evals/models/ keeps the measured runs"
+    for path in runs:
+        model, results = load_results(path)
+        assert model in {entry.name for entry in MODELS}, path.name
+        assert sorted(result.question for result in results) == asked, (
+            f"{path.name} was measured on other questions; measure it again"
+        )

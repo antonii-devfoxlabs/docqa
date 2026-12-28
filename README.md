@@ -3042,6 +3042,75 @@ npm test            # node:test, stand-ins for DocQA and the providers
 npm run build
 ```
 
+## Open models: licences, sizes, quality
+
+DocQA downloads 21 open-weight models: the ones that answer, judge,
+embed, rerank, describe pictures and search pages, the one the web
+page suggests questions with, and two it measured answers with.
+`python/src/docqa/models.py` lists each of them with its role, the
+licence tag its Hugging Face card gives and the number of weights in
+its files, checked on 28 and 29 December 2026.
+
+```bash
+uv run docqa models
+uv run docqa models --hub
+```
+
+`docqa models` prints the list, with the size of each model's 16-bit
+files (two bytes a weight), and stops with an error on a licence
+nobody has reviewed. `--hub` also asks Hugging Face for each model's
+licence and size today, with no key, and stops where they differ from
+the list: run it before adding or upgrading a model.
+
+`tests/test_models.py` finds every model name in quotes in DocQA's
+Python and TypeScript code and fails when one is missing from the
+list, when a listed one is no longer used in the code or in
+`evals/models/`, or when a licence is neither permissive
+(`apache-2.0`, `mit`) nor reviewed. A review is a
+sentence in the entry that says what the licence asks and why DocQA's
+use is fine: `vidore/colpali-v1.3-hf` has one, because it is built on
+PaliGemma and keeps the Gemma Terms of Use. A converted copy whose
+card names no licence, such as `onnx-community/Qwen3-0.6B-ONNX`, takes
+the licence of the model it was made from.
+
+### Comparing two answer models
+
+```bash
+uv run docqa eval ../evals/questions.json --local --rerank --model Qwen/Qwen3-0.6B --save ../runs-0.6b.json
+uv run docqa swap ../evals/models/qwen3-1.7b.json ../runs-0.6b.json
+```
+
+`--model` answers with another open model, by its Hugging Face name,
+and `--save` writes each case's three results to a file. `docqa swap`
+reads two such files, the model in use first, and prints for the
+answers given the case's passages and for the whole pipeline: how
+many each got right, how many cases the second fixed and broke, the
+sign test's chance and the 95% interval of the change, from a paired
+bootstrap. `eval --rerank` reads the reranker's scores that `docqa
+compare` saves, so a second run reads no pair again and does not load
+the reranker.
+
+`evals/models/` keeps four runs, measured on 28 and 29 December 2026
+on a 16 GB MacBook Pro (M2 Pro), on its processor, in bfloat16 with
+greedy decoding, while other programs used most of its memory, so the
+minutes are long. A test checks that each run asked exactly the
+questions in `evals/questions.json`; when the questions change, measure
+the runs again.
+
+| Model | Billion weights | GB at 16 bits | Right, given | Right, whole | Minutes |
+| --- | --- | --- | --- | --- | --- |
+| `Qwen/Qwen3-0.6B` | 0.75 | 1.50 | 26 of 49 | 23 of 49 | 6.3 |
+| `allenai/OLMo-2-0425-1B-Instruct` | 1.48 | 2.97 | 25 of 49 | 28 of 49 | 11.8 |
+| `ibm-granite/granite-4.0-1b` | 1.63 | 3.26 | 35 of 49 | 35 of 49 | 11.6 |
+| `Qwen/Qwen3-1.7B` | 2.03 | 4.06 | 44 of 49 | 42 of 49 | 20.6 |
+
+Against Qwen3 1.7B, every other model's 95% interval is below zero on
+both measures: DocQA keeps it as the default. DocQA's three local
+judges, Qwen3 4B Instruct, Phi-4-mini-instruct and Granite 4.2 3B, are
+7 to 8 GB at 16 bits; on the same machine a run with Phi-4-mini
+answered one question in ten minutes, its memory moved to the disk, and
+was stopped.
+
 ## Checks
 
 ```bash

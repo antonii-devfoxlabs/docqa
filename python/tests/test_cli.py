@@ -5832,7 +5832,7 @@ def test_models_lists_every_model_with_its_licence_and_size(
     assert "page search (compared); licence reviewed" in printed
     assert "; a copy of Qwen/Qwen3-0.6B" in printed
     assert max(len(line) for line in lines) <= 78
-    assert lines[-1] == "19 models, every licence permissive or reviewed"
+    assert lines[-1] == "21 models, every licence permissive or reviewed"
 
 
 def test_models_stops_on_a_licence_nobody_reviewed(
@@ -5894,8 +5894,18 @@ def test_swap_puts_two_saved_runs_side_by_side(
     )
     lines = capsys.readouterr().out.splitlines()
     assert lines[:2] == ["first:  Qwen/Qwen3-0.6B", "second: Qwen/Qwen3-1.7B"]
-    assert lines[3].split()[:6] == ["given", "2", "of", "4", "4", "of"]
-    assert lines[4].split()[:9] == [
+    assert lines[3].split()[:9] == [
+        "given",
+        "2",
+        "of",
+        "4",
+        "4",
+        "of",
+        "4",
+        "+0.50",
+        "2",
+    ]
+    assert lines[4].split()[:10] == [
         "whole",
         "0",
         "of",
@@ -5903,9 +5913,12 @@ def test_swap_puts_two_saved_runs_side_by_side(
         "4",
         "of",
         "4",
+        "+1.00",
         "4",
         "0",
     ]
+    assert lines[5].startswith("fixed: right only with the second model")
+    assert max(len(line) for line in lines) <= 78
 
 
 def test_swap_stops_when_the_runs_asked_different_questions(

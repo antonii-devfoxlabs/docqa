@@ -736,8 +736,11 @@ def evaluate_cases(options: argparse.Namespace) -> None:
 def compare_models(options: argparse.Namespace) -> None:
     """Put two saved runs of docqa eval side by side: for the answers
     given the case's passages and for the whole pipeline, how many each
-    model got right, how many cases the second fixed and broke, the
-    chance of a split that uneven, and the 95% interval of the change."""
+    model got right, the change in the share right, how many cases the
+    second fixed and broke, the chance of a split that uneven, and the 95%
+    interval of the change."""
+    from docqa.noise import DRAWS
+
     first_model, first = load_results(options.first)
     second_model, second = load_results(options.second)
     rows = []
@@ -749,9 +752,10 @@ def compare_models(options: argparse.Namespace) -> None:
                     measure,
                     f"{change.first} of {len(first)}",
                     f"{change.second} of {len(second)}",
+                    f"{(change.second - change.first) / len(first):+.2f}",
                     str(change.fixed),
                     str(change.broken),
-                    f"{change.chance:.2f}",
+                    f"{change.chance:.3f}",
                     f"{change.low:+.2f} to {change.high:+.2f}",
                 ]
             )
@@ -760,10 +764,24 @@ def compare_models(options: argparse.Namespace) -> None:
     print(f"first:  {first_model}")
     print(f"second: {second_model}")
     print_table(
-        ["", "first", "second", "fixed", "broken", "chance", "95% interval"],
+        [
+            "",
+            "first",
+            "second",
+            "change",
+            "fixed",
+            "broken",
+            "chance",
+            "95% interval",
+        ],
         rows,
-        labels=1,
     )
+    print(
+        "fixed: right only with the second model; broken: right only with "
+        "the first"
+    )
+    print("chance: how often fair coins split the moved cases this unevenly")
+    print(f"95% interval: the middle 95% of the change over {DRAWS} draws")
 
 
 def list_models(options: argparse.Namespace) -> None:
