@@ -1,6 +1,8 @@
 // Fails the build if a client component imports this file: the token
 // it reads must never reach the browser.
 import "server-only";
+import createClient from "openapi-fetch";
+import type { paths } from "./docqa-api.ts";
 
 // Neither name starts with NEXT_PUBLIC_, so Next.js keeps both values on
 // the server and never puts them in the code it sends to the browser.
@@ -19,17 +21,33 @@ function setting(name: string): string {
 // nothing.
 const WAIT_SECONDS = 240;
 
-/** Sends one request to DocQA's API, signed in with the server's token. */
+/** Sends one request to DocQA, signed in with the server's token. */
+function signedIn(request: Request): Promise<Response> {
+  const headers = new Headers(request.headers);
+  headers.set("Authorization", `Bearer ${setting("DOCQA_TOKEN")}`);
+  const waitSeconds = Number(process.env.DOCQA_WAIT_SECONDS ?? WAIT_SECONDS);
+  return fetch(
+    new Request(request, {
+      headers,
+      signal: AbortSignal.timeout(waitSeconds * 1000),
+    }),
+  );
+}
+
+/** Sends one request to DocQA's API as it is, for code that passes the
+ * reply on unread, such as the server route. */
 export function callDocqa(
   path: string,
   init: RequestInit = {},
 ): Promise<Response> {
-  const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${setting("DOCQA_TOKEN")}`);
-  const waitSeconds = Number(process.env.DOCQA_WAIT_SECONDS ?? WAIT_SECONDS);
-  return fetch(`${setting("DOCQA_URL")}${path}`, {
-    ...init,
-    headers,
-    signal: AbortSignal.timeout(waitSeconds * 1000),
+  return signedIn(new Request(`${setting("DOCQA_URL")}${path}`, init));
+}
+
+/** A client typed from openapi.json: TypeScript checks each path, each
+ * body and each field read from a reply against DocQA's contract. */
+export function docqaClient() {
+  return createClient<paths>({
+    baseUrl: setting("DOCQA_URL"),
+    fetch: signedIn,
   });
 }

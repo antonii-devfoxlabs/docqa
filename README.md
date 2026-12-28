@@ -2803,7 +2803,8 @@ npm run dev                  # http://localhost:3000, with docqa serve running
 ```
 
 - `app/page.tsx` is the page at `/`: a server component that reads
-  `GET /documents` on the server and lists what the token may read.
+  `GET /me` and `GET /documents` on the server, with the typed client,
+  and lists what the token may read.
 - `app/ask-box.tsx` is a client component (`"use client"`): the question
   box, its state and its click run in the browser.
 - `app/api/ask/route.ts` is a server route, `POST /api/ask`: it sends the
@@ -2817,6 +2818,27 @@ npm run dev                  # http://localhost:3000, with docqa serve running
 - It reads `DOCQA_URL` and `DOCQA_TOKEN` from `.env.local`.
   It imports `server-only`, so the build fails if code that runs in the
   browser imports it: the token never leaves the server.
+
+### Types from the contract: `lib/docqa-api.ts`
+
+`lib/docqa-api.ts` is made from `../openapi.json` by openapi-typescript;
+never edit it by hand. `lib/docqa.ts` gives the server a client typed by
+it, `docqaClient()` (openapi-fetch), so TypeScript checks every path,
+body and field the page reads against the contract. `lib/types.ts`
+names the replies the page uses.
+
+```bash
+npm run contract         # make lib/docqa-api.ts again from openapi.json
+npm run contract:check   # fails when lib/docqa-api.ts is out of date
+```
+
+The generator lives in `codegen/`, a small project with its own
+`package.json` and lock file: openapi-typescript needs TypeScript 5's
+compiler API, which TypeScript 7 does not have. It runs with
+`--default-non-nullable false`, so a request field with a default, such
+as `model` in `POST /ask`, stays optional. After a change to the API,
+run `uv run docqa contract write` in `python/`, then `npm run contract`
+here, and commit both files.
 
 ```bash
 npm run typecheck   # next typegen, then tsc

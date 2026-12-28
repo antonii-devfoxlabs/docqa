@@ -1,5 +1,4 @@
-import { callDocqa } from "../lib/docqa.ts";
-import type { DocqaDocument } from "../lib/types.ts";
+import { docqaClient } from "../lib/docqa.ts";
 import { AskBox } from "./ask-box.tsx";
 
 // What a reader may read changes with every ingest and differs per token,
@@ -7,16 +6,26 @@ import { AskBox } from "./ask-box.tsx";
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const reply = await callDocqa("/documents");
-  const documents: DocqaDocument[] = reply.ok ? await reply.json() : [];
+  const docqa = docqaClient();
+  const me = await docqa.GET("/me");
+  const list = await docqa.GET("/documents");
   return (
     <main>
       <h1>DocQA</h1>
+      {me.data && (
+        <p>
+          Asking as {me.data.name} ({me.data.reader})
+        </p>
+      )}
       <AskBox />
       <h2>Documents you may read</h2>
-      {!reply.ok && <p role="alert">DocQA answered {reply.status}</p>}
+      {list.error && (
+        <p role="alert">
+          {list.response.status}: {list.error.detail}
+        </p>
+      )}
       <ul>
-        {documents.map((document) => (
+        {(list.data ?? []).map((document) => (
           <li key={document.name}>
             {document.title} <code>{document.name}</code>
           </li>

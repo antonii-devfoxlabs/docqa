@@ -1,0 +1,14 @@
+{
+  "name": "docqa-web-codegen",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Makes lib/docqa-api.ts from openapi.json. It has its own folder because openapi-typescript needs TypeScript 5's compiler API, which TypeScript 7 does not have.",
+  "scripts": {
+    "generate": "openapi-typescript ../../openapi.json --default-non-nullable false --output ../lib/docqa-api.ts",
+    "check": "openapi-typescript ../../openapi.json --default-non-nullable false --output ../lib/docqa-api.ts --check"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

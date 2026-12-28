@@ -45,8 +45,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            web/codegen/package-lock.json
       - run: npm ci
+      - run: npm run contract:check
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

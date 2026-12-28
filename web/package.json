@@ -7,11 +7,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "contract": "npm ci --prefix codegen --silent && npm run generate --prefix codegen",
+    "contract:check": "npm ci --prefix codegen --silent && npm run check --prefix codegen",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --conditions=react-server --test"
   },
   "dependencies": {
     "next": "16.5.3",
+    "openapi-fetch": "0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "0.0.1"

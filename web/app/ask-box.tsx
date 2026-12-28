@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
-import type { Answer } from "../lib/types.ts";
+import type { Answer, AskRequest, Problem } from "../lib/types.ts";
 
 export function AskBox() {
   const [question, setQuestion] = useState("");
@@ -16,16 +16,20 @@ export function AskBox() {
     setAsking(true);
     setAnswer(null);
     setProblem("");
+    const asked: AskRequest = { question };
     const reply = await fetch("/api/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify(asked),
     });
-    const body = await reply.json();
+    // /api/ask passes DocQA's reply on as it came, so the contract's
+    // types for POST /ask describe it.
     if (reply.ok) {
-      setAnswer(body);
+      const answer: Answer = await reply.json();
+      setAnswer(answer);
     } else {
-      setProblem(`${reply.status}: ${body.detail}`);
+      const refusal: Problem = await reply.json();
+      setProblem(`${reply.status}: ${refusal.detail}`);
     }
     setAsking(false);
   }
