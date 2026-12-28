@@ -51,8 +51,8 @@ function sameKey(question: string): string {
 
 /** The suggestions in a model's reply: lines that are short questions
  * with words in them, without list markers or labels, never the question
- * already asked, each once, at most SUGGESTION_COUNT. Anything else a model writes, such as
- * an answer it made up, is dropped. */
+ * already asked, each once, at most SUGGESTION_COUNT. Anything else a
+ * model writes, such as an answer it made up, is dropped. */
 export function parseSuggestions(text: string, asked: string): string[] {
   const seen = new Set([sameKey(asked)]);
   const suggestions: string[] = [];
