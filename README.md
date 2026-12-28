@@ -2613,7 +2613,8 @@ it and claim to be staff.
 | `GET /health` | `{"status": "ok"}` |
 | `GET /documents?reader=staff` | The documents this reader may see |
 | `GET /documents/{name}?reader=staff` | One of them; 404 for a document this reader may not see, the same as for a missing one |
-| `POST /ingest` | Runs `docqa ingest` on the folder and puts the new passages in place of the old ones; 409 while another ingest runs |
+| `POST /ingest` | Queues an ingest job and answers at once: 202 Accepted, the job, and `Location: /jobs/{id}`; while a job is still queued, a second request gets that same job |
+| `GET /jobs/{id}?reader=staff` | The job: `status` (`queued`, `running`, `done`, `failed`), `step`, `files_done` of `files_total`, and once done the counts and the files read and removed, over the files this reader may read; 404 for an unknown id |
 | `POST /search` | The passages a question finds; the JSON body is `SearchRequest`: `question` (1 to 500 characters), `reader` (`customer`, the default, or `staff`), `method` (`bm25`, `meaning`, `hybrid` or `rerank`, the default), `top` (1 to 10, default 3) |
 | `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know") and those passages; the body is `AskRequest`: `question`, `reader`, `method`, and `model`, the model that answers |
 
@@ -2628,11 +2629,22 @@ keeps one local model at a time and runs it for one request at a time.
 The first search by meaning loads E5 and its vectors, and the first
 rerank the reranker.
 
-The server reads the store when it starts. `POST /ingest` reads new and
-changed files, drops removed ones, and builds a new set of passages and
-indexes, which takes the old one's place in one step: a request that
-started before it finishes on the old one. A new file is for staff
-only until `access.toml` lists it under `public`.
+The server reads the store when it starts. An ingest job runs on the
+server's one worker thread (`jobs.py`), one job at a time: it reads new
+and changed files, drops removed ones, makes the new passages' vectors,
+and then the new set of passages and indexes takes the old one's place
+in one step: a request that started before it finishes on the old one.
+A new file is for staff only until `access.toml` lists it under
+`public`. Jobs are saved in `<folder>/.docqa/jobs.json` (the newest 50);
+a job that was queued or running when the server stopped runs again
+when it starts, which is safe because an ingest reads only what
+changed. A job that raises an error is `failed`, with the error in
+`error`, and the worker goes on with the next one.
+
+`incoming/pottery-courses.md` is a course guide written for this
+course, not yet in `documents/`: copy it in and send `POST /ingest` to
+watch a longer job (its eight passages need new context lines and
+vectors).
 
 A body that breaks its request model, a misspelt field included, gets
 422 and the field's name; the route's code never runs. The interactive
@@ -2644,7 +2656,8 @@ uv run docqa serve
 curl -s http://127.0.0.1:8000/documents
 curl -s --json '{"question": "staff discount", "reader": "staff", "top": 1}' http://127.0.0.1:8000/search
 curl -s --json '{"question": "How many days do I have to return an unused mug?"}' http://127.0.0.1:8000/ask
-curl -s -X POST http://127.0.0.1:8000/ingest
+curl -s -i -X POST http://127.0.0.1:8000/ingest
+curl -s 'http://127.0.0.1:8000/jobs/<id>?reader=staff'
 ```
 
 ## Checks

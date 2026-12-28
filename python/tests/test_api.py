@@ -1,4 +1,6 @@
 import threading
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, get_args
 
@@ -9,6 +11,7 @@ from docqa.api import PROVIDER_OF, AnswerModel, Models, create_app
 from docqa.cli import main
 from docqa.compare import MeaningIndex
 from docqa.ingest import Passage
+from docqa.jobs import Job, Jobs, jobs_path
 from docqa.providers import HOSTED, has_key
 from docqa.search import bm25_search
 from docqa.store import refresh, store_path
@@ -17,10 +20,38 @@ STAFF_ONLY = {"kilnworth-price-list.md", "staff-handbook.md"}
 
 
 @pytest.fixture
-def client(documents: Path) -> TestClient:
-    """A client of the API over a fresh copy of documents/, ingested."""
+def client(
+    documents: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    """A client of the API over a fresh copy of documents/, ingested. As a
+    context manager, TestClient runs the app's lifespan: the job worker
+    starts, and stops at the end of the test."""
     refresh(documents, store_path(documents))
-    return TestClient(create_app(documents))
+    monkeypatch.setattr("docqa.api.meaning_of", word_meaning)
+    with TestClient(create_app(documents)) as client:
+        yield client
+
+
+def finished(client: TestClient, job: dict[str, Any]) -> dict[str, Any]:
+    """The job once the worker has finished it, as staff see it."""
+    deadline = time.monotonic() + 10
+    while job["status"] in ("queued", "running"):
+        assert time.monotonic() < deadline, f"still {job['status']}"
+        time.sleep(0.02)
+        job = client.get(
+            f"/jobs/{job['id']}", params={"reader": "staff"}
+        ).json()
+    return job
+
+
+def ingest(client: TestClient) -> dict[str, Any]:
+    """POST /ingest, then wait for its job; the job's result."""
+    response = client.post("/ingest", params={"reader": "staff"})
+    assert response.status_code == 202
+    job = finished(client, response.json())
+    assert job["status"] == "done", job["error"]
+    result: dict[str, Any] = job["result"]
+    return result
 
 
 def names(listed: list[dict[str, Any]]) -> set[str]:
@@ -430,6 +461,28 @@ def test_one_local_model_is_kept_at_a_time(
     assert freed == [0, 1]
 
 
+def test_ingest_answers_at_once_with_a_job_and_where_to_ask(
+    client: TestClient,
+) -> None:
+    response = client.post("/ingest")
+    assert response.status_code == 202
+    job = response.json()
+    assert job["status"] in ("queued", "running")
+    assert job["result"] is None
+    assert response.headers["location"] == f"/jobs/{job['id']}"
+    done = finished(client, job)
+    assert done["status"] == "done"
+    assert done["step"] == "done"
+    assert done["files_done"] == done["files_total"] == 13
+    assert done["started"] and done["finished"]
+
+
+def test_an_unknown_job_is_a_404(client: TestClient) -> None:
+    response = client.get("/jobs/no-such-job")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "No such job"}
+
+
 def test_ingest_brings_a_new_document_into_search(
     client: TestClient, documents: Path
 ) -> None:
@@ -442,13 +495,11 @@ def test_ingest_brings_a_new_document_into_search(
         "it at checkout, before you pay.\n",
         encoding="utf-8",
     )
-    response = client.post("/ingest")
-    assert response.status_code == 200
-    ingested = response.json()
-    assert ingested["read"] == ["gift-wrapping.md"]
-    assert ingested["unchanged"] == 13
-    assert ingested["files"] == 14
-    assert ingested["removed"] == []
+    result = ingest(client)
+    assert result["read"] == ["gift-wrapping.md"]
+    assert result["unchanged"] == 13
+    assert result["files"] == 14
+    assert result["removed"] == []
     after = client.post("/search", json=staff).json()["hits"]
     assert after[0]["source"] == "gift-wrapping.md"
 
@@ -460,7 +511,7 @@ def test_a_new_document_is_staff_only_until_access_toml_names_it(
         "# Gift wrapping\n\nGift wrapping costs 4 euros an order.\n",
         encoding="utf-8",
     )
-    client.post("/ingest")
+    ingest(client)
     body = {"question": "gift wrapping", "method": "bm25", "top": 1}
     hits = client.post("/search", json=body).json()["hits"]
     assert hits[0]["source"] != "gift-wrapping.md"
@@ -472,48 +523,162 @@ def test_a_new_document_is_staff_only_until_access_toml_names_it(
         ),
         encoding="utf-8",
     )
-    assert client.post("/ingest").json()["read"] == ["gift-wrapping.md"]
+    assert ingest(client)["read"] == ["gift-wrapping.md"]
     hits = client.post("/search", json=body).json()["hits"]
     assert hits[0]["source"] == "gift-wrapping.md"
     assert client.get("/documents/gift-wrapping.md").status_code == 200
+
+
+def test_a_job_shows_a_customer_no_staff_file(
+    client: TestClient, documents: Path
+) -> None:
+    """The job's result goes through the reader's access filter, as every
+    route does: a customer never learns a staff file's name."""
+    (documents / "staff-rota.md").write_text(
+        "# Staff rota\n\nThe warehouse opens at 7:00 on weekdays.\n",
+        encoding="utf-8",
+    )
+    response = client.post("/ingest", params={"reader": "staff"})
+    job_id = response.json()["id"]
+    staff = finished(client, response.json())["result"]
+    assert staff["read"] == ["staff-rota.md"]
+    assert staff["files"] == 14
+    job = client.get(f"/jobs/{job_id}").json()
+    customer = job["result"]
+    assert customer["read"] == []
+    assert customer["files"] == 11
+    assert customer["unchanged"] == 11
+    assert customer["passages"] < staff["passages"]
+    assert "staff-rota" not in str(job)
+    assert "staff-handbook" not in str(job)
 
 
 def test_ingest_drops_a_removed_document(
     client: TestClient, documents: Path
 ) -> None:
     (documents / "help-faq.md").unlink()
-    ingested = client.post("/ingest").json()
-    assert ingested["removed"] == ["help-faq.md"]
+    assert ingest(client)["removed"] == ["help-faq.md"]
     assert client.get("/documents/help-faq.md").status_code == 404
 
 
-def test_a_second_ingest_at_the_same_time_is_a_409(
+def test_the_job_makes_the_new_librarys_vectors_before_the_swap(
+    client: TestClient, documents: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first search after an ingest should not wait for the vectors:
+    the job makes them, for the library it is about to swap in."""
+    made: list[int] = []
+
+    def counting_meaning(library: Any, folder: Path) -> MeaningIndex:
+        made.append(len(library.passages))
+        return word_meaning(library, folder)
+
+    monkeypatch.setattr("docqa.api.meaning_of", counting_meaning)
+    (documents / "help-faq.md").unlink()
+    ingest(client)
+    assert len(made) == 1
+    listed = client.get("/documents", params={"reader": "staff"}).json()
+    assert made[0] == sum(document["passages"] for document in listed)
+
+
+def test_ingests_wait_in_one_queue_and_a_queued_one_is_shared(
+    documents: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While a job runs, the next request queues a second job; more
+    requests get that same queued job, since it has not read the files
+    yet. Two jobs run, one after the other, never side by side."""
+    refresh(documents, store_path(documents))
+    monkeypatch.setattr("docqa.api.meaning_of", word_meaning)
+    started = threading.Event()
+    finish = threading.Event()
+    running: list[int] = []
+    most_at_once: list[int] = [0]
+
+    def slow_refresh(*arguments: Any) -> Any:
+        running.append(1)
+        most_at_once[0] = max(most_at_once[0], len(running))
+        started.set()
+        finish.wait(5)
+        result = refresh(*arguments)
+        running.pop()
+        return result
+
+    monkeypatch.setattr("docqa.api.refresh", slow_refresh)
+    with TestClient(create_app(documents)) as client:
+        first = client.post("/ingest").json()
+        assert started.wait(5)
+        second = client.post("/ingest").json()
+        third = client.post("/ingest").json()
+        assert second["id"] != first["id"]
+        assert third["id"] == second["id"]
+        assert second["status"] == "queued"
+        finish.set()
+        assert finished(client, first)["status"] == "done"
+        assert finished(client, second)["status"] == "done"
+    assert most_at_once == [1]
+
+
+def test_a_failed_job_says_why_and_the_next_job_still_runs(
+    client: TestClient, documents: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_refresh = refresh
+
+    def broken_refresh(*arguments: Any) -> Any:
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr("docqa.api.refresh", broken_refresh)
+    failed = finished(client, client.post("/ingest").json())
+    assert failed["status"] == "failed"
+    assert failed["error"] == "OSError: the disk is full"
+    assert failed["result"] is None
+    monkeypatch.setattr("docqa.api.refresh", real_refresh)
+    assert ingest(client)["files"] == 13
+
+
+def test_a_job_the_server_did_not_finish_runs_again_at_the_next_start(
     documents: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     refresh(documents, store_path(documents))
-    started = threading.Event()
-    finish = threading.Event()
-
-    def slow_refresh(folder: Path, store: Path) -> Any:
-        started.set()
-        finish.wait(5)
-        return refresh(folder, store)
-
-    monkeypatch.setattr("docqa.api.refresh", slow_refresh)
-    client = TestClient(create_app(documents))
-    first: list[int] = []
-    running = threading.Thread(
-        target=lambda: first.append(client.post("/ingest").status_code)
+    monkeypatch.setattr("docqa.api.meaning_of", word_meaning)
+    jobs = Jobs(jobs_path(documents))
+    jobs.jobs["cut-off"] = Job(
+        "cut-off",
+        "running",
+        "2026-12-28T10:00:00+00:00",
+        started="2026-12-28T10:00:01+00:00",
+        step="reading files",
+        files_done=6,
+        files_total=13,
     )
-    running.start()
-    assert started.wait(5)
-    second = client.post("/ingest")
-    finish.set()
-    running.join(5)
-    assert second.status_code == 409
-    assert second.json() == {"detail": "An ingest is already running"}
-    assert first == [200]
-    assert client.post("/ingest").status_code == 200
+    with jobs.lock:
+        jobs.save()
+    with TestClient(create_app(documents)) as client:
+        job = finished(client, {"id": "cut-off", "status": "queued"})
+    assert job["status"] == "done"
+    assert job["files_done"] == 13
+    assert job["result"]["files"] == 13
+
+
+def test_a_failed_or_finished_job_is_not_run_again(tmp_path: Path) -> None:
+    path = tmp_path / "jobs.json"
+    jobs = Jobs(path)
+    jobs.update(jobs.submit().id, status="failed", error="OSError: full")
+    jobs.update(jobs.submit().id, status="done")
+    again = Jobs(path)
+    assert [job.status for job in again.jobs.values()] == ["failed", "done"]
+    assert again.waiting.empty()
+
+
+def test_jobs_are_saved_whole_and_only_the_newest_are_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("docqa.jobs.KEEP", 3)
+    path = tmp_path / ".docqa" / "jobs.json"
+    jobs = Jobs(path)
+    for number in range(5):
+        jobs.update(jobs.submit().id, status="done")
+        assert not path.with_name("jobs.json.partial").exists()
+        assert len(Jobs(path).jobs) == min(number + 1, 3)
+    assert list(Jobs(path).jobs) == list(jobs.jobs)[-3:]
 
 
 def test_a_search_running_during_an_ingest_reads_one_whole_library(
@@ -545,7 +710,7 @@ def test_a_search_running_during_an_ingest_reads_one_whole_library(
     assert ranking.wait(5)
     (documents / "help-faq.md").unlink()
     monkeypatch.setattr("docqa.api.bm25_search", real_search)
-    assert client.post("/ingest").json()["removed"] == ["help-faq.md"]
+    assert ingest(client)["removed"] == ["help-faq.md"]
     ingested.set()
     running.join(5)
     [response] = result

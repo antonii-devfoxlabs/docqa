@@ -46,6 +46,20 @@ def test_the_first_run_reads_every_file(documents: Path) -> None:
     assert len(stored_passages(entries)) == 134
 
 
+def test_refresh_reports_each_file_done(documents: Path) -> None:
+    calls: list[tuple[int, int]] = []
+    refresh(
+        documents, store_path(documents), lambda *done: calls.append(done)
+    )
+    assert calls == [(done, 13) for done in range(1, 14)]
+    calls.clear()
+    # Unchanged files count too: the job's progress reaches the end.
+    refresh(
+        documents, store_path(documents), lambda *done: calls.append(done)
+    )
+    assert calls[-1] == (13, 13)
+
+
 def test_a_second_run_reads_nothing(
     documents: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

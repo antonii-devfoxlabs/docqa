@@ -2,17 +2,20 @@
 
 import re
 import threading
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from docqa.answers import DECLINE
 from docqa.generate import build_prompt as build_answer_text
 from docqa.generate import cited_sources, generate_local
 from docqa.ingest import Passage, skipped_files, without_duplicates
+from docqa.jobs import Job, Jobs, Status, jobs_path
 from docqa.providers import HOSTED, KEYS, has_key, hosted
 from docqa.readers import READERS, allowed_numbers
 from docqa.rerank import RERANK_DEPTH
@@ -112,8 +115,9 @@ class AskResponse(BaseModel):
     passages: list[Hit]
 
 
-class IngestResponse(BaseModel):
-    """What POST /ingest sends back: the counts docqa ingest prints."""
+class IngestResult(BaseModel):
+    """What a finished ingest did, as one reader may see it: the counts
+    docqa ingest prints, over the files this reader may read."""
 
     files: int
     passages: int
@@ -121,6 +125,22 @@ class IngestResponse(BaseModel):
     unchanged: int
     removed: list[str]
     skipped: dict[str, str]
+
+
+class JobView(BaseModel):
+    """What POST /ingest and GET /jobs/{id} send back: where a job is,
+    how far it has come and, once it is done, what it did."""
+
+    id: str
+    status: Status
+    step: str
+    files_done: int
+    files_total: int
+    created: str
+    started: str | None
+    finished: str | None
+    result: IngestResult | None
+    error: str | None
 
 
 class Document(BaseModel):
@@ -238,11 +258,97 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     models = models or Models()
     # A one-item list, so the routes can put a new Library in its place.
     current = [read_library(folder)]
-    ingesting = threading.Lock()
+    jobs = Jobs(jobs_path(folder))
+
+    def run_ingest(report: Callable[..., None]) -> dict[str, Any]:
+        """One ingest job: read the new and changed files, make the new
+        library's vectors, then put it in the old one's place."""
+
+        def files_read(done: int, total: int) -> None:
+            report(files_done=done, files_total=total)
+
+        entries, status, removed = refresh(
+            folder, store_path(folder), files_read
+        )
+        library = library_of(entries)
+        # Made here, in the job, so the first search after the ingest
+        # does not wait for them.
+        report(step="making vectors")
+        meaning_of(library, folder)
+        current[0] = library
+        passages: dict[str, int] = {}
+        for passage in library.passages:
+            passages[passage.source] = passages.get(passage.source, 0) + 1
+        files = {
+            name: {
+                "access": entry.access,
+                "status": status[name],
+                "passages": passages.get(name, 0),
+            }
+            for name, entry in entries.items()
+        }
+        for name, entry in removed.items():
+            files[name] = {
+                "access": entry.access,
+                "status": "removed",
+                "passages": 0,
+            }
+        return {"files": files, "skipped": skipped_files(folder)}
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # Before the yield: when the server starts. After: when it stops.
+        jobs.start(run_ingest)
+        yield
+        jobs.stop()
+
     app = FastAPI(
         title="DocQA",
         summary="Answers questions from a set of documents, with sources.",
+        lifespan=lifespan,
     )
+
+    def view(job: Job, reader: Reader) -> JobView:
+        """The job as this reader may see it: no file they may not read,
+        not even its name."""
+        result = None
+        if job.result is not None:
+            files = {
+                name: file
+                for name, file in job.result["files"].items()
+                if file["access"] in READERS[reader]
+            }
+            kept = [f for f in files.values() if f["status"] != "removed"]
+            result = IngestResult(
+                files=len(kept),
+                passages=sum(file["passages"] for file in kept),
+                read=[
+                    name
+                    for name, file in files.items()
+                    if file["status"] in ("new", "changed")
+                ],
+                unchanged=sum(f["status"] == "unchanged" for f in kept),
+                removed=[
+                    name
+                    for name, file in files.items()
+                    if file["status"] == "removed"
+                ],
+                # A file DocQA could not read has no access yet: only
+                # staff see it.
+                skipped=job.result["skipped"] if reader == "staff" else {},
+            )
+        return JobView(
+            id=job.id,
+            status=job.status,
+            step=job.step,
+            files_done=job.files_done,
+            files_total=job.files_total,
+            created=job.created,
+            started=job.started,
+            finished=job.finished,
+            result=result,
+            error=job.error,
+        )
 
     def visible(library: Library, reader: Reader) -> dict[str, Document]:
         """Every document this reader may see, by file name."""
@@ -355,29 +461,20 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="No such document")
         return documents[name]
 
-    @app.post("/ingest")
-    def ingest() -> IngestResponse:
-        # Two ingests at once would both write the store. The second is
-        # refused at once rather than left waiting.
-        if not ingesting.acquire(blocking=False):
-            raise HTTPException(
-                status_code=409, detail="An ingest is already running"
-            )
-        try:
-            entries, status, removed = refresh(folder, store_path(folder))
-            library = library_of(entries)
-            current[0] = library
-        finally:
-            ingesting.release()
-        read = [name for name, said in status.items() if said != "unchanged"]
-        return IngestResponse(
-            files=len(entries),
-            passages=len(library.passages),
-            read=read,
-            unchanged=len(status) - len(read),
-            removed=list(removed),
-            skipped=skipped_files(folder),
-        )
+    # 202 Accepted: the work is taken on, not done. The worker reads the
+    # files; the Location header says where to ask how far it has come.
+    @app.post("/ingest", status_code=202)
+    def ingest(response: Response, reader: Reader = "customer") -> JobView:
+        job = jobs.submit()
+        response.headers["Location"] = f"/jobs/{job.id}"
+        return view(job, reader)
+
+    @app.get("/jobs/{job_id}")
+    def get_job(job_id: str, reader: Reader = "customer") -> JobView:
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="No such job")
+        return view(job, reader)
 
     @app.post("/search")
     def search(request: SearchRequest) -> SearchResponse:

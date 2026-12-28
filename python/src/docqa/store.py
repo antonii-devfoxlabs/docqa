@@ -1,5 +1,6 @@
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -67,10 +68,13 @@ def save_store(store: Path, entries: dict[str, Entry]) -> None:
 
 
 def refresh(
-    folder: Path, store: Path
+    folder: Path,
+    store: Path,
+    progress: Callable[[int, int], None] | None = None,
 ) -> tuple[dict[str, Entry], dict[str, str], dict[str, Entry]]:
     """Bring the store up to date: read only the files that are new or
-    changed, and drop the files that are gone.
+    changed, and drop the files that are gone. progress, when given, is
+    called after each file with how many are done and how many there are.
 
     Returns the new entries, each file's status ("new", "changed" or
     "unchanged"), and the old entries of the files that are gone.
@@ -79,7 +83,8 @@ def refresh(
     public = read_access(folder)
     entries = {}
     status = {}
-    for path in readable_files(folder):
+    paths = readable_files(folder)
+    for done, path in enumerate(paths, start=1):
         digest = fingerprint(path)
         access = access_of(path.name, public)
         before = old.get(path.name)
@@ -91,6 +96,8 @@ def refresh(
                 digest, access, read_file(path, public)
             )
             status[path.name] = "changed" if before else "new"
+        if progress:
+            progress(done, len(paths))
     removed = {name: old[name] for name in old if name not in entries}
     save_store(store, entries)
     return entries, status, removed

@@ -5962,8 +5962,8 @@ def main() -> None:
     serve_command = commands.add_parser(
         "serve",
         help="answer HTTP requests on this computer: GET /health, GET "
-        "/documents, GET /documents/{name}, POST /ingest, POST /search "
-        "and POST /ask",
+        "/documents, GET /documents/{name}, POST /ingest, GET /jobs/{id}, "
+        "POST /search and POST /ask",
     )
     serve_command.add_argument(
         "--documents",
