@@ -1656,9 +1656,14 @@ REFUSALS: list[tuple[str, str, str, dict[str, Any], dict[str, str], int]] = [
     ("me", "GET", "/me", {}, NO_HEADER, 401),
     ("list_documents", "GET", "/documents", {}, UNKNOWN_TOKEN, 401),
     ("search", "POST", "/search", {"question": "x"}, UNKNOWN_TOKEN, 401),
+    ("get_document", "GET", "/documents/gift-cards.md", {}, NO_HEADER, 401),
     ("get_document", "GET", "/documents/staff-handbook.md", {}, {}, 404),
+    ("get_job", "GET", "/jobs/no-such-job", {}, UNKNOWN_TOKEN, 401),
     ("get_job", "GET", "/jobs/no-such-job", {}, {}, 404),
+    ("ingest", "POST", "/ingest", {}, NO_HEADER, 401),
     ("ingest", "POST", "/ingest", {}, {}, 403),
+    ("ask", "POST", "/ask", {"question": "x"}, UNKNOWN_TOKEN, 401),
+    ("ask_stream", "POST", "/ask/stream", {"question": "x"}, NO_HEADER, 401),
     ("search", "POST", "/search", {"question": ""}, {}, 422),
     ("ask", "POST", "/ask", {"question": "x", "reader": "staff"}, {}, 422),
     ("ask_stream", "POST", "/ask/stream", {"modle": "x"}, {}, 422),
@@ -1691,9 +1696,11 @@ def test_every_refusal_keeps_to_the_contract(
     )
 
 
-@pytest.mark.parametrize(
-    ("operation", "path"), [("ask", "/ask"), ("ask_stream", "/ask/stream")]
-)
+# The 503 of a hosted model without its key, made to happen below.
+MISSING_KEY = [("ask", "/ask"), ("ask_stream", "/ask/stream")]
+
+
+@pytest.mark.parametrize(("operation", "path"), MISSING_KEY)
 def test_a_missing_key_keeps_to_the_contract(
     served: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -1704,6 +1711,24 @@ def test_a_missing_key_keeps_to_the_contract(
     assert response.status_code == 503
     description = served.app.openapi()  # type: ignore[attr-defined]
     assert reply_problems(description, operation, 503, response.json()) == []
+
+
+def test_every_listed_refusal_is_made_to_happen(served: TestClient) -> None:
+    """Each refusal in the contract needs a row in REFUSALS, or the 503
+    test: a refusal listed and never made to happen could be a lie. The
+    422s are FastAPI's own, written from the models, so they are left
+    out."""
+    description = served.app.openapi()  # type: ignore[attr-defined]
+    listed = {
+        (operation["operationId"], int(status))
+        for operations in description["paths"].values()
+        for operation in operations.values()
+        for status in operation["responses"]
+        if int(status) >= 400 and status != "422"
+    }
+    made = {(row[0], row[-1]) for row in REFUSALS}
+    made |= {(operation, 503) for operation, _ in MISSING_KEY}
+    assert sorted(listed - made) == []
 
 
 def test_every_success_keeps_to_the_contract(served: TestClient) -> None:

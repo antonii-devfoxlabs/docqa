@@ -304,7 +304,7 @@ def contract_command(
         )
         contract.write_text(text, encoding="utf-8")
         what = "unchanged" if text == old else "written"
-        print(f"docqa: {contract} {what}", file=sys.stderr)
+        print(f"docqa: {contract.as_posix()} {what}", file=sys.stderr)
         return
     if action == "routes":
         # A file to read may come as REPLY: an older description, say.
@@ -322,7 +322,10 @@ def contract_command(
         print(f"docqa: {problem}", file=sys.stderr)
     if problems:
         sys.exit(1)
-    print(f"{reply} keeps to {operation} {status} in {contract}")
+    print(
+        f"{reply.as_posix()} keeps to {operation} {status} in "
+        f"{contract.as_posix()}"
+    )
 
 
 def user_command(folder: Path, action: str, name: str, reader: str) -> None:
