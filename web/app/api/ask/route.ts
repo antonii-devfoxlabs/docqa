@@ -16,7 +16,7 @@ export async function POST(request: Request): Promise<Response> {
     // at all (502 Bad Gateway). Either way this server is fine.
     if (error instanceof Error && error.name === "TimeoutError") {
       return Response.json(
-        { detail: "DocQA took too long; the first question loads its models" },
+        { detail: "DocQA was too slow; the first question loads its models" },
         { status: 504 },
       );
     }
