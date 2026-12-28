@@ -314,8 +314,8 @@ class Models:
                         break
                     put(piece)
             finally:
-                # Closes the provider's stream now, not when Python gets
-                # round to it: the provider stops writing, and billing.
+                # Closes the connection to the provider now, not when
+                # Python gets round to it.
                 close = getattr(pieces, "close", None)
                 if close is not None:
                     close()
@@ -592,12 +592,11 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
         )
 
     def guard(request: AskRequest) -> Iterator[Asked]:
-        """Runs around POST /ask/stream, and reads its body: the route
-        takes the body from here, so it is read and checked once. Before
-        the yield, before the reply starts: a request the server cannot
-        answer still gets its own status. After the yield, once the reply
-        has ended, also when the client left early: the model is told to
-        stop."""
+        """Reads the body of POST /ask/stream, so it is checked once. It
+        checks the request before the response starts, so a refused
+        request still gets its own status. After the yield, when the
+        response has ended, it tells the model to stop. This also
+        happens when the client leaves early."""
         models.check(request.model)
         asked = Asked(request=request, stop=threading.Event())
         yield asked
@@ -639,8 +638,8 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
         answer = ""
         while (piece := pieces.get()) is not None:
             if isinstance(piece, Exception):
-                # The status, 200, went out with the first event, so the
-                # stream itself must say that the answer broke off.
+                # The status, 200, went out when the stream started, so
+                # the stream itself must say that the answer broke off.
                 failed = Failed(detail=f"{type(piece).__name__}: {piece}")
                 yield ServerSentEvent(event="error", data=failed)
                 return

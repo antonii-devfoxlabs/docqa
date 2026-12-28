@@ -1,4 +1,6 @@
+import gc
 import json
+from collections.abc import Iterator
 from typing import Any
 
 import httpx2
@@ -179,26 +181,47 @@ def test_ask_openai_sends_the_instructions_and_the_limit() -> None:
     assert "instructions" not in sent[1]
 
 
-def events(listed: list[tuple[str, dict[str, Any]]]) -> httpx2.Response:
+class Body(httpx2.SyncByteStream):
+    """A reply's body, one event at a time, that notes when it is
+    closed: a closed body is a closed connection to the provider."""
+
+    def __init__(self, chunks: list[bytes], closed: list[str]) -> None:
+        self.chunks = chunks
+        self.closed = closed
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield from self.chunks
+
+    def close(self) -> None:
+        self.closed.append("closed")
+
+
+def events(
+    closed: list[str], listed: list[tuple[str, dict[str, Any]]]
+) -> httpx2.Response:
     """A reply of server-sent events, as a provider streams one."""
-    body = "".join(
-        f"event: {name}\ndata: {json.dumps(data)}\n\n"
+    chunks = [
+        f"event: {name}\ndata: {json.dumps(data)}\n\n".encode()
         for name, data in listed
-    )
+    ]
     return httpx2.Response(
         200,
         headers={"content-type": "text/event-stream"},
-        content=body.encode("utf-8"),
+        stream=Body(chunks, closed),
     )
 
 
-def test_stream_anthropic_yields_the_text_pieces() -> None:
-    sent: list[dict[str, Any]] = []
+def anthropic_streaming(
+    sent: list[dict[str, Any]], closed: list[str]
+) -> Anthropic:
+    """A Anthropic client that streams a fake reply. Each request's
+    body goes into sent; closed notes when the reply is closed."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         sent.append(json.loads(request.content))
         delta = {"type": "content_block_delta", "index": 0}
         return events(
+            closed,
             [
                 (
                     "message_start",
@@ -251,7 +274,7 @@ def test_stream_anthropic_yields_the_text_pieces() -> None:
                     },
                 ),
                 ("message_stop", {"type": "message_stop"}),
-            ]
+            ],
         )
 
     client = Anthropic(
@@ -259,20 +282,20 @@ def test_stream_anthropic_yields_the_text_pieces() -> None:
         http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
         max_retries=0,
     )
-    stream = stream_anthropic(client)
-    assert list(stream("", "Is it safe?", 1000)) == ["Yes", " [1]."]
-    assert sent[0]["stream"] is True
-    assert sent[0]["max_tokens"] == 1000
-    assert "system" not in sent[0]
+    return client
 
 
-def test_stream_google_yields_the_text_without_the_thinking() -> None:
-    sent: list[dict[str, Any]] = []
+def google_streaming(
+    sent: list[dict[str, Any]], closed: list[str]
+) -> GoogleClient:
+    """A Gemini client that streams a fake reply. Each request's
+    body goes into sent; closed notes when the reply is closed."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path.endswith("/interactions")
         sent.append(json.loads(request.content))
         return events(
+            closed,
             [
                 (
                     "interaction.created",
@@ -331,7 +354,7 @@ def test_stream_google_yields_the_text_without_the_thinking() -> None:
                         "interaction": {"id": "i1", "status": "completed"},
                     },
                 ),
-            ]
+            ],
         )
 
     client = GoogleClient(
@@ -340,14 +363,12 @@ def test_stream_google_yields_the_text_without_the_thinking() -> None:
             httpx_client=httpx2.Client(transport=httpx2.MockTransport(answer))
         ),
     )
-    stream = stream_google(client)
-    assert list(stream("Rules.", "Is it safe?", 1000)) == ["Yes", " [1]."]
-    assert sent[0]["stream"] is True
-    assert sent[0]["system_instruction"] == "Rules."
+    return client
 
 
-def test_stream_openai_yields_the_text_deltas() -> None:
-    sent: list[dict[str, Any]] = []
+def openai_streaming(sent: list[dict[str, Any]], closed: list[str]) -> OpenAI:
+    """A OpenAI client that streams a fake reply. Each request's
+    body goes into sent; closed notes when the reply is closed."""
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path.endswith("/responses")
@@ -371,6 +392,7 @@ def test_stream_openai_yields_the_text_deltas() -> None:
             "logprobs": [],
         }
         return events(
+            closed,
             [
                 (
                     "response.created",
@@ -396,7 +418,7 @@ def test_stream_openai_yields_the_text_deltas() -> None:
                         "response": {**response, "status": "completed"},
                     },
                 ),
-            ]
+            ],
         )
 
     client = OpenAI(
@@ -404,7 +426,62 @@ def test_stream_openai_yields_the_text_deltas() -> None:
         http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
         max_retries=0,
     )
+    return client
+
+
+def test_stream_anthropic_yields_the_text_pieces() -> None:
+    sent: list[dict[str, Any]] = []
+
+    client = anthropic_streaming(sent, [])
+    stream = stream_anthropic(client)
+    assert list(stream("", "Is it safe?", 1000)) == ["Yes", " [1]."]
+    assert sent[0]["stream"] is True
+    assert sent[0]["max_tokens"] == 1000
+    assert "system" not in sent[0]
+
+
+def test_stream_google_yields_the_text_without_the_thinking() -> None:
+    sent: list[dict[str, Any]] = []
+
+    client = google_streaming(sent, [])
+    stream = stream_google(client)
+    assert list(stream("Rules.", "Is it safe?", 1000)) == ["Yes", " [1]."]
+    assert sent[0]["stream"] is True
+    assert sent[0]["system_instruction"] == "Rules."
+
+
+def test_stream_openai_yields_the_text_deltas() -> None:
+    sent: list[dict[str, Any]] = []
+
+    client = openai_streaming(sent, [])
     stream = stream_openai(client)
     assert list(stream("", "Is it safe?", 1000)) == ["Yes", " [1]."]
     assert sent[0]["stream"] is True
     assert "instructions" not in sent[0]
+
+
+@pytest.mark.parametrize(
+    ("make_client", "make_stream"),
+    [
+        (anthropic_streaming, stream_anthropic),
+        (google_streaming, stream_google),
+        (openai_streaming, stream_openai),
+    ],
+    ids=["anthropic", "google", "openai"],
+)
+def test_a_closed_stream_closes_the_connection_at_once(
+    make_client: Any, make_stream: Any
+) -> None:
+    closed: list[str] = []
+    pieces = make_stream(make_client([], closed))("", "Is it safe?", 1000)
+    assert next(pieces) == "Yes"
+    collecting = gc.isenabled()
+    # With the garbage collector off, only the wrapper itself can close
+    # the reply: nothing else gets round to it later.
+    gc.disable()
+    try:
+        pieces.close()
+        assert closed == ["closed"]
+    finally:
+        if collecting:
+            gc.enable()

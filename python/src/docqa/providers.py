@@ -129,7 +129,7 @@ def stream_google(client: genai.Client) -> Streamed:
     """Gemini, streamed: the Interactions API's step.delta events whose
     delta is text. The thinking comes in deltas of other types."""
 
-    from google.genai.interactions import StepDelta, TextDelta
+    from google.genai.interactions import Interaction, StepDelta, TextDelta
 
     def stream(system: str, prompt: str, tokens: int) -> Iterator[str]:
         events = client.interactions.create(
@@ -139,11 +139,16 @@ def stream_google(client: genai.Client) -> Streamed:
             generation_config={"max_output_tokens": tokens},
             stream=True,
         )
-        for event in events:
-            if isinstance(event, StepDelta) and isinstance(
-                event.delta, TextDelta
-            ):
-                yield event.delta.text
+        # The SDK's type says it may return a whole Interaction; with
+        # stream=True it returns a stream, which `with` closes.
+        if isinstance(events, Interaction):
+            raise TypeError("Gemini sent a whole answer, not a stream")
+        with events:
+            for event in events:
+                if isinstance(event, StepDelta) and isinstance(
+                    event.delta, TextDelta
+                ):
+                    yield event.delta.text
 
     return stream
 

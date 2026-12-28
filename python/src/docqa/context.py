@@ -178,9 +178,10 @@ def stream_reply(
     tokenizer, model = generator
 
     class Pieces(TextStreamer):
-        """Hands each finished piece of text to put. TextStreamer holds
-        a piece back until it ends a word, so a word never comes in two
-        halves."""
+        """Hands each finished piece of text to put. TextStreamer passes
+        letters, digits and spaces on at once, and holds back text with
+        other symbols until the next space, so a citation such as [2]
+        never comes cut."""
 
         def on_finalized_text(
             self, text: str, stream_end: bool = False
