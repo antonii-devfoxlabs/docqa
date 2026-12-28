@@ -35,6 +35,7 @@ export function AskBox() {
       <label>
         Your question
         <input
+          maxLength={500}
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
         />

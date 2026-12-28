@@ -14,7 +14,9 @@ function setting(name: string): string {
 
 // How long to wait for DocQA's reply. The first question after docqa
 // serve starts loads the models, which can take minutes; past this the
-// request is given up, with an error named TimeoutError.
+// request is given up, with an error named TimeoutError. Node's fetch
+// stops waiting after 300 seconds anyway, so more than 300 changes
+// nothing.
 const WAIT_SECONDS = 240;
 
 /** Sends one request to DocQA's API, signed in with the server's token. */

@@ -2812,7 +2812,8 @@ npm run dev                  # http://localhost:3000, with docqa serve running
   does not answer at all, and 504 when DocQA is slower than the wait.
 - `lib/docqa.ts` waits 240 seconds for DocQA's reply, since the first
   question after `docqa serve` starts loads the models. Set
-  `DOCQA_WAIT_SECONDS` in `.env.local` to wait longer or shorter.
+  `DOCQA_WAIT_SECONDS` in `.env.local` to wait less, or up to 300
+  seconds, where Node's fetch stops waiting anyway.
 - It reads `DOCQA_URL` and `DOCQA_TOKEN` from `.env.local`.
   It imports `server-only`, so the build fails if code that runs in the
   browser imports it: the token never leaves the server.

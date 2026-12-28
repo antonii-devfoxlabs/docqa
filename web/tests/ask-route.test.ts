@@ -120,3 +120,38 @@ test("504, not 502, when DocQA is slower than the wait", async () => {
     delete process.env.DOCQA_WAIT_SECONDS;
   }
 });
+
+test("504 too when Node's own fetch stops waiting first", async () => {
+  // Node's fetch gives up on a reply after 300 seconds, whatever
+  // DOCQA_WAIT_SECONDS says, and it fails with a TypeError whose cause
+  // is UND_ERR_HEADERS_TIMEOUT, not with a TimeoutError. That is still
+  // a slow DocQA, never one that is not running.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = () =>
+    Promise.reject(
+      new TypeError("fetch failed", {
+        cause: { code: "UND_ERR_HEADERS_TIMEOUT" },
+      }),
+    );
+  try {
+    const response = await POST(askFromBrowser('{"question": "x"}'));
+    assert.equal(response.status, 504);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("a missing token is not reported as DocQA not running", async () => {
+  // Any error used to become "is uv run docqa serve running?", which
+  // sent the reader to the wrong terminal.
+  const token = process.env.DOCQA_TOKEN;
+  delete process.env.DOCQA_TOKEN;
+  try {
+    await assert.rejects(
+      POST(askFromBrowser('{"question": "x"}')),
+      /DOCQA_TOKEN is not set/,
+    );
+  } finally {
+    process.env.DOCQA_TOKEN = token;
+  }
+});
