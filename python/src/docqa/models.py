@@ -213,8 +213,7 @@ def licence_problems(models: Iterable[OpenModel]) -> list[str]:
             problems.append(f"{model.name}: its card names no licence")
         elif licence not in PERMISSIVE and not model.review:
             problems.append(
-                f"{model.name}: {licence} is not permissive; read it and "
-                "write a review"
+                f"{model.name}: {licence} is not permissive; review it"
             )
     return problems
 

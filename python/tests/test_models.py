@@ -59,8 +59,7 @@ def test_a_licence_outside_the_permissive_ones_needs_a_review() -> None:
         "meta-llama/Other", "answers", "llama3.2", 10, review="read it"
     )
     assert licence_problems([llama, reviewed]) == [
-        "meta-llama/Example: llama3.2 is not permissive; read it and write "
-        "a review"
+        "meta-llama/Example: llama3.2 is not permissive; review it"
     ]
 
 

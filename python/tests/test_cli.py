@@ -5843,8 +5843,7 @@ def test_models_stops_on_a_licence_nobody_reviewed(
     with pytest.raises(SystemExit) as stopped:
         run(monkeypatch, "models")
     assert stopped.value.code == (
-        "docqa: meta-llama/Example: llama3.2 is not permissive; read it and "
-        "write a review"
+        "docqa: meta-llama/Example: llama3.2 is not permissive; review it"
     )
 
 
