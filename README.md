@@ -2807,7 +2807,8 @@ npm run dev                  # http://localhost:3000, with docqa serve running
   and lists what the token may read.
 - `app/ask-box.tsx` is a client component (`"use client"`): the question
   box, its state and its click run in the browser. It asks through
-  `/api/ask/stream` and shows the answer piece by piece as it arrives.
+  `/api/ask/stream`, shows the answer piece by piece as it arrives, and
+  turns each `[1]` into a link to the passage it cites.
 - `app/api/ask/route.ts` is a server route, `POST /api/ask`: it sends the
   browser's question on to DocQA's `POST /ask` with the token and passes
   DocQA's status and body back as they are. It answers 502 when DocQA
@@ -2839,6 +2840,31 @@ line has ended and keeps the rest for the next chunk, and `parseEvent`
 reads one event's lines. The box types each event's data with the
 contract's `Piece`, `Finished` and `Failed` (`lib/types.ts`); the stream
 itself is `unknown` to openapi-typescript.
+
+### Citations and source previews
+
+The `passages` event comes first in the stream: the passages DocQA
+found, best first, before the model writes a word. The box keeps them
+and shows each one under the answer (`app/source-previews.tsx`): its
+number, file and heading, the start of its text (`previewOf`), and the
+whole text under **Read the whole passage**. Each card's id is
+`passage-1`, `passage-2`, …
+
+`lib/citations.ts` cuts the answer into its words and its citations
+(`splitCitations`): `[1]` is the first passage, as in
+`python/src/docqa/generate.py`. `app/cited-answer.tsx` draws each part:
+
+| The citation | Drawn as |
+| --- | --- |
+| A number DocQA sent, such as `[1]` of three | a link to `#passage-1` |
+| A number DocQA never sent, such as `[4]` | marked, with no link |
+| Any number in an answer DocQA counted no source for (a decline) | plain text |
+
+The answer is split again on every piece, from the whole text so far,
+so a citation that arrives as `[1` and `]` becomes a link once its
+bracket closes. React writes every answer and passage as text, never
+as HTML, so words a document or a model wrote cannot add a link or a
+script to the page.
 
 ### Types from the contract: `lib/docqa-api.ts`
 

@@ -21,3 +21,40 @@ input {
 [role="alert"] {
   color: #b42318;
 }
+
+.citation {
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.citation.missing {
+  background: #fef0c7;
+  color: #93370d;
+}
+
+.passages {
+  padding-left: 0;
+  list-style: none;
+}
+
+.passage {
+  margin: 0.5rem 0;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid #d0d5dd;
+  border-radius: 0.5rem;
+  scroll-margin-top: 1rem;
+}
+
+.passage.cited {
+  border-color: #1570ef;
+}
+
+/* The card a citation link points at: #passage-2 in the address. */
+.passage:target {
+  outline: 3px solid #1570ef;
+}
+
+.where {
+  margin-bottom: 0;
+  font-size: 0.9em;
+}

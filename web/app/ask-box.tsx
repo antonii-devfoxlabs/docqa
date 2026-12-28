@@ -2,17 +2,22 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { citedNumbers, splitCitations } from "../lib/citations.ts";
 import { readEvents } from "../lib/events.ts";
 import type {
   AskRequest,
   Failed,
   Finished,
+  Hit,
   Piece,
   Problem,
 } from "../lib/types.ts";
+import { CitedAnswer } from "./cited-answer.tsx";
+import { SourcePreviews } from "./source-previews.tsx";
 
 export function AskBox() {
   const [question, setQuestion] = useState("");
+  const [passages, setPassages] = useState<Hit[]>([]);
   const [written, setWritten] = useState("");
   const [finished, setFinished] = useState<Finished | null>(null);
   const [problem, setProblem] = useState("");
@@ -22,6 +27,7 @@ export function AskBox() {
     // A form sends its fields by loading a new page; this one stays.
     event.preventDefault();
     setAsking(true);
+    setPassages([]);
     setWritten("");
     setFinished(null);
     setProblem("");
@@ -40,7 +46,12 @@ export function AskBox() {
     }
     let ended = false;
     await readEvents(reply.body, (streamed) => {
-      if (streamed.name === "token") {
+      if (streamed.name === "passages") {
+        // The first event: what DocQA found, best first, before the
+        // model writes a word.
+        const found: Hit[] = JSON.parse(streamed.data);
+        setPassages(found);
+      } else if (streamed.name === "token") {
         const piece: Piece = JSON.parse(streamed.data);
         // Several pieces can arrive before React draws again, so each
         // one is added to the text as it is then, not as it was when
@@ -62,6 +73,14 @@ export function AskBox() {
     setAsking(false);
   }
 
+  const parts = splitCitations(
+    finished === null ? written : finished.answer,
+    passages,
+  );
+  // DocQA decides what the whole answer cites: nothing when it declined,
+  // even if numbers are in its text.
+  const linked = finished === null || finished.sources.length > 0;
+
   return (
     <form onSubmit={ask}>
       <label>
@@ -76,13 +95,12 @@ export function AskBox() {
         {asking ? "Asking…" : "Ask"}
       </button>
       {problem !== "" && <p role="alert">{problem}</p>}
-      {written !== "" && (
-        <section>
-          <p>{finished === null ? written : finished.answer}</p>
-          {finished !== null && (
-            <p>Sources: {finished.sources.join(", ") || "none"}</p>
-          )}
-        </section>
+      {written !== "" && <CitedAnswer parts={parts} linked={linked} />}
+      {passages.length > 0 && (
+        <SourcePreviews
+          passages={passages}
+          cited={linked ? citedNumbers(parts) : []}
+        />
       )}
     </form>
   );
