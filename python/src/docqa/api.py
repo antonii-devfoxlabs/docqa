@@ -15,6 +15,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field
 
 from docqa.answers import DECLINE
+from docqa.cache import Cache, Kept, Key, same_question, version_of
 from docqa.generate import build_prompt as build_answer_text
 from docqa.generate import cited_sources, generate_local, stream_local
 from docqa.ingest import Passage, skipped_files, without_duplicates
@@ -103,14 +104,16 @@ class AskRequest(BaseModel):
 
 
 class AskResponse(BaseModel):
-    """What POST /ask sends back: the answer, the files it cites, and the
-    passages the model read, so a page can show each source."""
+    """What POST /ask sends back: the answer, the files it cites, the
+    passages the model read, so a page can show each source, and whether
+    the answer came from the cache."""
 
     question: str
     model: AnswerModel
     answer: str
     sources: list[str]
     passages: list[Hit]
+    cached: bool
 
 
 class Piece(BaseModel):
@@ -128,6 +131,7 @@ class Finished(BaseModel):
     model: AnswerModel
     answer: str
     sources: list[str]
+    cached: bool
 
 
 class Failed(BaseModel):
@@ -163,6 +167,8 @@ class IngestResult(BaseModel):
     unchanged: int
     removed: list[str]
     skipped: dict[str, str]
+    # How many of this reader's kept answers the ingest made stale.
+    forgotten: int
 
 
 class JobView(BaseModel):
@@ -199,6 +205,9 @@ class Library:
     entries: dict[str, Entry]
     passages: list[Passage]
     bm25: Bm25Index
+    # The version of what each reader may read in this Library: the
+    # cache keys an answer with it.
+    versions: dict[str, str]
     # The vectors a search by meaning compares with: made the first time
     # one is asked for, then kept with this Library.
     meaning: MeaningIndex | None = None
@@ -208,7 +217,8 @@ class Library:
 def library_of(entries: dict[str, Entry]) -> Library:
     """A new Library made from the store's entries."""
     passages, _ = without_duplicates(stored_passages(entries))
-    return Library(entries, passages, build_bm25(passages))
+    versions = {reader: version_of(entries, reader) for reader in READERS}
+    return Library(entries, passages, build_bm25(passages), versions)
 
 
 def read_library(folder: Path) -> Library:
@@ -338,6 +348,7 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     current = [read_library(folder)]
     jobs = Jobs(jobs_path(folder))
     users = Users(users_path(folder))
+    cache = Cache()
     # Reads "Authorization: Bearer <token>". With no such header it
     # answers 401 itself, before any route runs.
     bearer = HTTPBearer(description="A token from docqa user add.")
@@ -382,6 +393,10 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
         report(step="making vectors")
         meaning_of(library, folder)
         current[0] = library
+        # After the swap: an answer still being written on the old
+        # library is kept under its old version, and no request asks for
+        # that version any more.
+        forgotten = cache.forget_older(library.versions)
         passages: dict[str, int] = {}
         for passage in library.passages:
             passages[passage.source] = passages.get(passage.source, 0) + 1
@@ -399,7 +414,11 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
                 "status": "removed",
                 "passages": 0,
             }
-        return {"files": files, "skipped": skipped_files(folder)}
+        return {
+            "files": files,
+            "skipped": skipped_files(folder),
+            "forgotten": forgotten,
+        }
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -413,6 +432,8 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
         summary="Answers questions from a set of documents, with sources.",
         lifespan=lifespan,
     )
+    # Where a test can look at what the server keeps.
+    app.state.cache = cache
 
     def view(job: Job, reader: Reader) -> JobView:
         """The job as this reader may see it: no file they may not read,
@@ -442,6 +463,7 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
                 # A file DocQA could not read has no access yet: only
                 # staff see it.
                 skipped=job.result["skipped"] if reader == "staff" else {},
+                forgotten=job.result.get("forgotten", {}).get(reader, 0),
             )
         return JobView(
             id=job.id,
@@ -533,22 +555,38 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
                 )[:top]
         return found
 
-    def hits_of(
+    def passages_of(
         library: Library, found: list[tuple[int, float]]
-    ) -> list[Hit]:
+    ) -> list[tuple[Passage, float]]:
+        """Each found passage itself, with its score."""
+        return [
+            (library.passages[number - 1], score) for number, score in found
+        ]
+
+    def hits_of(found: list[tuple[Passage, float]]) -> list[Hit]:
         """Each found passage, with its score, as the client gets it."""
-        hits = []
-        for number, score in found:
-            passage = library.passages[number - 1]
-            hits.append(
-                Hit(
-                    source=passage.source,
-                    heading=passage.heading,
-                    text=passage.text,
-                    score=round(score, 4),
-                )
+        return [
+            Hit(
+                source=passage.source,
+                heading=passage.heading,
+                text=passage.text,
+                score=round(score, 4),
             )
-        return hits
+            for passage, score in found
+        ]
+
+    def key_of(library: Library, reader: Reader, request: AskRequest) -> Key:
+        """Everything an answer depends on. The reader and the version
+        come from the library the request reads and the user the token
+        found, never from the request: a key without them would hand
+        one reader's answer to another."""
+        return Key(
+            reader=reader,
+            version=library.versions[reader],
+            model=request.model,
+            method=request.method,
+            question=same_question(request.question),
+        )
 
     # The one route anyone may call: it says the server runs, and nothing
     # about the documents.
@@ -616,7 +654,7 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
         return SearchResponse(
             question=request.question,
             method=request.method,
-            hits=hits_of(library, found),
+            hits=hits_of(passages_of(library, found)),
         )
 
     # A plain def, not async def: a local model blocks while it writes.
@@ -626,24 +664,36 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     def ask(
         request: AskRequest, user: Annotated[User, Depends(current_user)]
     ) -> AskResponse:
+        models.check(request.model)
+        # Read once: the key and the answer come from the same library,
+        # even if an ingest swaps in a new one meanwhile.
         library = current[0]
-        found = ranked(
-            library,
-            request.question,
-            user.reader,
-            request.method,
-            ASK_PASSAGES,
-        )
-        # Best first, so [1] in the answer is the first passage.
-        context = [library.passages[number - 1] for number, _ in found]
-        answer = models.answer(request.model, request.question, context)
-        sources = [] if declined(answer) else cited_sources(answer, context)
+        key = key_of(library, user.reader, request)
+        kept = cache.get(key)
+        cached = kept is not None
+        if kept is None:
+            found = ranked(
+                library,
+                request.question,
+                user.reader,
+                request.method,
+                ASK_PASSAGES,
+            )
+            # Best first, so [1] in the answer is the first passage.
+            context = [library.passages[number - 1] for number, _ in found]
+            answer = models.answer(request.model, request.question, context)
+            sources = (
+                [] if declined(answer) else cited_sources(answer, context)
+            )
+            kept = Kept(answer, sources, passages_of(library, found))
+            cache.put(key, kept)
         return AskResponse(
             question=request.question,
             model=request.model,
-            answer=answer,
-            sources=sources,
-            passages=hits_of(library, found),
+            answer=kept.answer,
+            sources=kept.sources,
+            passages=hits_of(kept.found),
+            cached=cached,
         )
 
     def guard(
@@ -667,6 +717,24 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     ) -> Iterator[ServerSentEvent]:
         request, user, stop = asked
         library = current[0]
+        key = key_of(library, user.reader, request)
+        kept = cache.get(key)
+        if kept is not None:
+            # A kept answer streams too: its passages, the whole text as
+            # one piece, then done, so a client reads it the same way.
+            yield ServerSentEvent(event="passages", data=hits_of(kept.found))
+            yield ServerSentEvent(event="token", data=Piece(text=kept.answer))
+            yield ServerSentEvent(
+                event="done",
+                data=Finished(
+                    question=request.question,
+                    model=request.model,
+                    answer=kept.answer,
+                    sources=kept.sources,
+                    cached=True,
+                ),
+            )
+            return
         found = ranked(
             library,
             request.question,
@@ -675,7 +743,9 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
             ASK_PASSAGES,
         )
         context = [library.passages[number - 1] for number, _ in found]
-        yield ServerSentEvent(event="passages", data=hits_of(library, found))
+        yield ServerSentEvent(
+            event="passages", data=hits_of(passages_of(library, found))
+        )
         # The model writes on a thread of its own and puts each piece in
         # the queue; None says it has finished.
         pieces: queue.Queue[str | Exception | None] = queue.Queue()
@@ -711,7 +781,12 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
             model=request.model,
             answer=answer,
             sources=sources,
+            cached=False,
         )
+        # Only a whole answer is kept: one that broke off returned above,
+        # and one whose client left was stopped part-way.
+        if not stop.is_set():
+            cache.put(key, Kept(answer, sources, passages_of(library, found)))
         yield ServerSentEvent(event="done", data=finished)
 
     app.include_router(signed_in)

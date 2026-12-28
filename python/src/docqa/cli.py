@@ -344,6 +344,7 @@ def stream(url: str, question: str, model: str, token: str) -> None:
     print()
     print()
     print(f"Sources:     {', '.join(finished['sources']) or 'none'}")
+    print(f"Cached:      {'yes' if finished['cached'] else 'no'}")
     print(f"Passages:    {seconds(timings.passages)}")
     print(f"First token: {seconds(timings.first_token)}")
     print(f"Whole:       {seconds(timings.whole)} ({timings.pieces} pieces)")

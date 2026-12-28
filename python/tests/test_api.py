@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from docqa.api import PROVIDER_OF, AnswerModel, Models, create_app
+from docqa.cache import Cache, Kept, Key, version_of
 from docqa.cli import main
 from docqa.compare import MeaningIndex
 from docqa.ingest import Passage
@@ -16,7 +17,7 @@ from docqa.jobs import Job, Jobs, jobs_path
 from docqa.providers import HOSTED, has_key
 from docqa.search import bm25_search
 from docqa.sse import read_events
-from docqa.store import refresh, store_path
+from docqa.store import Entry, refresh, store_path
 from docqa.users import Users, fingerprint, users_path
 
 STAFF_ONLY = {"kilnworth-price-list.md", "staff-handbook.md"}
@@ -957,6 +958,14 @@ def test_a_hosted_stream_is_closed_once_stop_is_set(
     assert closed == [True]
 
 
+# The app behind each URL listening gives, so a test can look inside it.
+APPS: dict[str, Any] = {}
+
+
+def listening_app(url: str) -> Any:
+    return APPS[url]
+
+
 @pytest.fixture
 def listening(served: TestClient) -> Iterator[str]:
     """The same app on a real port of this computer, as docqa serve runs
@@ -978,6 +987,7 @@ def listening(served: TestClient) -> Iterator[str]:
     while not server.started:
         assert time.monotonic() < deadline, "the server did not start"
         time.sleep(0.02)
+    APPS[f"http://127.0.0.1:{port}"] = served.app
     yield f"http://127.0.0.1:{port}"
     server.should_exit = True
     thread.join(10)
@@ -995,16 +1005,23 @@ def test_docqa_stream_prints_the_answer_then_its_timings(
     assert lines[0].startswith("From ") and lines[0].endswith(" [1].")
     assert lines[1] == ""
     assert lines[2].startswith("Sources:     ")
-    assert lines[3].startswith("Passages:    ") and lines[3].endswith(" s")
-    assert lines[4].startswith("First token: ") and lines[4].endswith(" s")
-    assert lines[5].startswith("Whole:       ")
-    assert lines[5].endswith(" pieces)")
-    passages = float(lines[3].split()[1])
-    first = float(lines[4].split()[2])
-    whole = float(lines[5].split()[1])
+    assert lines[3] == "Cached:      no"
+    assert lines[4].startswith("Passages:    ") and lines[4].endswith(" s")
+    assert lines[5].startswith("First token: ") and lines[5].endswith(" s")
+    assert lines[6].startswith("Whole:       ")
+    assert lines[6].endswith(" pieces)")
+    passages = float(lines[4].split()[1])
+    first = float(lines[5].split()[2])
+    whole = float(lines[6].split()[1])
     assert passages <= first <= whole
     # "From", the file's name and "[1].": three pieces.
-    assert lines[5].split()[3] == "(3"
+    assert lines[6].split()[3] == "(3"
+    # The same question again: the kept answer, in one piece.
+    main()
+    again = capsys.readouterr().out.splitlines()
+    assert again[0] == lines[0]
+    assert again[3] == "Cached:      yes"
+    assert again[6].split()[3] == "(1"
 
 
 def test_docqa_stream_shows_the_server_s_refusal(
@@ -1082,6 +1099,8 @@ def test_the_model_stops_when_the_client_leaves(
         written = models.written
         time.sleep(0.2)
     assert models.written < 100
+    # Stopped part-way, the answer is not whole: nothing is kept.
+    assert len(listening_app(listening).state.cache) == 0
 
 
 # Who is asking: the token in the header, and nothing else.
@@ -1297,3 +1316,273 @@ def test_docqa_stream_shows_a_refused_token(
     with pytest.raises(SystemExit) as stopped:
         main()
     assert str(stopped.value) == "docqa: 401: Unknown or ended token"
+
+
+# The cache: what an answer depends on, and when it is forgotten.
+
+
+@pytest.fixture
+def working(
+    documents: Path, models: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    """The fake models, as in served, with the job worker running, so a
+    test can ingest and ask in turn."""
+    refresh(documents, store_path(documents))
+    sign_up(documents)
+    monkeypatch.setattr("docqa.api.meaning_of", word_meaning)
+    monkeypatch.setattr("docqa.embed.embed_question", word_question)
+    app = create_app(documents, models)
+    with TestClient(app, headers=AS_ANA) as client:
+        yield client
+
+
+LAMP = {"question": "Is the lamp shade safe in a steamy room?"}
+DISCOUNT = {"question": "How much discount do staff get?"}
+
+
+def test_the_same_question_is_answered_once(
+    served: TestClient, models: FakeModels
+) -> None:
+    first = served.post("/ask", json=LAMP).json()
+    again = served.post(
+        "/ask",
+        json={"question": "  is the LAMP shade safe in a steamy room? "},
+    ).json()
+    assert first["cached"] is False
+    assert again["cached"] is True
+    assert again["answer"] == first["answer"]
+    assert again["sources"] == first["sources"]
+    assert again["passages"] == first["passages"]
+    assert len(models.contexts) == 1
+
+
+def test_another_model_or_method_is_another_answer(
+    served: TestClient, models: FakeModels
+) -> None:
+    served.post("/ask", json=LAMP)
+    by_model = served.post(
+        "/ask", json={**LAMP, "model": "ibm-granite/granite-4.2-3b"}
+    ).json()
+    by_method = served.post("/ask", json={**LAMP, "method": "bm25"}).json()
+    assert by_model["cached"] is False
+    assert by_method["cached"] is False
+    assert len(models.contexts) == 3
+
+
+def test_a_staff_answer_is_never_handed_to_a_customer(
+    served: TestClient, models: FakeModels
+) -> None:
+    """Sam asks first, so his answer is kept. Ana's key holds her own
+    reader and version, so she gets an answer of her own, from public
+    passages only."""
+    staff = served.post("/ask", json=DISCOUNT, headers=AS_SAM).json()
+    customer = served.post("/ask", json=DISCOUNT).json()
+    assert set(staff["sources"]) & STAFF_ONLY
+    assert customer["cached"] is False, "a customer got staff's kept answer"
+    assert not set(customer["sources"]) & STAFF_ONLY
+    assert not {hit["source"] for hit in customer["passages"]} & STAFF_ONLY
+    assert len(models.contexts) == 2
+
+
+def test_customers_share_their_answers(
+    served: TestClient, documents: Path, models: FakeModels
+) -> None:
+    """The key holds the reader, not the user's name: an answer depends
+    on what its reader may read, and every customer may read the same."""
+    lena = Users(users_path(documents)).add("lena", "customer")
+    served.post("/ask", json=LAMP)
+    shared_answer = served.post(
+        "/ask", json=LAMP, headers={"Authorization": f"Bearer {lena}"}
+    ).json()
+    assert shared_answer["cached"] is True
+    assert len(models.contexts) == 1
+
+
+def change_one(documents: Path, change: str, source: str) -> None:
+    """Change the document an answer came from: its text, its access or
+    whether it is there at all."""
+    path = documents / source
+    if change == "text":
+        path.write_text(
+            path.read_text(encoding="utf-8")
+            + "\n\n## Steam\n\nKeep every shade away from steam.\n",
+            encoding="utf-8",
+        )
+    elif change == "deleted":
+        path.unlink()
+    else:
+        access = documents / "access.toml"
+        text = access.read_text(encoding="utf-8")
+        listed = f'    "{source}",\n'
+        assert listed in text
+        access.write_text(text.replace(listed, ""), encoding="utf-8")
+
+
+def ingest_both_ways(
+    client: TestClient,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """POST /ingest as staff and wait for its job; the job's result as
+    staff see it, then as a customer sees it."""
+    job = finished(client, client.post("/ingest", headers=AS_SAM).json())
+    assert job["status"] == "done", job["error"]
+    customer = client.get(f"/jobs/{job['id']}", headers=AS_ANA).json()
+    return job["result"], customer["result"]
+
+
+@pytest.mark.parametrize("change", ["text", "deleted", "access"])
+def test_an_answer_is_forgotten_when_its_document_changes(
+    working: TestClient, documents: Path, models: FakeModels, change: str
+) -> None:
+    first = working.post("/ask", json=LAMP).json()
+    [source] = first["sources"]
+    change_one(documents, change, source)
+    staff, customer = ingest_both_ways(working)
+    assert customer["forgotten"] == 1
+    assert staff["forgotten"] == 0
+    again = working.post("/ask", json=LAMP).json()
+    assert again["cached"] is False
+    assert len(models.contexts) == 2
+    if change != "text":
+        # Deleted, or now for staff only: Ana's new answer cannot use it.
+        assert source not in {hit["source"] for hit in again["passages"]}
+
+
+def test_a_staff_document_s_change_keeps_the_customers_answers(
+    working: TestClient, documents: Path, models: FakeModels
+) -> None:
+    """The version is each reader's own: the staff handbook changes what
+    Sam may read, not what Ana may read."""
+    working.post("/ask", json=LAMP)
+    working.post("/ask", json=DISCOUNT, headers=AS_SAM)
+    change_one(documents, "text", "staff-handbook.md")
+    staff, customer = ingest_both_ways(working)
+    assert staff["forgotten"] == 1
+    assert customer["forgotten"] == 0
+    assert working.post("/ask", json=LAMP).json()["cached"] is True
+    sam = working.post("/ask", json=DISCOUNT, headers=AS_SAM).json()
+    assert sam["cached"] is False
+    assert len(models.contexts) == 3
+
+
+def test_an_answer_written_during_an_ingest_keeps_its_old_version(
+    working: TestClient,
+    documents: Path,
+    models: FakeModels,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The model is still writing when the ingest swaps in a new library.
+    The answer was made from the old documents, so it is kept under the
+    old version, and the next request, on the new version, misses."""
+    writing = threading.Event()
+    ingested = threading.Event()
+    real_answer = models.answer
+
+    def slow_answer(model: str, question: str, context: list[Passage]) -> str:
+        writing.set()
+        ingested.wait(5)
+        return real_answer(model, question, context)
+
+    monkeypatch.setattr(models, "answer", slow_answer)
+    result: list[Any] = []
+    running = threading.Thread(
+        target=lambda: result.append(working.post("/ask", json=LAMP))
+    )
+    running.start()
+    assert writing.wait(5)
+    # Any public document will do: a change to it is a new version.
+    change_one(documents, "text", "lamp-shades.md")
+    ingest(working)
+    ingested.set()
+    running.join(5)
+    [response] = result
+    assert response.json()["cached"] is False
+    monkeypatch.setattr(models, "answer", real_answer)
+    again = working.post("/ask", json=LAMP).json()
+    assert again["cached"] is False
+    assert len(models.contexts) == 2
+
+
+def test_a_kept_answer_streams_as_one_piece(served: TestClient) -> None:
+    asked = served.post("/ask", json=LAMP).json()
+    events = streamed_events(served, LAMP)
+    assert [name for name, _ in events] == ["passages", "token", "done"]
+    assert events[0][1] == asked["passages"]
+    assert events[1][1] == {"text": asked["answer"]}
+    assert events[2][1]["cached"] is True
+    assert events[2][1]["sources"] == asked["sources"]
+
+
+def test_a_streamed_answer_is_kept_for_ask(
+    served: TestClient, models: FakeModels
+) -> None:
+    events = streamed_events(served, LAMP)
+    assert events[-1][1]["cached"] is False
+    asked = served.post("/ask", json=LAMP).json()
+    assert asked["cached"] is True
+    assert asked["answer"] == events[-1][1]["answer"]
+    assert len(models.contexts) == 1
+
+
+def test_an_answer_that_broke_off_is_not_kept(
+    served: TestClient, models: FakeModels
+) -> None:
+    models.fail = "the model ran out of memory"
+    events = streamed_events(served, LAMP)
+    assert events[-1][0] == "error"
+    models.fail = ""
+    assert served.post("/ask", json=LAMP).json()["cached"] is False
+
+
+def entry(text: str, access: str) -> Entry:
+    return Entry(fingerprint=text, access=access, passages=[])
+
+
+def test_a_reader_s_version_changes_only_with_what_they_may_read() -> None:
+    entries = {
+        "returns.md": entry("aaa", "public"),
+        "handbook.md": entry("bbb", "staff"),
+    }
+    customer = version_of(entries, "customer")
+    staff = version_of(entries, "staff")
+    assert customer != staff
+    changed = {**entries, "handbook.md": entry("ccc", "staff")}
+    assert version_of(changed, "customer") == customer
+    assert version_of(changed, "staff") != staff
+    for after in (
+        {**entries, "returns.md": entry("ddd", "public")},
+        {**entries, "returns.md": entry("aaa", "staff")},
+        {"handbook.md": entries["handbook.md"]},
+        {**entries, "new.md": entry("eee", "public")},
+    ):
+        assert version_of(after, "customer") != customer
+        assert version_of(after, "staff") != staff
+
+
+def kept(text: str) -> Kept:
+    return Kept(answer=text, sources=[], found=[])
+
+
+def key(question: str, reader: str = "customer", version: str = "v1") -> Key:
+    return Key(reader, version, "Qwen/Qwen3-1.7B", "rerank", question)
+
+
+def test_the_cache_drops_the_answer_used_longest_ago() -> None:
+    cache = Cache(limit=2)
+    cache.put(key("one"), kept("1"))
+    cache.put(key("two"), kept("2"))
+    assert cache.get(key("one")) == kept("1")
+    cache.put(key("three"), kept("3"))
+    assert cache.get(key("two")) is None
+    assert cache.get(key("one")) == kept("1")
+    assert len(cache) == 2
+
+
+def test_forget_older_drops_old_versions_and_counts_by_reader() -> None:
+    cache = Cache()
+    cache.put(key("one", "customer", "c1"), kept("1"))
+    cache.put(key("two", "customer", "c2"), kept("2"))
+    cache.put(key("one", "staff", "s1"), kept("3"))
+    lost = cache.forget_older({"customer": "c2", "staff": "s2"})
+    assert lost == {"customer": 1, "staff": 1}
+    assert len(cache) == 1
+    assert cache.get(key("two", "customer", "c2")) == kept("2")

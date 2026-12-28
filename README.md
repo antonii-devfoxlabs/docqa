@@ -2652,7 +2652,7 @@ checks that it answers 401 without a token and that none takes a
 | `POST /ingest` | Staff only. Queues an ingest job and answers at once: 202 Accepted, the job, and `Location: /jobs/{id}`; while a job is still queued, a second request gets that same job |
 | `GET /jobs/{id}` | The job: `status` (`queued`, `running`, `done`, `failed`), `step`, `files_done` of `files_total`, and once done the counts and the files read and removed, over the files this user may read; 404 for an unknown id |
 | `POST /search` | The passages a question finds; the JSON body is `SearchRequest`: `question` (1 to 500 characters), `method` (`bm25`, `meaning`, `hybrid` or `rerank`, the default), `top` (1 to 10, default 3) |
-| `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know") and those passages; the body is `AskRequest`: `question`, `method`, and `model`, the model that answers |
+| `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know"), those passages, and `cached` (whether the answer came from the cache); the body is `AskRequest`: `question`, `method`, and `model`, the model that answers |
 | `POST /ask/stream` | The same answer as server-sent events (`text/event-stream`), as the model writes it; the same body as `POST /ask` |
 
 `model` is one of four open-weight models on this computer,
@@ -2707,7 +2707,7 @@ open response of server-sent events, in this order:
 | --- | --- | --- |
 | `passages` | The three passages, as in `POST /ask` | Before the model starts |
 | `token` | `{"text": ...}`, one piece of the answer | As the model writes it |
-| `done` | `question`, `model`, `answer` (the whole answer) and `sources` | Once the answer is whole; the decline and citation checks run only here |
+| `done` | `question`, `model`, `answer` (the whole answer), `sources` and `cached` | Once the answer is whole; the decline and citation checks run only here |
 | `error` | `{"detail": ...}` | The answer broke off; no `done` follows |
 
 The status goes out with the first event, so a request the server cannot
@@ -2730,6 +2730,33 @@ uv run docqa stream "Is the lamp shade safe in a steamy room?"
 uv run docqa stream "How much discount do staff get?" --model microsoft/Phi-4-mini-instruct
 curl -s -N -H "Authorization: Bearer $DOCQA_TOKEN" --json '{"question": "Is the lamp shade safe in a steamy room?"}' http://127.0.0.1:8000/ask/stream
 ```
+
+### The answer cache
+
+`POST /ask` and `POST /ask/stream` keep every whole answer in the
+server's memory (`cache.py`) and give it back, with `"cached": true`,
+when the same question comes again with the same key:
+
+| Part of the key | Where it comes from |
+| --- | --- |
+| `reader` | The token's user, never the request |
+| `version` | One SHA-256 over the name, fingerprint and access of every document this reader may see |
+| `model`, `method` | The request body |
+| `question` | The request body, lower-cased, with runs of spaces made one |
+
+A changed, removed or newly listed document, or a changed access, gives
+the readers who may see it a new version, so their old answers are never
+asked for again; a staff document's change leaves the customers'
+answers alone. Two customers share answers: what an answer depends on is
+the reader's documents, not the user's name. Once an ingest job has
+swapped in the new library, it drops the answers of old versions, and
+its result says how many of this reader's answers it dropped
+(`forgotten`). An answer still being written during the swap is kept
+under the version it was made from. The cache holds up to 500 answers
+and drops the one used longest ago; it starts empty when the server
+starts. A streamed answer that broke off or whose client left is not
+kept; a kept answer streams as `passages`, one `token` holding the whole
+answer, and `done`. `docqa stream` prints `Cached: yes` or `no`.
 
 ## Checks
 
