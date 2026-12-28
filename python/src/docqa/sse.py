@@ -49,17 +49,18 @@ class Timings(NamedTuple):
 
 
 def stream_answer(
-    url: str, body: dict[str, Any], show: Callable[[str], None]
+    url: str, body: dict[str, Any], token: str, show: Callable[[str], None]
 ) -> tuple[dict[str, Any], Timings]:
-    """POST body to url and read the events back: show gets each piece of
-    the answer as it arrives. Returns the done event's data and when each
-    part of the stream arrived."""
+    """POST body to url as the user the token belongs to, and read the
+    events back: show gets each piece of the answer as it arrives. Returns
+    the done event's data and when each part of the stream arrived."""
     request = Request(
         url,
         data=json.dumps(body).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
+            "Authorization": f"Bearer {token}",
         },
     )
     start = perf_counter()

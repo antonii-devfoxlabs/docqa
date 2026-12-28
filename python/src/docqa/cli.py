@@ -210,6 +210,7 @@ from docqa.store import load_store, refresh, store_path, stored_passages
 from docqa.synthetic import QUESTION_TOKENS, draft_cases
 from docqa.tables import TABLES, load_tables
 from docqa.tool import CHOOSER, MOST_SEARCHES, STARTS, Searched
+from docqa.users import Users, users_path
 from docqa.versions import Part
 from docqa.where import BOTH as PLACE_BOTH
 from docqa.where import ORDER as PLACE_ORDER
@@ -268,12 +269,45 @@ def serve(folder: Path, port: int) -> None:
     # The hosted models' keys, from .env, as every other command reads
     # them: POST /ask answers 503 for a model whose key is missing.
     load_dotenv(find_dotenv(usecwd=True))
-    # 127.0.0.1 is this computer alone. The client still says who it is,
-    # so no other computer may reach the server and claim to be staff.
+    if not Users(users_path(folder)).listed():
+        print(
+            "docqa: no users yet, so every request but GET /health gets "
+            f"401; add one with: docqa user add NAME --documents {folder}",
+            file=sys.stderr,
+        )
+    # 127.0.0.1 is this computer alone. A token crosses the network as
+    # plain text over http://, so the server stays here until it sits
+    # behind HTTPS.
     uvicorn.run(create_app(folder), host="127.0.0.1", port=port)
 
 
-def stream(url: str, question: str, model: str, reader: str) -> None:
+def user_command(folder: Path, action: str, name: str, reader: str) -> None:
+    """docqa user: add a user and print their token, end one, or list them
+    all."""
+    check_folder(folder)
+    users = Users(users_path(folder))
+    if action == "add":
+        if not name:
+            sys.exit("docqa: user add needs a NAME")
+        token = users.add(name, "staff" if reader == "staff" else "customer")
+        # The token alone on standard output, so a shell can keep it in a
+        # variable; the advice goes to standard error.
+        print(token)
+        print(
+            f"docqa: {name} is a {reader}; this token is shown once and "
+            "replaces any earlier one",
+            file=sys.stderr,
+        )
+    elif action == "remove":
+        if not users.remove(name):
+            sys.exit(f"docqa: no user called {name}")
+        print(f"docqa: {name}'s token no longer works", file=sys.stderr)
+    else:
+        for user in users.listed():
+            print(f"{user.name:<12} {user.reader}")
+
+
+def stream(url: str, question: str, model: str, token: str) -> None:
     """Print a served answer piece by piece, as POST /ask/stream sends it,
     then its sources and when the passages, the first piece and the end
     came."""
@@ -283,9 +317,16 @@ def stream(url: str, question: str, model: str, reader: str) -> None:
         # flush: the piece goes to the screen now, not when a line ends.
         print(piece, end="", flush=True)
 
-    body = {"question": question, "model": model, "reader": reader}
+    if not token:
+        sys.exit(
+            "docqa: no token; pass --token or set DOCQA_TOKEN "
+            "(docqa user add prints one)"
+        )
+    body = {"question": question, "model": model}
     try:
-        finished, timings = stream_answer(f"{url}/ask/stream", body, show)
+        finished, timings = stream_answer(
+            f"{url}/ask/stream", body, token, show
+        )
     except StreamError as error:
         print()
         sys.exit(f"docqa: {error}")
@@ -5991,9 +6032,10 @@ def main() -> None:
     )
     serve_command = commands.add_parser(
         "serve",
-        help="answer HTTP requests on this computer: GET /health, GET "
-        "/documents, GET /documents/{name}, POST /ingest, GET /jobs/{id}, "
-        "POST /search, POST /ask and POST /ask/stream",
+        help="answer HTTP requests on this computer: GET /health, GET /me, "
+        "GET /documents, GET /documents/{name}, POST /ingest, GET "
+        "/jobs/{id}, POST /search, POST /ask and POST /ask/stream; every "
+        "route but /health needs a token from docqa user add",
     )
     serve_command.add_argument(
         "--documents",
@@ -6019,24 +6061,50 @@ def main() -> None:
         help="the model that answers (default: Qwen/Qwen3-1.7B)",
     )
     stream_command.add_argument(
-        "--reader",
-        choices=["customer", "staff"],
-        default="customer",
-        help="who is asking (default: customer)",
+        "--token",
+        default=os.environ.get("DOCQA_TOKEN", ""),
+        help="your token from docqa user add (default: $DOCQA_TOKEN)",
     )
     stream_command.add_argument(
         "--url",
         default=f"http://127.0.0.1:{PORT}",
         help=f"where docqa serve runs (default: http://127.0.0.1:{PORT})",
     )
+    user_parser = commands.add_parser(
+        "user",
+        help="the users docqa serve lets in: add one and print their "
+        "token, remove one, or list them",
+    )
+    user_parser.add_argument("action", choices=["add", "remove", "list"])
+    user_parser.add_argument(
+        "name", nargs="?", default="", help="the user's name"
+    )
+    user_parser.add_argument(
+        "--reader",
+        choices=["customer", "staff"],
+        default="customer",
+        help="what the user may read, for add (default: customer)",
+    )
+    user_parser.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
     options = parser.parse_args()
+
+    if options.command == "user":
+        user_command(
+            options.documents, options.action, options.name, options.reader
+        )
+        return
 
     if options.command == "serve":
         serve(options.documents, options.port)
         return
 
     if options.command == "stream":
-        stream(options.url, options.question, options.model, options.reader)
+        stream(options.url, options.question, options.model, options.token)
         return
 
     if options.command == "ingest":

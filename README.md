@@ -2604,19 +2604,55 @@ come after the pages: an earlier version put them first, and Qwen3-VL got
 
 `docqa serve` answers HTTP requests over the passages `docqa ingest`
 saved (`api.py`, built with FastAPI and run by Uvicorn). It listens on
-`127.0.0.1:8000`, this computer only (`--port` for another port): the
-client still says which reader it is, so no other computer may reach
-it and claim to be staff.
+`127.0.0.1:8000`, this computer only (`--port` for another port): a
+token travels as plain text over `http://`, so the server stays on this
+computer until it sits behind HTTPS.
+
+### Users and tokens
+
+Every route but `GET /health` needs a token, sent as
+`Authorization: Bearer <token>`. The token says who is asking; the
+reader's access filter takes `customer` or `staff` from the token's
+user, never from the request. A body that still names a `reader` gets
+422; a `reader` in a query string is ignored.
+
+```bash
+uv run docqa user add ana                  # a customer; prints the token once
+uv run docqa user add sam --reader staff
+uv run docqa user list
+uv run docqa user remove ana               # her token stops working at once
+```
+
+`docqa user add` prints the token alone on standard output, so a shell
+can keep it: `token=$(uv run docqa user add ana)`. Adding a user who
+exists gives them a new token and ends the old one. Users are kept in
+`<folder>/.docqa/users.json` with the SHA-256 of their token, never the
+token itself (`users.py`); the server reads the file again whenever it
+changes, so a change counts from the next request.
+
+| Status | When |
+| --- | --- |
+| 401 `Not authenticated` | No `Authorization: Bearer` header |
+| 401 `Unknown or ended token` | A token no user has, or one that was replaced or removed |
+| 403 `Only staff may do this` | A customer's token on `POST /ingest` |
+| 404 | A document or job the user may not see, the same as a missing one |
+
+Every 401 carries `WWW-Authenticate: Bearer`. The routes hang on one
+`APIRouter` whose dependency reads the token, so a new route cannot
+forget it; a test walks every route in the OpenAPI description and
+checks that it answers 401 without a token and that none takes a
+`reader` from the client.
 
 | Route | What it does |
 | --- | --- |
-| `GET /health` | `{"status": "ok"}` |
-| `GET /documents?reader=staff` | The documents this reader may see |
-| `GET /documents/{name}?reader=staff` | One of them; 404 for a document this reader may not see, the same as for a missing one |
-| `POST /ingest` | Queues an ingest job and answers at once: 202 Accepted, the job, and `Location: /jobs/{id}`; while a job is still queued, a second request gets that same job |
-| `GET /jobs/{id}?reader=staff` | The job: `status` (`queued`, `running`, `done`, `failed`), `step`, `files_done` of `files_total`, and once done the counts and the files read and removed, over the files this reader may read; 404 for an unknown id |
-| `POST /search` | The passages a question finds; the JSON body is `SearchRequest`: `question` (1 to 500 characters), `reader` (`customer`, the default, or `staff`), `method` (`bm25`, `meaning`, `hybrid` or `rerank`, the default), `top` (1 to 10, default 3) |
-| `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know") and those passages; the body is `AskRequest`: `question`, `reader`, `method`, and `model`, the model that answers |
+| `GET /health` | `{"status": "ok"}`, with no token |
+| `GET /me` | Who the token belongs to: `name` and `reader` |
+| `GET /documents` | The documents this user may see |
+| `GET /documents/{name}` | One of them; 404 for a document this user may not see, the same as for a missing one |
+| `POST /ingest` | Staff only. Queues an ingest job and answers at once: 202 Accepted, the job, and `Location: /jobs/{id}`; while a job is still queued, a second request gets that same job |
+| `GET /jobs/{id}` | The job: `status` (`queued`, `running`, `done`, `failed`), `step`, `files_done` of `files_total`, and once done the counts and the files read and removed, over the files this user may read; 404 for an unknown id |
+| `POST /search` | The passages a question finds; the JSON body is `SearchRequest`: `question` (1 to 500 characters), `method` (`bm25`, `meaning`, `hybrid` or `rerank`, the default), `top` (1 to 10, default 3) |
+| `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know") and those passages; the body is `AskRequest`: `question`, `method`, and `model`, the model that answers |
 | `POST /ask/stream` | The same answer as server-sent events (`text/event-stream`), as the model writes it; the same body as `POST /ask` |
 
 `model` is one of four open-weight models on this computer,
@@ -2654,11 +2690,12 @@ requests from the browser.
 
 ```bash
 uv run docqa serve
-curl -s http://127.0.0.1:8000/documents
-curl -s --json '{"question": "staff discount", "reader": "staff", "top": 1}' http://127.0.0.1:8000/search
-curl -s --json '{"question": "How many days do I have to return an unused mug?"}' http://127.0.0.1:8000/ask
-curl -s -i -X POST http://127.0.0.1:8000/ingest
-curl -s 'http://127.0.0.1:8000/jobs/<id>?reader=staff'
+token=$(uv run docqa user add sam --reader staff)
+curl -s -H "Authorization: Bearer $token" http://127.0.0.1:8000/documents
+curl -s -H "Authorization: Bearer $token" --json '{"question": "staff discount", "top": 1}' http://127.0.0.1:8000/search
+curl -s -H "Authorization: Bearer $token" --json '{"question": "How many days do I have to return an unused mug?"}' http://127.0.0.1:8000/ask
+curl -s -i -H "Authorization: Bearer $token" -X POST http://127.0.0.1:8000/ingest
+curl -s -H "Authorization: Bearer $token" http://127.0.0.1:8000/jobs/<id>
 ```
 
 ### Streaming: `POST /ask/stream` and `docqa stream`
@@ -2684,12 +2721,14 @@ event goes out, so a proxy does not close a quiet connection.
 
 `docqa stream` is a client of it: it prints the answer as it arrives,
 then the sources and the seconds until the first piece and until the
-end.
+end. It sends the token in `--token`, or in the `DOCQA_TOKEN`
+environment variable.
 
 ```bash
+export DOCQA_TOKEN=$(uv run docqa user add ana)
 uv run docqa stream "Is the lamp shade safe in a steamy room?"
 uv run docqa stream "How much discount do staff get?" --model microsoft/Phi-4-mini-instruct
-curl -s -N --json '{"question": "Is the lamp shade safe in a steamy room?"}' http://127.0.0.1:8000/ask/stream
+curl -s -N -H "Authorization: Bearer $DOCQA_TOKEN" --json '{"question": "Is the lamp shade safe in a steamy room?"}' http://127.0.0.1:8000/ask/stream
 ```
 
 ## Checks

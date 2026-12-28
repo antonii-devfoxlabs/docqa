@@ -1,7 +1,12 @@
 """Who may read which passages: each kind of reader, and the access groups
 it may read."""
 
+from typing import Literal
+
 from docqa.ingest import Passage
+
+# The kinds of reader: each user of the API is one of them.
+Reader = Literal["customer", "staff"]
 
 # A passage belongs to one access group, its document's access. A reader
 # sees a passage when that group is in the reader's list. A customer is

@@ -17,20 +17,41 @@ from docqa.providers import HOSTED, has_key
 from docqa.search import bm25_search
 from docqa.sse import read_events
 from docqa.store import refresh, store_path
+from docqa.users import Users, fingerprint, users_path
 
 STAFF_ONLY = {"kilnworth-price-list.md", "staff-handbook.md"}
+
+# Two users every test server knows: ana, a customer, and sam, staff.
+# Their tokens are fixed here, so a test can send either.
+ANA_TOKEN = "dq_test-token-of-ana-a-customer"
+SAM_TOKEN = "dq_test-token-of-sam-on-the-staff"
+AS_ANA = {"Authorization": f"Bearer {ANA_TOKEN}"}
+AS_SAM = {"Authorization": f"Bearer {SAM_TOKEN}"}
+
+
+def sign_up(folder: Path) -> None:
+    """Write ana and sam into the folder's users.json, as docqa user add
+    would, with the fixed tokens above."""
+    Users(users_path(folder)).save(
+        {
+            "ana": {"reader": "customer", "token": fingerprint(ANA_TOKEN)},
+            "sam": {"reader": "staff", "token": fingerprint(SAM_TOKEN)},
+        }
+    )
 
 
 @pytest.fixture
 def client(
     documents: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[TestClient]:
-    """A client of the API over a fresh copy of documents/, ingested. As a
-    context manager, TestClient runs the app's lifespan: the job worker
-    starts, and stops at the end of the test."""
+    """A client of the API over a fresh copy of documents/, ingested,
+    signed in as ana unless a request sends another token. As a context
+    manager, TestClient runs the app's lifespan: the job worker starts,
+    and stops at the end of the test."""
     refresh(documents, store_path(documents))
+    sign_up(documents)
     monkeypatch.setattr("docqa.api.meaning_of", word_meaning)
-    with TestClient(create_app(documents)) as client:
+    with TestClient(create_app(documents), headers=AS_ANA) as client:
         yield client
 
 
@@ -40,15 +61,13 @@ def finished(client: TestClient, job: dict[str, Any]) -> dict[str, Any]:
     while job["status"] in ("queued", "running"):
         assert time.monotonic() < deadline, f"still {job['status']}"
         time.sleep(0.02)
-        job = client.get(
-            f"/jobs/{job['id']}", params={"reader": "staff"}
-        ).json()
+        job = client.get(f"/jobs/{job['id']}", headers=AS_SAM).json()
     return job
 
 
 def ingest(client: TestClient) -> dict[str, Any]:
-    """POST /ingest, then wait for its job; the job's result."""
-    response = client.post("/ingest", params={"reader": "staff"})
+    """POST /ingest as staff, then wait for its job; the job's result."""
+    response = client.post("/ingest", headers=AS_SAM)
     assert response.status_code == 202
     job = finished(client, response.json())
     assert job["status"] == "done", job["error"]
@@ -73,7 +92,7 @@ def test_a_customer_lists_only_public_documents(client: TestClient) -> None:
 
 
 def test_staff_list_every_document(client: TestClient) -> None:
-    listed = client.get("/documents", params={"reader": "staff"}).json()
+    listed = client.get("/documents", headers=AS_SAM).json()
     assert len(listed) == 13
     assert STAFF_ONLY <= names(listed)
     returns = next(d for d in listed if d["name"] == "returns-policy.md")
@@ -91,9 +110,7 @@ def test_a_staff_document_is_missing_for_a_customer(
     missing = client.get("/documents/no-such-file.md")
     assert hidden.status_code == missing.status_code == 404
     assert hidden.json() == missing.json() == {"detail": "No such document"}
-    shown = client.get(
-        "/documents/staff-handbook.md", params={"reader": "staff"}
-    )
+    shown = client.get("/documents/staff-handbook.md", headers=AS_SAM)
     assert shown.status_code == 200
     assert shown.json()["name"] == "staff-handbook.md"
 
@@ -103,7 +120,7 @@ def test_search_finds_staff_passages_for_staff_only(
 ) -> None:
     body = {"question": "staff discount", "method": "bm25", "top": 10}
     customer = client.post("/search", json=body).json()
-    staff = client.post("/search", json={**body, "reader": "staff"}).json()
+    staff = client.post("/search", json=body, headers=AS_SAM).json()
     assert customer["question"] == "staff discount"
     assert customer["hits"]
     assert not {hit["source"] for hit in customer["hits"]} & STAFF_ONLY
@@ -128,14 +145,14 @@ def test_search_sends_hits_best_first_with_four_decimals(
     ("body", "where", "kind"),
     [
         (
-            {"question": "returns", "reader": "admin"},
+            {"question": "returns", "reader": "staff"},
             "reader",
-            "literal_error",
+            "extra_forbidden",
         ),
         ({"question": "returns", "top": 0}, "top", "greater_than_equal"),
         ({"question": "returns", "top": 11}, "top", "less_than_equal"),
         ({"question": ""}, "question", "string_too_short"),
-        ({"reader": "staff"}, "question", "missing"),
+        ({"method": "bm25"}, "question", "missing"),
         (
             {"question": "returns", "readr": "staff"},
             "readr",
@@ -174,12 +191,18 @@ def test_search_takes_post_only(client: TestClient) -> None:
     assert response.json() == {"detail": "Method Not Allowed"}
 
 
-def test_an_unknown_reader_in_the_query_is_refused(
+def test_a_reader_in_the_query_string_changes_nothing(
     client: TestClient,
 ) -> None:
-    response = client.get("/documents", params={"reader": "admin"})
-    assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["query", "reader"]
+    """FastAPI ignores a query parameter no route asks for: ana is still a
+    customer, whatever the address says."""
+    listed = client.get("/documents", params={"reader": "staff"})
+    assert listed.status_code == 200
+    assert len(listed.json()) == 11
+    hidden = client.get(
+        "/documents/staff-handbook.md", params={"reader": "staff"}
+    )
+    assert hidden.status_code == 404
 
 
 def test_the_app_needs_an_ingested_folder(tmp_path: Path) -> None:
@@ -204,6 +227,7 @@ def test_docqa_serve_listens_on_this_computer_only(
     assert started["port"] == 8123
     served = TestClient(started["app"])
     assert served.get("/health").json() == {"status": "ok"}
+    assert served.get("/documents").status_code == 401
 
 
 def test_docqa_serve_reads_the_keys_in_dot_env(
@@ -332,11 +356,13 @@ def models() -> FakeModels:
 def served(
     documents: Path, models: FakeModels, monkeypatch: pytest.MonkeyPatch
 ) -> TestClient:
-    """A client of the API with the fake models and the word meaning."""
+    """A client of the API with the fake models and the word meaning,
+    signed in as ana unless a request sends another token."""
     refresh(documents, store_path(documents))
+    sign_up(documents)
     monkeypatch.setattr("docqa.api.meaning_of", word_meaning)
     monkeypatch.setattr("docqa.embed.embed_question", word_question)
-    return TestClient(create_app(documents, models))
+    return TestClient(create_app(documents, models), headers=AS_ANA)
 
 
 @pytest.mark.parametrize("method", ["meaning", "hybrid", "rerank"])
@@ -345,7 +371,7 @@ def test_every_method_keeps_staff_passages_from_a_customer(
 ) -> None:
     body = {"question": "staff discount", "method": method, "top": 10}
     customer = served.post("/search", json=body).json()
-    staff = served.post("/search", json={**body, "reader": "staff"}).json()
+    staff = served.post("/search", json=body, headers=AS_SAM).json()
     assert customer["method"] == method
     assert len(customer["hits"]) == 10
     assert not {hit["source"] for hit in customer["hits"]} & STAFF_ONLY
@@ -355,8 +381,8 @@ def test_every_method_keeps_staff_passages_from_a_customer(
 def test_rerank_is_the_default_and_sorts_by_the_reranker(
     served: TestClient,
 ) -> None:
-    body = {"question": "staff discount", "reader": "staff"}
-    found = served.post("/search", json=body).json()
+    body = {"question": "staff discount"}
+    found = served.post("/search", json=body, headers=AS_SAM).json()
     assert found["method"] == "rerank"
     scores = [hit["score"] for hit in found["hits"]]
     assert scores == sorted(scores, reverse=True)
@@ -366,8 +392,8 @@ def test_rerank_is_the_default_and_sorts_by_the_reranker(
 def test_ask_answers_with_the_sources_it_cites(
     served: TestClient, models: FakeModels
 ) -> None:
-    body = {"question": "staff discount", "reader": "staff"}
-    response = served.post("/ask", json=body)
+    body = {"question": "staff discount"}
+    response = served.post("/ask", json=body, headers=AS_SAM)
     assert response.status_code == 200
     asked = response.json()
     first = asked["passages"][0]["source"]
@@ -493,7 +519,7 @@ def test_one_local_model_is_kept_at_a_time(
 def test_ingest_answers_at_once_with_a_job_and_where_to_ask(
     client: TestClient,
 ) -> None:
-    response = client.post("/ingest")
+    response = client.post("/ingest", headers=AS_SAM)
     assert response.status_code == 202
     job = response.json()
     assert job["status"] in ("queued", "running")
@@ -516,8 +542,7 @@ def test_ingest_brings_a_new_document_into_search(
     client: TestClient, documents: Path
 ) -> None:
     body = {"question": "gift wrapping", "method": "bm25", "top": 1}
-    staff = {**body, "reader": "staff"}
-    before = client.post("/search", json=staff).json()["hits"]
+    before = client.post("/search", json=body, headers=AS_SAM).json()["hits"]
     assert before[0]["source"] != "gift-wrapping.md"
     (documents / "gift-wrapping.md").write_text(
         "# Gift wrapping\n\nGift wrapping costs 4 euros an order. Choose "
@@ -529,7 +554,7 @@ def test_ingest_brings_a_new_document_into_search(
     assert result["unchanged"] == 13
     assert result["files"] == 14
     assert result["removed"] == []
-    after = client.post("/search", json=staff).json()["hits"]
+    after = client.post("/search", json=body, headers=AS_SAM).json()["hits"]
     assert after[0]["source"] == "gift-wrapping.md"
 
 
@@ -567,7 +592,7 @@ def test_a_job_shows_a_customer_no_staff_file(
         "# Staff rota\n\nThe warehouse opens at 7:00 on weekdays.\n",
         encoding="utf-8",
     )
-    response = client.post("/ingest", params={"reader": "staff"})
+    response = client.post("/ingest", headers=AS_SAM)
     job_id = response.json()["id"]
     staff = finished(client, response.json())["result"]
     assert staff["read"] == ["staff-rota.md"]
@@ -605,7 +630,7 @@ def test_the_job_makes_the_new_librarys_vectors_before_the_swap(
     (documents / "help-faq.md").unlink()
     ingest(client)
     assert len(made) == 1
-    listed = client.get("/documents", params={"reader": "staff"}).json()
+    listed = client.get("/documents", headers=AS_SAM).json()
     assert made[0] == sum(document["passages"] for document in listed)
 
 
@@ -632,11 +657,12 @@ def test_ingests_wait_in_one_queue_and_a_queued_one_is_shared(
         return result
 
     monkeypatch.setattr("docqa.api.refresh", slow_refresh)
+    sign_up(documents)
     with TestClient(create_app(documents)) as client:
-        first = client.post("/ingest").json()
+        first = client.post("/ingest", headers=AS_SAM).json()
         assert started.wait(5)
-        second = client.post("/ingest").json()
-        third = client.post("/ingest").json()
+        second = client.post("/ingest", headers=AS_SAM).json()
+        third = client.post("/ingest", headers=AS_SAM).json()
         assert second["id"] != first["id"]
         assert third["id"] == second["id"]
         assert second["status"] == "queued"
@@ -655,7 +681,7 @@ def test_a_failed_job_says_why_and_the_next_job_still_runs(
         raise OSError("the disk is full")
 
     monkeypatch.setattr("docqa.api.refresh", broken_refresh)
-    failed = finished(client, client.post("/ingest").json())
+    failed = finished(client, client.post("/ingest", headers=AS_SAM).json())
     assert failed["status"] == "failed"
     assert failed["error"] == "OSError: the disk is full"
     assert failed["result"] is None
@@ -680,6 +706,7 @@ def test_a_job_the_server_did_not_finish_runs_again_at_the_next_start(
     )
     with jobs.lock:
         jobs.save()
+    sign_up(documents)
     with TestClient(create_app(documents)) as client:
         job = finished(client, {"id": "cut-off", "status": "queued"})
     assert job["status"] == "done"
@@ -748,10 +775,14 @@ def test_a_search_running_during_an_ingest_reads_one_whole_library(
 
 
 def streamed_events(
-    served: TestClient, body: dict[str, Any]
+    served: TestClient,
+    body: dict[str, Any],
+    headers: dict[str, str] | None = None,
 ) -> list[tuple[str, Any]]:
     """POST /ask/stream, read to the end: each event's name and data."""
-    with served.stream("POST", "/ask/stream", json=body) as response:
+    with served.stream(
+        "POST", "/ask/stream", json=body, headers=headers
+    ) as response:
         assert response.status_code == 200
         assert response.headers["content-type"].startswith(
             "text/event-stream"
@@ -786,8 +817,8 @@ def test_read_events_splits_a_stream_into_its_events() -> None:
 def test_ask_stream_sends_passages_then_tokens_then_done(
     served: TestClient,
 ) -> None:
-    body = {"question": "staff discount", "reader": "staff"}
-    received = streamed_events(served, body)
+    body = {"question": "staff discount"}
+    received = streamed_events(served, body, AS_SAM)
     names = [name for name, _ in received]
     assert names[0] == "passages"
     assert names[-1] == "done"
@@ -802,9 +833,9 @@ def test_ask_stream_sends_passages_then_tokens_then_done(
 
 
 def test_ask_stream_gives_the_same_answer_as_ask(served: TestClient) -> None:
-    body = {"question": "staff discount", "reader": "staff"}
-    asked = served.post("/ask", json=body).json()
-    done = streamed_events(served, body)[-1][1]
+    body = {"question": "staff discount"}
+    asked = served.post("/ask", json=body, headers=AS_SAM).json()
+    done = streamed_events(served, body, AS_SAM)[-1][1]
     assert done["answer"] == asked["answer"]
     assert done["sources"] == asked["sources"]
 
@@ -957,7 +988,7 @@ def test_docqa_stream_prints_the_answer_then_its_timings(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    arguments = ["docqa", "stream", "staff discount", "--reader", "staff"]
+    arguments = ["docqa", "stream", "staff discount", "--token", SAM_TOKEN]
     monkeypatch.setattr("sys.argv", [*arguments, "--url", listening])
     main()
     lines = capsys.readouterr().out.splitlines()
@@ -981,6 +1012,7 @@ def test_docqa_stream_shows_the_server_s_refusal(
 ) -> None:
     for name in ["GEMINI_API_KEY", "GOOGLE_API_KEY"]:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("DOCQA_TOKEN", ANA_TOKEN)
     arguments = ["docqa", "stream", "returns", "--url", listening]
     model = ["--model", "gemini-3.5-flash-lite"]
     monkeypatch.setattr("sys.argv", [*arguments, *model])
@@ -995,6 +1027,7 @@ def test_docqa_stream_shows_an_answer_that_broke_off(
     listening: str, models: FakeModels, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     models.fail = "the model ran out of memory"
+    monkeypatch.setenv("DOCQA_TOKEN", ANA_TOKEN)
     arguments = ["docqa", "stream", "returns", "--url", listening]
     monkeypatch.setattr("sys.argv", arguments)
     with pytest.raises(SystemExit) as stopped:
@@ -1013,7 +1046,8 @@ def test_docqa_stream_says_when_no_server_runs(
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
-    monkeypatch.setattr("sys.argv", ["docqa", "stream", "q", "--url", url])
+    arguments = ["docqa", "stream", "q", "--url", url, "--token", ANA_TOKEN]
+    monkeypatch.setattr("sys.argv", arguments)
     with pytest.raises(SystemExit, match=f"docqa: no server at {url}"):
         main()
 
@@ -1030,7 +1064,7 @@ def test_the_model_stops_when_the_client_leaves(
     request = Request(
         f"{listening}/ask/stream",
         data=json.dumps({"question": "returns"}).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **AS_ANA},
     )
     with urlopen(request) as response:
         lines = (line.decode("utf-8") for line in response)
@@ -1044,3 +1078,218 @@ def test_the_model_stops_when_the_client_leaves(
         written = models.written
         time.sleep(0.2)
     assert models.written < 100
+
+
+# Who is asking: the token in the header, and nothing else.
+
+
+def path_with_values(path: str) -> str:
+    """A route's path with a value in each of its parameters."""
+    return path.replace("{name}", "returns-policy.md").replace(
+        "{job_id}", "no-such-job"
+    )
+
+
+def test_every_route_but_health_needs_a_token(served: TestClient) -> None:
+    """Walks every route in the app's OpenAPI description, so a route
+    added later without the signed-in router fails here."""
+    open_routes = {"/health"}
+    checked = []
+    paths = served.app.openapi()["paths"]  # type: ignore[attr-defined]
+    for path, operations in paths.items():
+        if path in open_routes:
+            continue
+        for method in operations:
+            response = served.request(
+                method,
+                path_with_values(path),
+                json={"question": "returns"},
+                headers={"Authorization": ""},
+            )
+            assert response.status_code == 401, (
+                f"{method.upper()} {path} answered "
+                f"{response.status_code} without a token"
+            )
+            assert response.headers["www-authenticate"] == "Bearer"
+            checked.append(f"{method.upper()} {path}")
+    assert len(checked) == 8, checked
+
+
+def test_no_route_takes_the_reader_from_the_client(
+    served: TestClient,
+) -> None:
+    """A route behind a token can still leak, if what the filter reads
+    comes from the request: a query parameter or a body field called
+    reader. Every route's parameters and body are listed in the app's
+    OpenAPI description; none may name a reader."""
+    description = served.app.openapi()  # type: ignore[attr-defined]
+    schemas = description["components"]["schemas"]
+    for path, operations in description["paths"].items():
+        for method, operation in operations.items():
+            where = f"{method.upper()} {path}"
+            names = [p["name"] for p in operation.get("parameters", [])]
+            assert "reader" not in names, (
+                f"{where} takes reader from the client"
+            )
+            body = operation.get("requestBody", {})
+            for media in body.get("content", {}).values():
+                model = media["schema"]["$ref"].rsplit("/", 1)[-1]
+                assert "reader" not in schemas[model]["properties"], (
+                    f"{where} takes reader from the client"
+                )
+
+
+def test_an_unknown_token_is_a_401(served: TestClient) -> None:
+    response = served.get(
+        "/documents", headers={"Authorization": "Bearer dq_made-up"}
+    )
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Unknown or ended token"}
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_another_scheme_is_not_a_token(served: TestClient) -> None:
+    response = served.get(
+        "/documents", headers={"Authorization": f"Basic {ANA_TOKEN}"}
+    )
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Not authenticated"}
+
+
+def test_me_says_who_the_token_belongs_to(served: TestClient) -> None:
+    assert served.get("/me").json() == {"name": "ana", "reader": "customer"}
+    assert served.get("/me", headers=AS_SAM).json() == {
+        "name": "sam",
+        "reader": "staff",
+    }
+
+
+def test_a_reader_in_a_body_is_refused_on_every_route(
+    served: TestClient,
+) -> None:
+    """A client that still says who it is gets a 422, not a quiet
+    customer's answer and not staff's."""
+    body = {"question": "staff discount", "reader": "staff"}
+    for path in ["/search", "/ask", "/ask/stream"]:
+        response = served.post(path, json=body)
+        assert response.status_code == 422, path
+        [error] = response.json()["detail"]
+        assert error["loc"] == ["body", "reader"]
+        assert error["type"] == "extra_forbidden"
+
+
+def test_a_customer_may_not_start_an_ingest(client: TestClient) -> None:
+    response = client.post("/ingest")
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Only staff may do this"}
+
+
+def test_a_removed_user_is_refused_at_the_next_request(
+    served: TestClient, documents: Path
+) -> None:
+    """users.json is read again when it changes: no restart."""
+    assert served.get("/me").status_code == 200
+    assert Users(users_path(documents)).remove("ana")
+    assert served.get("/me").status_code == 401
+    assert served.get("/me", headers=AS_SAM).status_code == 200
+
+
+def test_a_new_token_ends_the_old_one(
+    served: TestClient, documents: Path
+) -> None:
+    token = Users(users_path(documents)).add("ana", "customer")
+    assert served.get("/me").status_code == 401
+    new = {"Authorization": f"Bearer {token}"}
+    assert served.get("/me", headers=new).json()["name"] == "ana"
+
+
+def test_the_users_file_keeps_no_token(documents: Path) -> None:
+    users = Users(users_path(documents))
+    token = users.add("lena", "staff")
+    saved = users_path(documents).read_text(encoding="utf-8")
+    assert token not in saved
+    assert fingerprint(token) in saved
+    assert token.startswith("dq_")
+    assert len(token) == 46
+
+
+def test_a_user_with_an_unknown_reader_stops_the_lookup(
+    documents: Path,
+) -> None:
+    users = Users(users_path(documents))
+    users.save({"max": {"reader": "admin", "token": fingerprint("dq_x")}})
+    with pytest.raises(ValueError, match="no reader called admin"):
+        users.find("dq_x")
+
+
+def test_a_customer_token_keeps_staff_out_of_every_answer_route(
+    served: TestClient, models: FakeModels
+) -> None:
+    """The reader's filter takes its value from the token on search, ask
+    and the stream alike."""
+    body = {"question": "How much discount do staff get?", "top": 10}
+    hits = served.post("/search", json=body).json()["hits"]
+    assert not {hit["source"] for hit in hits} & STAFF_ONLY
+    ask = {"question": "How much discount do staff get?"}
+    passages = served.post("/ask", json=ask).json()["passages"]
+    assert not {hit["source"] for hit in passages} & STAFF_ONLY
+    streamed = streamed_events(served, ask)[0][1]
+    assert not {hit["source"] for hit in streamed} & STAFF_ONLY
+    assert all(
+        not {passage.source for passage in context} & STAFF_ONLY
+        for context in models.contexts
+    )
+
+
+def test_docqa_user_add_prints_the_token_alone(
+    documents: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = ["docqa", "user", "add", "lena", "--reader", "staff"]
+    monkeypatch.setattr(
+        "sys.argv", [*arguments, "--documents", str(documents)]
+    )
+    main()
+    captured = capsys.readouterr()
+    [token] = captured.out.splitlines()
+    assert Users(users_path(documents)).find(token) is not None
+    assert "lena is a staff" in captured.err
+    monkeypatch.setattr(
+        "sys.argv", ["docqa", "user", "list", "--documents", str(documents)]
+    )
+    main()
+    assert capsys.readouterr().out == "lena         staff\n"
+
+
+def test_docqa_user_remove_says_when_there_is_no_such_user(
+    documents: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arguments = ["docqa", "user", "remove", "nobody"]
+    monkeypatch.setattr(
+        "sys.argv", [*arguments, "--documents", str(documents)]
+    )
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert str(stopped.value) == "docqa: no user called nobody"
+
+
+def test_docqa_stream_needs_a_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DOCQA_TOKEN", raising=False)
+    monkeypatch.setattr("sys.argv", ["docqa", "stream", "returns"])
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert str(stopped.value) == (
+        "docqa: no token; pass --token or set DOCQA_TOKEN "
+        "(docqa user add prints one)"
+    )
+
+
+def test_docqa_stream_shows_a_refused_token(
+    listening: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arguments = ["docqa", "stream", "returns", "--url", listening]
+    monkeypatch.setattr("sys.argv", [*arguments, "--token", "dq_made-up"])
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert str(stopped.value) == "docqa: 401: Unknown or ended token"

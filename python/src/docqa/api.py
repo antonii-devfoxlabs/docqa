@@ -9,7 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,7 +20,7 @@ from docqa.generate import cited_sources, generate_local, stream_local
 from docqa.ingest import Passage, skipped_files, without_duplicates
 from docqa.jobs import Job, Jobs, Status, jobs_path
 from docqa.providers import HOSTED, KEYS, has_key, hosted, streamed
-from docqa.readers import READERS, allowed_numbers
+from docqa.readers import READERS, Reader, allowed_numbers
 from docqa.rerank import RERANK_DEPTH
 from docqa.search import FUSE_DEPTH, Bm25Index, bm25_search, build_bm25, fuse
 from docqa.store import (
@@ -29,17 +30,13 @@ from docqa.store import (
     store_path,
     stored_passages,
 )
+from docqa.users import User, Users, users_path
 
 if TYPE_CHECKING:
     from sentence_transformers import CrossEncoder
 
     from docqa.compare import MeaningIndex
     from docqa.context import Generator
-
-# Who is asking. For now the client says it, so anyone who can reach the
-# server can say "staff". That is why docqa serve listens on this
-# computer only, until the server checks who is asking itself.
-Reader = Literal["customer", "staff"]
 
 # How a search ranks the passages: the ways of docqa search. rerank, E5
 # then the reranker, scores best on DocQA's evals, so it is the default.
@@ -71,7 +68,6 @@ class SearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=500)
-    reader: Reader = "customer"
     method: Method = "rerank"
     top: int = Field(default=3, ge=1, le=10)
 
@@ -100,7 +96,6 @@ class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=500)
-    reader: Reader = "customer"
     method: Method = "rerank"
     # The model of docqa ask --local: small enough for a laptop.
     model: AnswerModel = "Qwen/Qwen3-1.7B"
@@ -142,11 +137,19 @@ class Failed(BaseModel):
 
 
 class Asked(NamedTuple):
-    """A streamed question's body, and the event that tells its model to
-    stop."""
+    """A streamed question's body, who asked it, and the event that tells
+    its model to stop."""
 
     request: AskRequest
+    user: User
     stop: threading.Event
+
+
+class Me(BaseModel):
+    """What GET /me sends back: who the server takes the caller to be."""
+
+    name: str
+    reader: Reader
 
 
 class IngestResult(BaseModel):
@@ -333,6 +336,34 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     # A one-item list, so the routes can put a new Library in its place.
     current = [read_library(folder)]
     jobs = Jobs(jobs_path(folder))
+    users = Users(users_path(folder))
+    # Reads "Authorization: Bearer <token>". With no such header it
+    # answers 401 itself, before any route runs.
+    bearer = HTTPBearer(description="A token from docqa user add.")
+
+    def current_user(
+        credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
+    ) -> User:
+        """Who is asking, from the token in the request's header: the one
+        place every route learns it. Nothing the client writes in a body
+        or a query string decides what they may read."""
+        user = users.find(credentials.credentials)
+        if user is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Unknown or ended token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return user
+
+    def staff_only(user: Annotated[User, Depends(current_user)]) -> User:
+        """For routes only staff may use: 403 for anyone else. They are
+        signed in; they may just not do this."""
+        if user.reader != "staff":
+            raise HTTPException(
+                status_code=403, detail="Only staff may do this"
+            )
+        return user
 
     def run_ingest(report: Callable[..., None]) -> dict[str, Any]:
         """One ingest job: read the new and changed files, make the new
@@ -518,17 +549,31 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
             )
         return hits
 
+    # The one route anyone may call: it says the server runs, and nothing
+    # about the documents.
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.get("/documents")
-    def list_documents(reader: Reader = "customer") -> list[Document]:
-        return list(visible(current[0], reader).values())
+    # Every other route hangs on this router, and the router asks for the
+    # user before any of them runs: a route added later cannot forget.
+    signed_in = APIRouter(dependencies=[Depends(current_user)])
 
-    @app.get("/documents/{name}")
-    def get_document(name: str, reader: Reader = "customer") -> Document:
-        documents = visible(current[0], reader)
+    @signed_in.get("/me")
+    def me(user: Annotated[User, Depends(current_user)]) -> Me:
+        return Me(name=user.name, reader=user.reader)
+
+    @signed_in.get("/documents")
+    def list_documents(
+        user: Annotated[User, Depends(current_user)],
+    ) -> list[Document]:
+        return list(visible(current[0], user.reader).values())
+
+    @signed_in.get("/documents/{name}")
+    def get_document(
+        name: str, user: Annotated[User, Depends(current_user)]
+    ) -> Document:
+        documents = visible(current[0], user.reader)
         if name not in documents:
             # The same answer for a staff document as for a missing one,
             # so a customer cannot find out which staff documents exist.
@@ -537,26 +582,33 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
 
     # 202 Accepted: the work is taken on, not done. The worker reads the
     # files; the Location header says where to ask how far it has come.
-    @app.post("/ingest", status_code=202)
-    def ingest(response: Response, reader: Reader = "customer") -> JobView:
+    # Only staff start an ingest: it reads every file in the folder.
+    @signed_in.post("/ingest", status_code=202)
+    def ingest(
+        response: Response, user: Annotated[User, Depends(staff_only)]
+    ) -> JobView:
         job = jobs.submit()
         response.headers["Location"] = f"/jobs/{job.id}"
-        return view(job, reader)
+        return view(job, user.reader)
 
-    @app.get("/jobs/{job_id}")
-    def get_job(job_id: str, reader: Reader = "customer") -> JobView:
+    @signed_in.get("/jobs/{job_id}")
+    def get_job(
+        job_id: str, user: Annotated[User, Depends(current_user)]
+    ) -> JobView:
         job = jobs.get(job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="No such job")
-        return view(job, reader)
+        return view(job, user.reader)
 
-    @app.post("/search")
-    def search(request: SearchRequest) -> SearchResponse:
+    @signed_in.post("/search")
+    def search(
+        request: SearchRequest, user: Annotated[User, Depends(current_user)]
+    ) -> SearchResponse:
         library = current[0]
         found = ranked(
             library,
             request.question,
-            request.reader,
+            user.reader,
             request.method,
             request.top,
         )
@@ -569,13 +621,15 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
     # A plain def, not async def: a local model blocks while it writes.
     # FastAPI runs a def route on a worker thread, so every other request
     # is still answered meanwhile.
-    @app.post("/ask")
-    def ask(request: AskRequest) -> AskResponse:
+    @signed_in.post("/ask")
+    def ask(
+        request: AskRequest, user: Annotated[User, Depends(current_user)]
+    ) -> AskResponse:
         library = current[0]
         found = ranked(
             library,
             request.question,
-            request.reader,
+            user.reader,
             request.method,
             ASK_PASSAGES,
         )
@@ -591,29 +645,31 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
             passages=hits_of(library, found),
         )
 
-    def guard(request: AskRequest) -> Iterator[Asked]:
+    def guard(
+        request: AskRequest, user: Annotated[User, Depends(current_user)]
+    ) -> Iterator[Asked]:
         """Reads the body of POST /ask/stream, so it is checked once. It
         checks the request before the response starts, so a refused
         request still gets its own status. After the yield, when the
         response has ended, it tells the model to stop. This also
         happens when the client leaves early."""
         models.check(request.model)
-        asked = Asked(request=request, stop=threading.Event())
+        asked = Asked(request=request, user=user, stop=threading.Event())
         yield asked
         asked.stop.set()
 
     # The same answer as POST /ask, as server-sent events: the passages,
     # then each piece of the answer as the model writes it, then done.
-    @app.post("/ask/stream", response_class=EventSourceResponse)
+    @signed_in.post("/ask/stream", response_class=EventSourceResponse)
     def ask_stream(
         asked: Annotated[Asked, Depends(guard)],
     ) -> Iterator[ServerSentEvent]:
-        request, stop = asked
+        request, user, stop = asked
         library = current[0]
         found = ranked(
             library,
             request.question,
-            request.reader,
+            user.reader,
             request.method,
             ASK_PASSAGES,
         )
@@ -657,4 +713,5 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
         )
         yield ServerSentEvent(event="done", data=finished)
 
+    app.include_router(signed_in)
     return app
