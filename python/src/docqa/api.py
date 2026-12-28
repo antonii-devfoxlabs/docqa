@@ -1,22 +1,24 @@
 """DocQA as a web API: each route, what it reads and what it sends back."""
 
+import queue
 import re
 import threading
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field
 
 from docqa.answers import DECLINE
 from docqa.generate import build_prompt as build_answer_text
-from docqa.generate import cited_sources, generate_local
+from docqa.generate import cited_sources, generate_local, stream_local
 from docqa.ingest import Passage, skipped_files, without_duplicates
 from docqa.jobs import Job, Jobs, Status, jobs_path
-from docqa.providers import HOSTED, KEYS, has_key, hosted
+from docqa.providers import HOSTED, KEYS, has_key, hosted, streamed
 from docqa.readers import READERS, allowed_numbers
 from docqa.rerank import RERANK_DEPTH
 from docqa.search import FUSE_DEPTH, Bm25Index, bm25_search, build_bm25, fuse
@@ -113,6 +115,38 @@ class AskResponse(BaseModel):
     answer: str
     sources: list[str]
     passages: list[Hit]
+
+
+class Piece(BaseModel):
+    """The data of one token event of POST /ask/stream: the next piece of
+    the answer, as the model wrote it."""
+
+    text: str
+
+
+class Finished(BaseModel):
+    """The data of the done event that ends POST /ask/stream: the whole
+    answer, checked, and the files it cites."""
+
+    question: str
+    model: AnswerModel
+    answer: str
+    sources: list[str]
+
+
+class Failed(BaseModel):
+    """The data of an error event: why the answer stopped before its end.
+    No done event follows, so what came before is not a whole answer."""
+
+    detail: str
+
+
+class Asked(NamedTuple):
+    """A streamed question's body, and the event that tells its model to
+    stop."""
+
+    request: AskRequest
+    stop: threading.Event
 
 
 class IngestResult(BaseModel):
@@ -224,9 +258,8 @@ class Models:
                 self.reranker_model = load_reranker()
             return self.reranker_model
 
-    def answer(
-        self, model: str, question: str, context: list[Passage]
-    ) -> str:
+    def check(self, model: str) -> None:
+        """Refuse a hosted model whose key this server does not have."""
         if model in PROVIDER_OF:
             provider = PROVIDER_OF[model]
             if not has_key(provider):
@@ -236,20 +269,61 @@ class Models:
                     status_code=503,
                     detail=f"{KEYS[provider]} is not set on the server",
                 )
-            prompt = build_answer_text(question, context)
-            return hosted(provider)("", prompt, 1000)
-        with self.local_lock:
-            if self.local_name != model:
-                self.local = None
-                # Imported here, so the server starts without PyTorch.
-                from docqa.answers import free_memory
-                from docqa.decompose import load_splitter
 
-                free_memory()
-                self.local = load_splitter(model)
-                self.local_name = model
-            assert self.local is not None
-            return generate_local(self.local, question, context)
+    def local_model(self, model: str) -> Generator:
+        """The local model, loaded the first time it is asked for. The
+        caller holds local_lock."""
+        if self.local_name != model:
+            self.local = None
+            # Imported here, so the server starts without PyTorch.
+            from docqa.answers import free_memory
+            from docqa.decompose import load_splitter
+
+            free_memory()
+            self.local = load_splitter(model)
+            self.local_name = model
+        assert self.local is not None
+        return self.local
+
+    def answer(
+        self, model: str, question: str, context: list[Passage]
+    ) -> str:
+        self.check(model)
+        if model in PROVIDER_OF:
+            prompt = build_answer_text(question, context)
+            return hosted(PROVIDER_OF[model])("", prompt, 1000)
+        with self.local_lock:
+            return generate_local(self.local_model(model), question, context)
+
+    def write(
+        self,
+        model: str,
+        question: str,
+        context: list[Passage],
+        put: Callable[[str], None],
+        stop: threading.Event,
+    ) -> None:
+        """The answer, piece by piece: put gets each piece as the model
+        writes it. Stops early once stop is set."""
+        if model in PROVIDER_OF:
+            prompt = build_answer_text(question, context)
+            pieces = streamed(PROVIDER_OF[model])("", prompt, 1000)
+            try:
+                for piece in pieces:
+                    if stop.is_set():
+                        break
+                    put(piece)
+            finally:
+                # Closes the provider's stream now, not when Python gets
+                # round to it: the provider stops writing, and billing.
+                close = getattr(pieces, "close", None)
+                if close is not None:
+                    close()
+            return
+        with self.local_lock:
+            stream_local(
+                self.local_model(model), question, context, put, stop
+            )
 
 
 def create_app(folder: Path, models: Models | None = None) -> FastAPI:
@@ -516,5 +590,72 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
             sources=sources,
             passages=hits_of(library, found),
         )
+
+    def guard(request: AskRequest) -> Iterator[Asked]:
+        """Runs around POST /ask/stream, and reads its body: the route
+        takes the body from here, so it is read and checked once. Before
+        the yield, before the reply starts: a request the server cannot
+        answer still gets its own status. After the yield, once the reply
+        has ended, also when the client left early: the model is told to
+        stop."""
+        models.check(request.model)
+        asked = Asked(request=request, stop=threading.Event())
+        yield asked
+        asked.stop.set()
+
+    # The same answer as POST /ask, as server-sent events: the passages,
+    # then each piece of the answer as the model writes it, then done.
+    @app.post("/ask/stream", response_class=EventSourceResponse)
+    def ask_stream(
+        asked: Annotated[Asked, Depends(guard)],
+    ) -> Iterator[ServerSentEvent]:
+        request, stop = asked
+        library = current[0]
+        found = ranked(
+            library,
+            request.question,
+            request.reader,
+            request.method,
+            ASK_PASSAGES,
+        )
+        context = [library.passages[number - 1] for number, _ in found]
+        yield ServerSentEvent(event="passages", data=hits_of(library, found))
+        # The model writes on a thread of its own and puts each piece in
+        # the queue; None says it has finished.
+        pieces: queue.Queue[str | Exception | None] = queue.Queue()
+
+        def write() -> None:
+            try:
+                models.write(
+                    request.model, request.question, context, pieces.put, stop
+                )
+            except Exception as error:
+                pieces.put(error)
+            pieces.put(None)
+
+        threading.Thread(
+            target=write, name="docqa-answer", daemon=True
+        ).start()
+        answer = ""
+        while (piece := pieces.get()) is not None:
+            if isinstance(piece, Exception):
+                # The status, 200, went out with the first event, so the
+                # stream itself must say that the answer broke off.
+                failed = Failed(detail=f"{type(piece).__name__}: {piece}")
+                yield ServerSentEvent(event="error", data=failed)
+                return
+            answer += piece
+            yield ServerSentEvent(event="token", data=Piece(text=piece))
+        answer = answer.strip()
+        # Checked only now: a decline or a citation shows in the whole
+        # answer, not in a piece of it.
+        sources = [] if declined(answer) else cited_sources(answer, context)
+        finished = Finished(
+            question=request.question,
+            model=request.model,
+            answer=answer,
+            sources=sources,
+        )
+        yield ServerSentEvent(event="done", data=finished)
 
     return app

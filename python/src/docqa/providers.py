@@ -3,10 +3,11 @@ called through its own official SDK, with the key from the environment
 variable that SDK reads."""
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 from anthropic import Anthropic
+from anthropic import omit as anthropic_omit
 from openai import omit
 
 from docqa.generate import MODEL, ask_model
@@ -35,6 +36,9 @@ KEYS = {
 # A system prompt, a prompt and the most tokens the reply may take, in;
 # the reply's text, out.
 Hosted = Callable[[str, str, int], str]
+# The same, streamed: the reply's text comes piece by piece, as the model
+# writes it.
+Streamed = Callable[[str, str, int], Iterator[str]]
 
 
 def has_key(provider: str) -> bool:
@@ -103,3 +107,75 @@ def hosted(provider: str) -> Hosted:
 
         return ask_openai(OpenAI())
     return ask_anthropic(Anthropic())
+
+
+def stream_anthropic(client: Anthropic) -> Streamed:
+    """Claude, streamed: the Messages API's text_delta pieces. The
+    stream's own text_stream leaves out the model's thinking."""
+
+    def stream(system: str, prompt: str, tokens: int) -> Iterator[str]:
+        with client.messages.stream(
+            model=HOSTED["anthropic"],
+            max_tokens=tokens,
+            system=system or anthropic_omit,
+            messages=[{"role": "user", "content": prompt}],
+        ) as events:
+            yield from events.text_stream
+
+    return stream
+
+
+def stream_google(client: genai.Client) -> Streamed:
+    """Gemini, streamed: the Interactions API's step.delta events whose
+    delta is text. The thinking comes in deltas of other types."""
+
+    from google.genai.interactions import StepDelta, TextDelta
+
+    def stream(system: str, prompt: str, tokens: int) -> Iterator[str]:
+        events = client.interactions.create(
+            model=HOSTED["google"],
+            system_instruction=system or None,
+            input=prompt,
+            generation_config={"max_output_tokens": tokens},
+            stream=True,
+        )
+        for event in events:
+            if isinstance(event, StepDelta) and isinstance(
+                event.delta, TextDelta
+            ):
+                yield event.delta.text
+
+    return stream
+
+
+def stream_openai(client: OpenAI) -> Streamed:
+    """GPT, streamed: the Responses API's response.output_text.delta
+    events."""
+
+    def stream(system: str, prompt: str, tokens: int) -> Iterator[str]:
+        with client.responses.create(
+            model=HOSTED["openai"],
+            instructions=system or omit,
+            input=prompt,
+            max_output_tokens=tokens,
+            stream=True,
+        ) as events:
+            for event in events:
+                if event.type == "response.output_text.delta":
+                    yield event.delta
+
+    return stream
+
+
+def streamed(provider: str) -> Streamed:
+    """How the provider's hosted model is asked for a stream: through its
+    own SDK, which reads the key from the environment."""
+    if provider == "google":
+        from google import genai
+
+        return stream_google(genai.Client())
+    if provider == "openai":
+        from openai import OpenAI
+
+        return stream_openai(OpenAI())
+    return stream_anthropic(Anthropic())

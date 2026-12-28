@@ -1,6 +1,7 @@
+import json
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, get_args
 
@@ -14,6 +15,7 @@ from docqa.ingest import Passage
 from docqa.jobs import Job, Jobs, jobs_path
 from docqa.providers import HOSTED, has_key
 from docqa.search import bm25_search
+from docqa.sse import read_events
 from docqa.store import refresh, store_path
 
 STAFF_ONLY = {"kilnworth-price-list.md", "staff-handbook.md"}
@@ -255,6 +257,9 @@ class FakeModels(Models):
         super().__init__()
         self.contexts: list[list[Passage]] = []
         self.reply = ""
+        self.pause = 0.0
+        self.fail = ""
+        self.written = 0
 
     def reranker(self) -> Any:
         return FakeReranker()
@@ -266,6 +271,30 @@ class FakeModels(Models):
             return super().answer(model, question, context)
         self.contexts.append(context)
         return self.reply or f"From {context[0].source} [1]."
+
+    def write(
+        self,
+        model: str,
+        question: str,
+        context: list[Passage],
+        put: Callable[[str], None],
+        stop: threading.Event,
+    ) -> None:
+        """The same answer, a word at a time. self.pause waits between
+        words, self.fail raises after the first, and self.written counts
+        the words put before stop was set."""
+        if model in PROVIDER_OF:
+            return super().write(model, question, context, put, stop)
+        self.contexts.append(context)
+        reply = self.reply or f"From {context[0].source} [1]."
+        for number, word in enumerate(reply.split(" ")):
+            if stop.is_set():
+                return
+            put(f" {word}" if number else word)
+            self.written += 1
+            if self.fail:
+                raise RuntimeError(self.fail)
+            time.sleep(self.pause)
 
 
 def shared(question: str, text: str) -> int:
@@ -716,3 +745,302 @@ def test_a_search_running_during_an_ingest_reads_one_whole_library(
     [response] = result
     assert response.json()["hits"] == old
     assert any(hit["source"] == "help-faq.md" for hit in old)
+
+
+def streamed_events(
+    served: TestClient, body: dict[str, Any]
+) -> list[tuple[str, Any]]:
+    """POST /ask/stream, read to the end: each event's name and data."""
+    with served.stream("POST", "/ask/stream", json=body) as response:
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith(
+            "text/event-stream"
+        )
+        return [
+            (name, json.loads(data))
+            for name, data in read_events(response.iter_lines())
+        ]
+
+
+def test_read_events_splits_a_stream_into_its_events() -> None:
+    lines = [
+        ": ping",
+        "event: token",
+        'data: {"text": "Yes"}',
+        "",
+        "",
+        "data: one",
+        "data: two",
+        "",
+        "event: done",
+        "data:{}",
+        "",
+    ]
+    assert list(read_events(lines)) == [
+        ("token", '{"text": "Yes"}'),
+        ("message", "one\ntwo"),
+        ("done", "{}"),
+    ]
+
+
+def test_ask_stream_sends_passages_then_tokens_then_done(
+    served: TestClient,
+) -> None:
+    body = {"question": "staff discount", "reader": "staff"}
+    received = streamed_events(served, body)
+    names = [name for name, _ in received]
+    assert names[0] == "passages"
+    assert names[-1] == "done"
+    assert set(names[1:-1]) == {"token"}
+    passages, done = received[0][1], received[-1][1]
+    first = passages[0]["source"]
+    pieces = "".join(data["text"] for name, data in received[1:-1])
+    assert pieces == done["answer"] == f"From {first} [1]."
+    assert done["sources"] == [first]
+    assert done["model"] == "Qwen/Qwen3-1.7B"
+    assert len(passages) == 3
+
+
+def test_ask_stream_gives_the_same_answer_as_ask(served: TestClient) -> None:
+    body = {"question": "staff discount", "reader": "staff"}
+    asked = served.post("/ask", json=body).json()
+    done = streamed_events(served, body)[-1][1]
+    assert done["answer"] == asked["answer"]
+    assert done["sources"] == asked["sources"]
+
+
+def test_ask_stream_names_no_source_for_a_decline(
+    served: TestClient, models: FakeModels
+) -> None:
+    models.reply = "I don't know. [2]"
+    body = {"question": "How much discount do staff get?"}
+    done = streamed_events(served, body)[-1][1]
+    assert done["answer"] == "I don't know. [2]"
+    assert done["sources"] == []
+
+
+def test_ask_stream_gives_a_customer_no_staff_passage(
+    served: TestClient, models: FakeModels
+) -> None:
+    body = {"question": "How much discount do staff get?"}
+    passages = streamed_events(served, body)[0][1]
+    assert not {hit["source"] for hit in passages} & STAFF_ONLY
+    [context] = models.contexts
+    assert not {passage.source for passage in context} & STAFF_ONLY
+
+
+def test_ask_stream_refuses_before_the_stream_starts(
+    served: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ["GEMINI_API_KEY", "GOOGLE_API_KEY"]:
+        monkeypatch.delenv(name, raising=False)
+    body = {"question": "returns", "model": "gemini-3.5-flash-lite"}
+    response = served.post("/ask/stream", json=body)
+    assert response.status_code == 503
+    assert response.headers["content-type"] == "application/json"
+    assert response.json() == {
+        "detail": "GEMINI_API_KEY is not set on the server"
+    }
+    response = served.post("/ask/stream", json={"question": ""})
+    assert response.status_code == 422
+
+
+def test_ask_stream_reports_a_bad_field_once(served: TestClient) -> None:
+    """The body is read in one place: a misspelt field is one error, as
+    POST /ask reports it, not one per function that reads the body."""
+    body = {"question": "returns", "modle": "gpt-6-luna"}
+    streamed = served.post("/ask/stream", json=body)
+    asked = served.post("/ask", json=body)
+    assert streamed.status_code == asked.status_code == 422
+    assert streamed.json() == asked.json()
+    assert len(streamed.json()["detail"]) == 1
+
+
+def test_ask_stream_says_when_the_answer_breaks_off(
+    served: TestClient, models: FakeModels
+) -> None:
+    models.fail = "the model ran out of memory"
+    body = {"question": "returns"}
+    received = streamed_events(served, body)
+    assert [name for name, _ in received] == ["passages", "token", "error"]
+    assert received[-1][1] == {
+        "detail": "RuntimeError: the model ran out of memory"
+    }
+
+
+def test_ask_stream_streams_a_hosted_model(
+    served: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    closed: list[bool] = []
+
+    def fake_streamed(provider: str) -> Any:
+        assert provider == "anthropic"
+
+        def stream(system: str, prompt: str, tokens: int) -> Iterator[str]:
+            try:
+                yield "Thirty days"
+                yield " [2]."
+            finally:
+                closed.append(True)
+
+        return stream
+
+    monkeypatch.setattr("docqa.api.streamed", fake_streamed)
+    body = {"question": "return an unused item", "model": HOSTED["anthropic"]}
+    received = streamed_events(served, body)
+    tokens = [data["text"] for name, data in received if name == "token"]
+    assert tokens == ["Thirty days", " [2]."]
+    done = received[-1][1]
+    assert done["sources"] == [received[0][1][1]["source"]]
+    assert closed == [True]
+
+
+def test_a_hosted_stream_is_closed_once_stop_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    closed: list[bool] = []
+    stop = threading.Event()
+
+    def fake_streamed(provider: str) -> Any:
+        def stream(system: str, prompt: str, tokens: int) -> Iterator[str]:
+            try:
+                for number in range(100):
+                    yield f"word{number} "
+            finally:
+                closed.append(True)
+
+        return stream
+
+    monkeypatch.setattr("docqa.api.streamed", fake_streamed)
+    put: list[str] = []
+
+    def keep(piece: str) -> None:
+        put.append(piece)
+        if len(put) == 3:
+            stop.set()
+
+    Models().write(HOSTED["openai"], "q", [], keep, stop)
+    assert put == ["word0 ", "word1 ", "word2 "]
+    assert closed == [True]
+
+
+@pytest.fixture
+def listening(served: TestClient) -> Iterator[str]:
+    """The same app on a real port of this computer, as docqa serve runs
+    it: the URL to reach it at."""
+    import socket
+
+    import uvicorn
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    config = uvicorn.Config(
+        served.app, host="127.0.0.1", port=port, log_level="warning"
+    )
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        assert time.monotonic() < deadline, "the server did not start"
+        time.sleep(0.02)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(10)
+
+
+def test_docqa_stream_prints_the_answer_then_its_timings(
+    listening: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    arguments = ["docqa", "stream", "staff discount", "--reader", "staff"]
+    monkeypatch.setattr("sys.argv", [*arguments, "--url", listening])
+    main()
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("From ") and lines[0].endswith(" [1].")
+    assert lines[1] == ""
+    assert lines[2].startswith("Sources:     ")
+    assert lines[3].startswith("Passages:    ") and lines[3].endswith(" s")
+    assert lines[4].startswith("First token: ") and lines[4].endswith(" s")
+    assert lines[5].startswith("Whole:       ")
+    assert lines[5].endswith(" pieces)")
+    passages = float(lines[3].split()[1])
+    first = float(lines[4].split()[2])
+    whole = float(lines[5].split()[1])
+    assert passages <= first <= whole
+    # "From", the file's name and "[1].": three pieces.
+    assert lines[5].split()[3] == "(3"
+
+
+def test_docqa_stream_shows_the_server_s_refusal(
+    listening: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ["GEMINI_API_KEY", "GOOGLE_API_KEY"]:
+        monkeypatch.delenv(name, raising=False)
+    arguments = ["docqa", "stream", "returns", "--url", listening]
+    model = ["--model", "gemini-3.5-flash-lite"]
+    monkeypatch.setattr("sys.argv", [*arguments, *model])
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert str(stopped.value) == (
+        "docqa: 503: GEMINI_API_KEY is not set on the server"
+    )
+
+
+def test_docqa_stream_shows_an_answer_that_broke_off(
+    listening: str, models: FakeModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    models.fail = "the model ran out of memory"
+    arguments = ["docqa", "stream", "returns", "--url", listening]
+    monkeypatch.setattr("sys.argv", arguments)
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert str(stopped.value) == (
+        "docqa: RuntimeError: the model ran out of memory"
+    )
+
+
+def test_docqa_stream_says_when_no_server_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import socket
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    monkeypatch.setattr("sys.argv", ["docqa", "stream", "q", "--url", url])
+    with pytest.raises(SystemExit, match=f"docqa: no server at {url}"):
+        main()
+
+
+def test_the_model_stops_when_the_client_leaves(
+    listening: str, models: FakeModels
+) -> None:
+    """Over a real connection: the client reads the first piece and hangs
+    up, and the model stops long before its 200 words."""
+    from urllib.request import Request, urlopen
+
+    models.reply = " ".join(f"word{number}" for number in range(200))
+    models.pause = 0.01
+    request = Request(
+        f"{listening}/ask/stream",
+        data=json.dumps({"question": "returns"}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    with urlopen(request) as response:
+        lines = (line.decode("utf-8") for line in response)
+        for name, _ in read_events(lines):
+            if name == "token":
+                break
+    deadline = time.monotonic() + 5
+    written = -1
+    while written != models.written:
+        assert time.monotonic() < deadline, "the model is still writing"
+        written = models.written
+        time.sleep(0.2)
+    assert models.written < 100

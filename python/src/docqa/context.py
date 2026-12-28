@@ -3,8 +3,10 @@ by a small open-weight model that reads the whole document."""
 
 import hashlib
 import json
+import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from docqa.ingest import Passage
 from docqa.vectors import text_key
@@ -98,6 +100,21 @@ def call_seed(seed: int, text: str) -> int:
     return int(digest[:15], 16)
 
 
+def chat_text(generator: Generator, messages: list[dict[str, str]]) -> str:
+    """The conversation in the model's own chat format, ready for its
+    answer."""
+    tokenizer, _ = generator
+    # Qwen3 thinks before it answers unless told not to; DocQA asks for
+    # short answers that need no thinking.
+    text = tokenizer.apply_chat_template(
+        messages,
+        add_generation_prompt=True,
+        tokenize=False,
+        enable_thinking=False,
+    )
+    return str(text)
+
+
 def reply_to(
     generator: Generator,
     messages: list[dict[str, str]],
@@ -111,14 +128,7 @@ def reply_to(
     Instruct: temperature 0.7, top_p 0.8, top_k 20). The same seed gives
     the same answer again; another seed is another try."""
     tokenizer, model = generator
-    # Qwen3 thinks before it answers unless told not to; DocQA asks for
-    # short answers that need no thinking.
-    text = tokenizer.apply_chat_template(
-        messages,
-        add_generation_prompt=True,
-        tokenize=False,
-        enable_thinking=False,
-    )
+    text = chat_text(generator, messages)
     # On the device the model runs on: the processor, or the chip's
     # graphics part where load_rewriter put it.
     tokens = tokenizer(text, return_tensors="pt").to(
@@ -149,6 +159,57 @@ def reply_to(
         output[:, start:], skip_special_tokens=True
     )
     return answer.strip()
+
+
+def stream_reply(
+    generator: Generator,
+    prompt: str,
+    max_tokens: int,
+    put: Callable[[str], None],
+    stop: threading.Event,
+) -> None:
+    """reply, piece by piece: put gets each piece of the answer as the
+    model writes it, and the model stops early once stop is set. Greedy
+    decoding, as reply."""
+    # Imported here, so tests that never run the model never load it.
+    from transformers import StoppingCriteria, StoppingCriteriaList
+    from transformers.generation.streamers import TextStreamer
+
+    tokenizer, model = generator
+
+    class Pieces(TextStreamer):
+        """Hands each finished piece of text to put. TextStreamer holds
+        a piece back until it ends a word, so a word never comes in two
+        halves."""
+
+        def on_finalized_text(
+            self, text: str, stream_end: bool = False
+        ) -> None:
+            if text:
+                put(text)
+
+    class Stopped(StoppingCriteria):
+        """Asked after every token: True ends the answer there."""
+
+        def __call__(self, input_ids: Any, scores: Any, **kwargs: Any) -> Any:
+            return stop.is_set()
+
+    text = chat_text(generator, [{"role": "user", "content": prompt}])
+    tokens = tokenizer(text, return_tensors="pt").to(
+        model.device  # type: ignore[attr-defined]
+    )
+    model.generate(
+        **tokens,
+        max_new_tokens=max_tokens,
+        do_sample=False,
+        temperature=None,
+        top_p=None,
+        top_k=None,
+        streamer=Pieces(
+            tokenizer, skip_prompt=True, skip_special_tokens=True
+        ),
+        stopping_criteria=StoppingCriteriaList([Stopped()]),
+    )
 
 
 def write_line(generator: Generator, prompt: str) -> str:

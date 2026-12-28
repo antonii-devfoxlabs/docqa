@@ -273,6 +273,36 @@ def serve(folder: Path, port: int) -> None:
     uvicorn.run(create_app(folder), host="127.0.0.1", port=port)
 
 
+def stream(url: str, question: str, model: str, reader: str) -> None:
+    """Print a served answer piece by piece, as POST /ask/stream sends it,
+    then its sources and when the passages, the first piece and the end
+    came."""
+    from docqa.sse import StreamError, stream_answer
+
+    def show(piece: str) -> None:
+        # flush: the piece goes to the screen now, not when a line ends.
+        print(piece, end="", flush=True)
+
+    body = {"question": question, "model": model, "reader": reader}
+    try:
+        finished, timings = stream_answer(f"{url}/ask/stream", body, show)
+    except StreamError as error:
+        print()
+        sys.exit(f"docqa: {error}")
+    except OSError as error:
+        sys.exit(f"docqa: no server at {url}: {error}")
+
+    def seconds(value: float | None) -> str:
+        return "none came" if value is None else f"{value:.2f} s"
+
+    print()
+    print()
+    print(f"Sources:     {', '.join(finished['sources']) or 'none'}")
+    print(f"Passages:    {seconds(timings.passages)}")
+    print(f"First token: {seconds(timings.first_token)}")
+    print(f"Whole:       {seconds(timings.whole)} ({timings.pieces} pieces)")
+
+
 def read_store(folder: Path) -> list[Passage]:
     """The passages ingest saved for folder, each text once."""
     check_folder(folder)
@@ -5963,7 +5993,7 @@ def main() -> None:
         "serve",
         help="answer HTTP requests on this computer: GET /health, GET "
         "/documents, GET /documents/{name}, POST /ingest, GET /jobs/{id}, "
-        "POST /search and POST /ask",
+        "POST /search, POST /ask and POST /ask/stream",
     )
     serve_command.add_argument(
         "--documents",
@@ -5977,10 +6007,36 @@ def main() -> None:
         default=PORT,
         help=f"the port to listen on (default: {PORT})",
     )
+    stream_command = commands.add_parser(
+        "stream",
+        help="ask a running docqa serve with POST /ask/stream, print the "
+        "answer as it arrives, then its sources and its timings",
+    )
+    stream_command.add_argument("question", help="the question to ask")
+    stream_command.add_argument(
+        "--model",
+        default="Qwen/Qwen3-1.7B",
+        help="the model that answers (default: Qwen/Qwen3-1.7B)",
+    )
+    stream_command.add_argument(
+        "--reader",
+        choices=["customer", "staff"],
+        default="customer",
+        help="who is asking (default: customer)",
+    )
+    stream_command.add_argument(
+        "--url",
+        default=f"http://127.0.0.1:{PORT}",
+        help=f"where docqa serve runs (default: http://127.0.0.1:{PORT})",
+    )
     options = parser.parse_args()
 
     if options.command == "serve":
         serve(options.documents, options.port)
+        return
+
+    if options.command == "stream":
+        stream(options.url, options.question, options.model, options.reader)
         return
 
     if options.command == "ingest":

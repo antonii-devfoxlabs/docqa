@@ -2617,6 +2617,7 @@ it and claim to be staff.
 | `GET /jobs/{id}?reader=staff` | The job: `status` (`queued`, `running`, `done`, `failed`), `step`, `files_done` of `files_total`, and once done the counts and the files read and removed, over the files this reader may read; 404 for an unknown id |
 | `POST /search` | The passages a question finds; the JSON body is `SearchRequest`: `question` (1 to 500 characters), `reader` (`customer`, the default, or `staff`), `method` (`bm25`, `meaning`, `hybrid` or `rerank`, the default), `top` (1 to 10, default 3) |
 | `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know") and those passages; the body is `AskRequest`: `question`, `reader`, `method`, and `model`, the model that answers |
+| `POST /ask/stream` | The same answer as server-sent events (`text/event-stream`), as the model writes it; the same body as `POST /ask` |
 
 `model` is one of four open-weight models on this computer,
 `Qwen/Qwen3-1.7B` (the default), `Qwen/Qwen3-4B-Instruct-2507`,
@@ -2658,6 +2659,37 @@ curl -s --json '{"question": "staff discount", "reader": "staff", "top": 1}' htt
 curl -s --json '{"question": "How many days do I have to return an unused mug?"}' http://127.0.0.1:8000/ask
 curl -s -i -X POST http://127.0.0.1:8000/ingest
 curl -s 'http://127.0.0.1:8000/jobs/<id>?reader=staff'
+```
+
+### Streaming: `POST /ask/stream` and `docqa stream`
+
+`POST /ask/stream` takes the body of `POST /ask` and answers with one
+open response of server-sent events, in this order:
+
+| Event | Data | When |
+| --- | --- | --- |
+| `passages` | The three passages, as in `POST /ask` | Before the model starts |
+| `token` | `{"text": ...}`, one piece of the answer | As the model writes it |
+| `done` | `question`, `model`, `answer` (the whole answer) and `sources` | Once the answer is whole; the decline and citation checks run only here |
+| `error` | `{"detail": ...}` | The answer broke off; no `done` follows |
+
+The status goes out with the first event, so a request the server cannot
+answer is refused before the stream starts: 422 for a bad body, 503 for
+a hosted model without its key, both as JSON. A dependency (`guard` in
+`api.py`) makes that check, and once the response has ended, also when
+the client hung up early, it sets the `threading.Event` the model's
+thread watches: a local model stops at its next token, a hosted stream
+is closed. FastAPI sends a `: ping` comment every 15 seconds while no
+event goes out, so a proxy does not close a quiet connection.
+
+`docqa stream` is a client of it: it prints the answer as it arrives,
+then the sources and the seconds until the first piece and until the
+end.
+
+```bash
+uv run docqa stream "Is the lamp shade safe in a steamy room?"
+uv run docqa stream "How much discount do staff get?" --model microsoft/Phi-4-mini-instruct
+curl -s -N --json '{"question": "Is the lamp shade safe in a steamy room?"}' http://127.0.0.1:8000/ask/stream
 ```
 
 ## Checks

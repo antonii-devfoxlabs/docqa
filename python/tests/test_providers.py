@@ -16,6 +16,9 @@ from docqa.providers import (
     ask_google,
     ask_openai,
     has_key,
+    stream_anthropic,
+    stream_google,
+    stream_openai,
 )
 
 
@@ -174,3 +177,234 @@ def test_ask_openai_sends_the_instructions_and_the_limit() -> None:
     }
     ask("", "Grade it.", 50)
     assert "instructions" not in sent[1]
+
+
+def events(listed: list[tuple[str, dict[str, Any]]]) -> httpx2.Response:
+    """A reply of server-sent events, as a provider streams one."""
+    body = "".join(
+        f"event: {name}\ndata: {json.dumps(data)}\n\n"
+        for name, data in listed
+    )
+    return httpx2.Response(
+        200,
+        headers={"content-type": "text/event-stream"},
+        content=body.encode("utf-8"),
+    )
+
+
+def test_stream_anthropic_yields_the_text_pieces() -> None:
+    sent: list[dict[str, Any]] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content))
+        delta = {"type": "content_block_delta", "index": 0}
+        return events(
+            [
+                (
+                    "message_start",
+                    {
+                        "type": "message_start",
+                        "message": {
+                            "id": "msg_1",
+                            "type": "message",
+                            "role": "assistant",
+                            "model": HOSTED["anthropic"],
+                            "content": [],
+                            "stop_reason": None,
+                            "stop_sequence": None,
+                            "usage": {"input_tokens": 10, "output_tokens": 1},
+                        },
+                    },
+                ),
+                (
+                    "content_block_start",
+                    {
+                        "type": "content_block_start",
+                        "index": 0,
+                        "content_block": {"type": "text", "text": ""},
+                    },
+                ),
+                (
+                    "content_block_delta",
+                    {**delta, "delta": {"type": "text_delta", "text": "Yes"}},
+                ),
+                (
+                    "content_block_delta",
+                    {
+                        **delta,
+                        "delta": {"type": "text_delta", "text": " [1]."},
+                    },
+                ),
+                (
+                    "content_block_stop",
+                    {"type": "content_block_stop", "index": 0},
+                ),
+                (
+                    "message_delta",
+                    {
+                        "type": "message_delta",
+                        "delta": {
+                            "stop_reason": "end_turn",
+                            "stop_sequence": None,
+                        },
+                        "usage": {"output_tokens": 3},
+                    },
+                ),
+                ("message_stop", {"type": "message_stop"}),
+            ]
+        )
+
+    client = Anthropic(
+        api_key="sk-ant-api03-a-test-key-Ab12",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
+        max_retries=0,
+    )
+    stream = stream_anthropic(client)
+    assert list(stream("", "Is it safe?", 1000)) == ["Yes", " [1]."]
+    assert sent[0]["stream"] is True
+    assert sent[0]["max_tokens"] == 1000
+    assert "system" not in sent[0]
+
+
+def test_stream_google_yields_the_text_without_the_thinking() -> None:
+    sent: list[dict[str, Any]] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path.endswith("/interactions")
+        sent.append(json.loads(request.content))
+        return events(
+            [
+                (
+                    "interaction.created",
+                    {
+                        "event_type": "interaction.created",
+                        "interaction": {"id": "i1", "status": "in_progress"},
+                    },
+                ),
+                (
+                    "step.start",
+                    {
+                        "event_type": "step.start",
+                        "index": 0,
+                        "step": {"type": "thought"},
+                    },
+                ),
+                (
+                    "step.delta",
+                    {
+                        "event_type": "step.delta",
+                        "index": 0,
+                        "delta": {
+                            "type": "thought_summary",
+                            "content": {"type": "text", "text": "Hmm."},
+                        },
+                    },
+                ),
+                (
+                    "step.start",
+                    {
+                        "event_type": "step.start",
+                        "index": 1,
+                        "step": {"type": "model_output"},
+                    },
+                ),
+                (
+                    "step.delta",
+                    {
+                        "event_type": "step.delta",
+                        "index": 1,
+                        "delta": {"type": "text", "text": "Yes"},
+                    },
+                ),
+                (
+                    "step.delta",
+                    {
+                        "event_type": "step.delta",
+                        "index": 1,
+                        "delta": {"type": "text", "text": " [1]."},
+                    },
+                ),
+                (
+                    "interaction.completed",
+                    {
+                        "event_type": "interaction.completed",
+                        "interaction": {"id": "i1", "status": "completed"},
+                    },
+                ),
+            ]
+        )
+
+    client = GoogleClient(
+        api_key="a-test-key",
+        http_options=types.HttpOptions(
+            httpx_client=httpx2.Client(transport=httpx2.MockTransport(answer))
+        ),
+    )
+    stream = stream_google(client)
+    assert list(stream("Rules.", "Is it safe?", 1000)) == ["Yes", " [1]."]
+    assert sent[0]["stream"] is True
+    assert sent[0]["system_instruction"] == "Rules."
+
+
+def test_stream_openai_yields_the_text_deltas() -> None:
+    sent: list[dict[str, Any]] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path.endswith("/responses")
+        sent.append(json.loads(request.content))
+        response = {
+            "id": "resp_1",
+            "object": "response",
+            "created_at": 0,
+            "status": "in_progress",
+            "model": HOSTED["openai"],
+            "output": [],
+            "parallel_tool_calls": True,
+            "tool_choice": "auto",
+            "tools": [],
+        }
+        delta = {
+            "type": "response.output_text.delta",
+            "item_id": "msg_1",
+            "output_index": 0,
+            "content_index": 0,
+            "logprobs": [],
+        }
+        return events(
+            [
+                (
+                    "response.created",
+                    {
+                        "type": "response.created",
+                        "sequence_number": 0,
+                        "response": response,
+                    },
+                ),
+                (
+                    "response.output_text.delta",
+                    {**delta, "sequence_number": 1, "delta": "Yes"},
+                ),
+                (
+                    "response.output_text.delta",
+                    {**delta, "sequence_number": 2, "delta": " [1]."},
+                ),
+                (
+                    "response.completed",
+                    {
+                        "type": "response.completed",
+                        "sequence_number": 3,
+                        "response": {**response, "status": "completed"},
+                    },
+                ),
+            ]
+        )
+
+    client = OpenAI(
+        api_key="sk-a-test-key",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
+        max_retries=0,
+    )
+    stream = stream_openai(client)
+    assert list(stream("", "Is it safe?", 1000)) == ["Yes", " [1]."]
+    assert sent[0]["stream"] is True
+    assert "instructions" not in sent[0]

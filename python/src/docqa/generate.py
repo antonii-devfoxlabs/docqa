@@ -1,6 +1,9 @@
+import threading
+from collections.abc import Callable
+
 from anthropic import Anthropic, omit
 
-from docqa.context import Generator, reply
+from docqa.context import Generator, reply, stream_reply
 from docqa.ingest import Passage
 
 MODEL = "claude-haiku-5-5"
@@ -118,6 +121,19 @@ def generate_local(
     tokens = LOCAL_TOKENS if instruction == INSTRUCTION else QUOTE_TOKENS
     prompt = build_prompt(question, passages, instruction)
     return reply(generator, prompt, tokens)
+
+
+def stream_local(
+    generator: Generator,
+    question: str,
+    passages: list[Passage],
+    put: Callable[[str], None],
+    stop: threading.Event,
+) -> None:
+    """generate_local's answer, piece by piece: put gets each piece as the
+    model writes it, until the answer ends or stop is set."""
+    prompt = build_prompt(question, passages)
+    stream_reply(generator, prompt, LOCAL_TOKENS, put, stop)
 
 
 def cited_sources(answer: str, passages: list[Passage]) -> list[str]:
