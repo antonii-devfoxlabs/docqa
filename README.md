@@ -2789,6 +2789,40 @@ success happen and check the reply against the contract
 (`reply_problems` in `contract.py`, with `jsonschema`), and check every
 event of a stream against its schema.
 
+## The web page: `web/`
+
+`web/` is DocQA's web page, written in TypeScript with Next.js and React.
+It lives beside `python/` and talks to the API only over HTTP, through
+the routes `openapi.json` describes. You need Node.js 24 or later.
+
+```bash
+cd web
+npm ci
+cp .env.example .env.local   # then put a token from docqa user add in it
+npm run dev                  # http://localhost:3000, with docqa serve running
+```
+
+- `app/page.tsx` is the page at `/`: a server component that reads
+  `GET /documents` on the server and lists what the token may read.
+- `app/ask-box.tsx` is a client component (`"use client"`): the question
+  box, its state and its click run in the browser.
+- `app/api/ask/route.ts` is a server route, `POST /api/ask`: it sends the
+  browser's question on to DocQA's `POST /ask` with the token and passes
+  DocQA's status and body back as they are. It answers 502 when DocQA
+  does not answer at all, and 504 when DocQA is slower than the wait.
+- `lib/docqa.ts` waits 240 seconds for DocQA's reply, since the first
+  question after `docqa serve` starts loads the models. Set
+  `DOCQA_WAIT_SECONDS` in `.env.local` to wait longer or shorter.
+- It reads `DOCQA_URL` and `DOCQA_TOKEN` from `.env.local`.
+  It imports `server-only`, so the build fails if code that runs in the
+  browser imports it: the token never leaves the server.
+
+```bash
+npm run typecheck   # next typegen, then tsc
+npm test            # node:test, with a stand-in for DocQA
+npm run build
+```
+
 ## Checks
 
 ```bash

@@ -1,0 +1,23 @@
+body {
+  max-width: 40rem;
+  margin: 2rem auto;
+  padding: 0 1rem;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+label,
+input {
+  display: block;
+  width: 100%;
+}
+
+input {
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.5rem;
+  font: inherit;
+}
+
+[role="alert"] {
+  color: #b42318;
+}

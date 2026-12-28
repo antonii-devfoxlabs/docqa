@@ -1,0 +1,13 @@
+/node_modules
+/.next/
+/out/
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+
+# Notes for AI coding tools that next dev writes on every start.
+AGENTS.md
+
+# .env.local holds your DocQA token: never commit it.
+.env*
+!.env.example
