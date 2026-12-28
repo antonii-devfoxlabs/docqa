@@ -54,6 +54,21 @@ def scores_path(folder: Path, model_name: str) -> Path:
     return folder / ".docqa" / "rerank" / f"{name}.json"
 
 
+def scores_made_by(name: str = RERANKER) -> dict[str, str | int | None]:
+    """What a file of saved scores was made with: DocQA's SCORES_VERSION,
+    the reranker and its revision. Saved scores made with anything else
+    are not used."""
+    # Imported here: versions reads the download cache, which a test of
+    # the scores alone does not need.
+    from docqa.versions import model_revision
+
+    return {
+        "version": SCORES_VERSION,
+        "model": name,
+        "revision": model_revision(name),
+    }
+
+
 def pair_key(question: str, text: str) -> str:
     """The SHA-256 of a question and a passage's text together: the same
     pair always gets the same key, whatever the passage's number or its

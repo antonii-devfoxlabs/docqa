@@ -55,15 +55,18 @@ from docqa.evaluate import (
     RANK_DEPTH,
     SEVERAL,
     Case,
+    CaseResult,
     kind_counts,
     labelled,
     load_cases,
+    load_results,
     load_unanswerable,
     near_copies,
     problems,
     rank_scores,
     ranks,
     right,
+    save_results,
     search_found,
     verdict,
 )
@@ -114,6 +117,14 @@ from docqa.links import (
     score_links,
 )
 from docqa.links import RIGHT as LINK_RIGHT
+from docqa.models import (
+    MODELS,
+    gigabytes,
+    hub_differences,
+    licence_of,
+    licence_problems,
+    model_change,
+)
 from docqa.page_answers import (
     ANSWER_PAGES,
     ANSWER_TOKENS,
@@ -180,7 +191,16 @@ from docqa.providers import (
 from docqa.quality import NAMES as QUALITY_NAMES
 from docqa.quality import Grading
 from docqa.readers import READERS, allowed_numbers
-from docqa.rerank import RERANK_DEPTH, RERANKER, load_reranker, rerank
+from docqa.rerank import (
+    RERANK_DEPTH,
+    RERANKER,
+    load_pair_scores,
+    load_reranker,
+    rerank,
+    save_pair_scores,
+    scores_made_by,
+    scores_path,
+)
 from docqa.review import ALL_FOUR
 from docqa.rewrite import CHANGES, REWRITER
 from docqa.route import NONE, PARTS, ROUTER, SURE, SURES
@@ -526,12 +546,15 @@ def check_vectors_model(connection: psycopg.Connection, model: str) -> None:
 
 
 def answerer(
-    local: bool, instruction: str = INSTRUCTION, provider: str | None = None
+    local: bool,
+    instruction: str = INSTRUCTION,
+    provider: str | None = None,
+    model: str = LOCAL_MODEL,
 ) -> Callable[[str, list[Passage]], str]:
     """A function that answers a question from passages with the given
     instruction: Claude through Anthropic's SDK, the provider's hosted
     model through its own SDK when one is named (ask --tables --provider),
-    or with local, the open-weight model on this computer."""
+    or with local, the open-weight model on this computer, model."""
     if provider:
         asker = hosted_asker(provider, "answer with --local")
         return lambda question, passages: asker(
@@ -541,8 +564,9 @@ def answerer(
         # Imported here, so nothing else waits for PyTorch.
         from docqa.context import load_generator
 
-        # Two bytes a weight: about 4 GB of memory instead of 8.
-        generator = load_generator(LOCAL_MODEL, dtype="bfloat16")
+        # Two bytes a weight: about 4 GB of memory for Qwen3 1.7B
+        # instead of 8.
+        generator = load_generator(model, dtype="bfloat16")
         return lambda question, passages: generate_local(
             generator, question, passages, instruction
         )
@@ -567,6 +591,13 @@ def evaluate_cases(options: argparse.Namespace) -> None:
 
     if options.ranks and not options.search_only:
         sys.exit("docqa: --ranks measures search alone; add --search-only")
+    if options.model and not options.local:
+        sys.exit("docqa: --model names a local model; add --local")
+    if options.save and (options.search_only or not options.local):
+        sys.exit(
+            "docqa: --save keeps a local model's answers; add --local and "
+            "leave out --search-only"
+        )
     cases = read_cases(options.cases)
     passages = read_store(options.documents)
     # A wrong label would score search wrongly, so a set with a mistake
@@ -582,12 +613,24 @@ def evaluate_cases(options: argparse.Namespace) -> None:
         )
     model = load_model(MODEL)
     reranker = load_reranker() if options.rerank else None
-    answer = None if options.search_only else answerer(options.local)
+    # The search is the same whichever model answers, so the reranker's
+    # scores are saved as docqa compare saves them: a second run, with
+    # another model, reads none of its pairs again.
+    scores_file = scores_path(options.documents, RERANKER)
+    made_by = scores_made_by(RERANKER) if reranker else {}
+    saved = load_pair_scores(scores_file, made_by) if reranker else {}
+    saved_before = len(saved)
+    answer = (
+        None
+        if options.search_only
+        else answerer(options.local, model=options.model or LOCAL_MODEL)
+    )
     load_dotenv(find_dotenv(usecwd=True))
     counts = {"found": 0, "given": 0, "whole": 0}
     found_by_kind = kind_counts([])
     verdicts: dict[str, int] = {}
     searched: list[tuple[Case, list[Passage]]] = []
+    results_by_case: list[CaseResult] = []
     # --ranks reads deeper than ask does, to see how far down a missed
     # passage sits; found still means the first FOUND_TOP.
     depth = RANK_DEPTH if options.ranks else FOUND_TOP
@@ -614,6 +657,7 @@ def evaluate_cases(options: argparse.Namespace) -> None:
                             (number, passages[number - 1])
                             for number, _ in ranked
                         ],
+                        saved,
                     )[:depth]
                 listed = [passages[number - 1] for number, _ in ranked]
                 searched.append((case, listed))
@@ -636,6 +680,11 @@ def evaluate_cases(options: argparse.Namespace) -> None:
                 whole_right = right(whole, case)
                 counts["given"] += given_right
                 counts["whole"] += whole_right
+                results_by_case.append(
+                    CaseResult(
+                        case.question, was_found, given_right, whole_right
+                    )
+                )
                 name = verdict(was_found, whole_right)
                 verdicts[name] = verdicts.get(name, 0) + 1
                 marks = [
@@ -648,6 +697,8 @@ def evaluate_cases(options: argparse.Namespace) -> None:
                     # break up the table.
                     print(f"        given: {' '.join(given.split())}")
                     print(f"        whole: {' '.join(whole.split())}")
+            if len(saved) > saved_before:
+                save_pair_scores(scores_file, made_by, saved)
     except psycopg.OperationalError as error:
         sys.exit(f"docqa: cannot reach the database: {error}")
     except psycopg.ProgrammingError:
@@ -667,6 +718,79 @@ def evaluate_cases(options: argparse.Namespace) -> None:
     print(f"whole pipeline right: {counts['whole']} of {total}")
     order = ["works", "model failed", "search missed", "right without it"]
     print(", ".join(f"{name} {verdicts.get(name, 0)}" for name in order))
+    if options.local:
+        print(f"answered by {options.model or LOCAL_MODEL}")
+    if options.save:
+        save_results(
+            options.save, options.model or LOCAL_MODEL, results_by_case
+        )
+        print(f"saved to {options.save}")
+
+
+def compare_models(options: argparse.Namespace) -> None:
+    """Put two saved runs of docqa eval side by side: for the answers
+    given the case's passages and for the whole pipeline, how many each
+    model got right, how many cases the second fixed and broke, the
+    chance of a split that uneven, and the 95% interval of the change."""
+    first_model, first = load_results(options.first)
+    second_model, second = load_results(options.second)
+    rows = []
+    try:
+        for measure in ("given", "whole"):
+            change = model_change(first, second, measure)
+            rows.append(
+                [
+                    measure,
+                    f"{change.first} of {len(first)}",
+                    f"{change.second} of {len(second)}",
+                    str(change.fixed),
+                    str(change.broken),
+                    f"{change.chance:.2f}",
+                    f"{change.low:+.2f} to {change.high:+.2f}",
+                ]
+            )
+    except ValueError as error:
+        sys.exit(f"docqa: {error}")
+    print(f"first:  {first_model}")
+    print(f"second: {second_model}")
+    print_table(
+        ["", "first", "second", "fixed", "broken", "chance", "95% interval"],
+        rows,
+        labels=1,
+    )
+
+
+def list_models(options: argparse.Namespace) -> None:
+    """Print every open-weight model DocQA downloads, with its role,
+    licence, parameters and the size of its 16-bit files. Then stop with
+    an error on a licence nobody reviewed, and with --hub, on a licence or
+    size Hugging Face gives differently today."""
+    # Two lines a model, so the table stays narrow: the facts on the
+    # first, what DocQA uses it for under it.
+    width = max(len(model.name) for model in MODELS)
+    print(f"{'model':<{width}}  {'licence':<10}  billion     GB")
+    for model in MODELS:
+        role = model.role
+        if model.copy_of:
+            role += f"; a copy of {model.copy_of}"
+        elif model.review:
+            role += "; licence reviewed"
+        billions = model.parameters / 1e9
+        size = gigabytes(model.parameters)
+        print(
+            f"{model.name:<{width}}  {licence_of(model, MODELS):<10}  "
+            f"{billions:>7.2f}  {size:>5.2f}"
+        )
+        print(f"  {role}")
+    problems = licence_problems(MODELS)
+    if options.hub:
+        problems += hub_differences(MODELS)
+    if problems:
+        sys.exit("docqa: " + "\ndocqa: ".join(problems))
+    checked = " and Hugging Face agrees" if options.hub else ""
+    print(
+        f"{len(MODELS)} models, every licence permissive or reviewed{checked}"
+    )
 
 
 def print_rank_scores(searched: list[tuple[Case, list[Passage]]]) -> None:
@@ -4912,6 +5036,11 @@ def main() -> None:
         help=f"answer with {LOCAL_MODEL} on this computer",
     )
     eval_command.add_argument(
+        "--model",
+        help=f"with --local, the open-weight model that answers, by its "
+        f"Hugging Face name (default: {LOCAL_MODEL})",
+    )
+    eval_command.add_argument(
         "--ranks",
         action="store_true",
         help=f"print where each case's passage ranks in the first "
@@ -4927,6 +5056,34 @@ def main() -> None:
         "--answers",
         action="store_true",
         help="print both answers under each case",
+    )
+    eval_command.add_argument(
+        "--save",
+        type=Path,
+        metavar="FILE",
+        help="with --local, write the model's name and each case's results "
+        "to FILE, for docqa swap",
+    )
+    swap_command = commands.add_parser(
+        "swap",
+        help="compare two models' saved runs of docqa eval, case by case",
+    )
+    swap_command.add_argument(
+        "first", type=Path, help="the run of the model in use now"
+    )
+    swap_command.add_argument(
+        "second", type=Path, help="the run of the model that might replace it"
+    )
+    models_command = commands.add_parser(
+        "models",
+        help="list every open-weight model DocQA downloads, with its role, "
+        "licence and size, and stop on a licence nobody reviewed",
+    )
+    models_command.add_argument(
+        "--hub",
+        action="store_true",
+        help="also ask Hugging Face for each model's licence and size, and "
+        "stop where they differ from the list",
     )
     compare_command = commands.add_parser(
         "compare",
@@ -6509,6 +6666,14 @@ def main() -> None:
 
     if options.command == "eval":
         evaluate_cases(options)
+        return
+
+    if options.command == "swap":
+        compare_models(options)
+        return
+
+    if options.command == "models":
+        list_models(options)
         return
 
     if options.command == "write-questions":

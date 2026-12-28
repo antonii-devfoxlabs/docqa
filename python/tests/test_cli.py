@@ -17,7 +17,9 @@ from test_providers import google_client, openai_client
 from docqa import cli as cli_module
 from docqa import embed as embed_module
 from docqa.cli import main
+from docqa.evaluate import CaseResult, save_results
 from docqa.generate import QUOTED_INSTRUCTION
+from docqa.models import MODELS, OpenModel
 from docqa.pairwise import PADDING_BEFORE
 from docqa.runs import Graded, Run, save_run
 from docqa.search import words
@@ -5781,3 +5783,147 @@ def test_gate_names_a_mistake_in_the_thresholds(
             str(thresholds),
         )
     assert stopped.value.code == f"docqa: {thresholds}: MRR has flor"
+
+
+def test_eval_model_needs_local(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cases = tmp_path / "cases.json"
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "eval", str(cases), "--model", "Qwen/Qwen3-0.6B")
+    assert stopped.value.code == (
+        "docqa: --model names a local model; add --local"
+    )
+
+
+def test_a_local_answerer_loads_the_model_it_is_given(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loaded: list[tuple[str, str]] = []
+
+    def fake_load(name: str, dtype: str = "float32") -> Any:
+        loaded.append((name, dtype))
+        return None
+
+    monkeypatch.setattr("docqa.context.load_generator", fake_load)
+    cli_module.answerer(True, model="microsoft/Phi-4-mini-instruct")
+    cli_module.answerer(True)
+    assert loaded == [
+        ("microsoft/Phi-4-mini-instruct", "bfloat16"),
+        ("Qwen/Qwen3-1.7B", "bfloat16"),
+    ]
+
+
+def test_models_lists_every_model_with_its_licence_and_size(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, "models")
+    printed = capsys.readouterr().out
+    lines = printed.splitlines()
+    assert lines[0].split() == ["model", "licence", "billion", "GB"]
+    qwen = lines.index(next(line for line in lines if "Qwen3-1.7B" in line))
+    assert lines[qwen].split() == [
+        "Qwen/Qwen3-1.7B",
+        "apache-2.0",
+        "2.03",
+        "4.06",
+    ]
+    assert lines[qwen + 1].strip() == "answers (default), rewriting, routing"
+    assert "page search (compared); licence reviewed" in printed
+    assert "; a copy of Qwen/Qwen3-0.6B" in printed
+    assert max(len(line) for line in lines) <= 78
+    assert lines[-1] == "19 models, every licence permissive or reviewed"
+
+
+def test_models_stops_on_a_licence_nobody_reviewed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    unread = OpenModel("meta-llama/Example", "answers", "llama3.2", 10)
+    monkeypatch.setattr(cli_module, "MODELS", (*MODELS, unread))
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "models")
+    assert stopped.value.code == (
+        "docqa: meta-llama/Example: llama3.2 is not permissive; read it and "
+        "write a review"
+    )
+
+
+def test_eval_save_needs_a_local_model(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "eval",
+            "cases.json",
+            "--save",
+            str(tmp_path / "run.json"),
+        )
+    assert stopped.value.code == (
+        "docqa: --save keeps a local model's answers; add --local and leave "
+        "out --search-only"
+    )
+
+
+def test_swap_puts_two_saved_runs_side_by_side(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    questions = [f"question {number}" for number in range(4)]
+    save_results(
+        tmp_path / "small.json",
+        "Qwen/Qwen3-0.6B",
+        [
+            CaseResult(question, True, given, False)
+            for question, given in zip(
+                questions, [True, False, False, True], strict=True
+            )
+        ],
+    )
+    save_results(
+        tmp_path / "large.json",
+        "Qwen/Qwen3-1.7B",
+        [CaseResult(question, True, True, True) for question in questions],
+    )
+    run(
+        monkeypatch,
+        "swap",
+        str(tmp_path / "small.json"),
+        str(tmp_path / "large.json"),
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:2] == ["first:  Qwen/Qwen3-0.6B", "second: Qwen/Qwen3-1.7B"]
+    assert lines[3].split()[:6] == ["given", "2", "of", "4", "4", "of"]
+    assert lines[4].split()[:9] == [
+        "whole",
+        "0",
+        "of",
+        "4",
+        "4",
+        "of",
+        "4",
+        "4",
+        "0",
+    ]
+
+
+def test_swap_stops_when_the_runs_asked_different_questions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    save_results(
+        tmp_path / "one.json", "a/b", [CaseResult("one", True, True, True)]
+    )
+    save_results(
+        tmp_path / "two.json", "c/d", [CaseResult("two", True, True, True)]
+    )
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "swap",
+            str(tmp_path / "one.json"),
+            str(tmp_path / "two.json"),
+        )
+    assert stopped.value.code == (
+        "docqa: the two runs did not ask the same questions"
+    )

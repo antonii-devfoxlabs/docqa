@@ -789,6 +789,32 @@ def test_eval_rerank_sorts_the_first_thirty_again(
     assert lines[:3] == expected
 
 
+def test_eval_rerank_reads_each_pair_once_across_runs(
+    url: str,
+    fake_model: None,
+    fake_reranker: FakeReranker,
+    documents: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ingest_and_save(documents, monkeypatch)
+    capsys.readouterr()
+    cases = write_cases(tmp_path)
+    arguments = ["docqa", "eval", str(cases), "--search-only", "--rerank"]
+    monkeypatch.setattr(
+        sys, "argv", [*arguments, "--documents", str(documents)]
+    )
+    main()
+    first = capsys.readouterr().out
+    assert len(fake_reranker.read) == 60
+    # A second run, as with another model, takes every score from the
+    # file the first one saved, and finds the same passages.
+    main()
+    assert len(fake_reranker.read) == 60
+    assert capsys.readouterr().out == first
+
+
 def test_eval_runs_each_case_given_the_passage_and_through_search(
     url: str,
     fake_model: None,
@@ -846,6 +872,7 @@ def test_eval_runs_each_case_given_the_passage_and_through_search(
         f"whole pipeline right: {found_count} of 2",
         f"works {found_count}, model failed 0, "
         f"search missed {2 - found_count}, right without it 0",
+        "answered by Qwen/Qwen3-1.7B",
     ]
 
 

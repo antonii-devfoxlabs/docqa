@@ -377,3 +377,37 @@ def verdict(search_found: bool, answer_right: bool) -> str:
     if search_found:
         return "works" if answer_right else "model failed"
     return "right without it" if answer_right else "search missed"
+
+
+@dataclass(frozen=True)
+class CaseResult:
+    """How one case went in docqa eval: did search find its passage, was
+    the answer right given the case's own passages, and was the whole
+    pipeline's answer right."""
+
+    question: str
+    found: bool
+    given: bool
+    whole: bool
+
+
+def save_results(path: Path, model: str, results: list[CaseResult]) -> None:
+    """Write one eval's results, with the model that answered, as JSON."""
+    path.write_text(
+        json.dumps(
+            {
+                "model": model,
+                "cases": [result.__dict__ for result in results],
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def load_results(path: Path) -> tuple[str, list[CaseResult]]:
+    """The model and the results docqa eval --save wrote."""
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    return saved["model"], [CaseResult(**case) for case in saved["cases"]]

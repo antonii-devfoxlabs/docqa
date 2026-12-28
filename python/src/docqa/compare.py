@@ -351,14 +351,13 @@ def reranked_lists(
     from docqa.rerank import (
         RERANK_DEPTH,
         RERANKER,
-        SCORES_VERSION,
         load_pair_scores,
         load_reranker,
         rerank,
         save_pair_scores,
+        scores_made_by,
         scores_path,
     )
-    from docqa.versions import model_revision
 
     by_meaning, vectors = meaning_lists(
         setting, cases, passages, folder, RERANK_DEPTH, allowed_each
@@ -368,11 +367,7 @@ def reranked_lists(
     # pair it read in an earlier run, on this commit or another, is not
     # read again: on CPU each pair is the slowest part of a measurement.
     path = scores_path(folder, RERANKER)
-    made_by: dict[str, str | int | None] = {
-        "version": SCORES_VERSION,
-        "model": RERANKER,
-        "revision": model_revision(RERANKER),
-    }
+    made_by = scores_made_by(RERANKER)
     saved = load_pair_scores(path, made_by)
     before = len(saved)
     pairs = 0
