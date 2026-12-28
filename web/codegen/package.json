@@ -4,8 +4,8 @@
   "private": true,
   "description": "Makes lib/docqa-api.ts from openapi.json. It has its own folder because openapi-typescript needs TypeScript 5's compiler API, which TypeScript 7 does not have.",
   "scripts": {
-    "generate": "openapi-typescript ../../openapi.json --default-non-nullable false --output ../lib/docqa-api.ts",
-    "check": "openapi-typescript ../../openapi.json --default-non-nullable false --output ../lib/docqa-api.ts --check"
+    "generate": "npm ci --silent && openapi-typescript ../../openapi.json --default-non-nullable false --output ../lib/docqa-api.ts",
+    "check": "npm ci --silent && openapi-typescript ../../openapi.json --default-non-nullable false --output ../lib/docqa-api.ts --check"
   },
   "devDependencies": {
     "openapi-typescript": "7.13.0",

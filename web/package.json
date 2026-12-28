@@ -7,8 +7,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "contract": "npm ci --prefix codegen --silent && npm run generate --prefix codegen",
-    "contract:check": "npm ci --prefix codegen --silent && npm run check --prefix codegen",
+    "contract": "npm run generate --prefix codegen",
+    "contract:check": "npm run check --prefix codegen",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --conditions=react-server --test"
   },
