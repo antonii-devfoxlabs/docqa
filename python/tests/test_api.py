@@ -1254,7 +1254,7 @@ def test_docqa_user_add_prints_the_token_alone(
     captured = capsys.readouterr()
     [token] = captured.out.splitlines()
     assert Users(users_path(documents)).find(token) is not None
-    assert "lena is a staff" in captured.err
+    assert "added lena (staff)" in captured.err
     monkeypatch.setattr(
         "sys.argv", ["docqa", "user", "list", "--documents", str(documents)]
     )

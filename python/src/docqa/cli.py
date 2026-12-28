@@ -294,7 +294,7 @@ def user_command(folder: Path, action: str, name: str, reader: str) -> None:
         # variable; the advice goes to standard error.
         print(token)
         print(
-            f"docqa: {name} is a {reader}; this token is shown once and "
+            f"docqa: added {name} ({reader}); this token is shown once and "
             "replaces any earlier one",
             file=sys.stderr,
         )
