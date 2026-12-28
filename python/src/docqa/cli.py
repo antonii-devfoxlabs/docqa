@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 from anthropic import Anthropic
@@ -194,6 +194,7 @@ from docqa.readers import READERS, allowed_numbers
 from docqa.rerank import (
     RERANK_DEPTH,
     RERANKER,
+    LazyReranker,
     load_pair_scores,
     load_reranker,
     rerank,
@@ -612,10 +613,15 @@ def evaluate_cases(options: argparse.Namespace) -> None:
             "patterns for the answer; run them with --search-only"
         )
     model = load_model(MODEL)
-    reranker = load_reranker() if options.rerank else None
     # The search is the same whichever model answers, so the reranker's
     # scores are saved as docqa compare saves them: a second run, with
-    # another model, reads none of its pairs again.
+    # another model, reads none of its pairs again and never loads the
+    # reranker. rerank only calls predict, which LazyReranker has.
+    reranker = (
+        cast("CrossEncoder", LazyReranker(load_reranker))
+        if options.rerank
+        else None
+    )
     scores_file = scores_path(options.documents, RERANKER)
     made_by = scores_made_by(RERANKER) if reranker else {}
     saved = load_pair_scores(scores_file, made_by) if reranker else {}

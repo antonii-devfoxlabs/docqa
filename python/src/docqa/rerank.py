@@ -3,8 +3,9 @@ reads the question and one passage together and scores how well the
 passage answers it."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from docqa.ingest import Passage
 from docqa.vectors import text_key
@@ -45,6 +46,21 @@ def load_reranker(name: str = RERANKER) -> CrossEncoder:
         name, model_kwargs={"dtype": "float32"}
     )
     return model
+
+
+class LazyReranker:
+    """The reranker, loaded on its first predict. A run that finds every
+    pair's score saved never loads it, and leaves its memory, about 2 GB,
+    to the model that answers."""
+
+    def __init__(self, load: Callable[[], CrossEncoder]) -> None:
+        self.load = load
+        self.model: CrossEncoder | None = None
+
+    def predict(self, pairs: list[tuple[str, str]]) -> Any:
+        if self.model is None:
+            self.model = self.load()
+        return self.model.predict(pairs)
 
 
 def scores_path(folder: Path, model_name: str) -> Path:

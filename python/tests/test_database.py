@@ -808,8 +808,14 @@ def test_eval_rerank_reads_each_pair_once_across_runs(
     main()
     first = capsys.readouterr().out
     assert len(fake_reranker.read) == 60
+
     # A second run, as with another model, takes every score from the
-    # file the first one saved, and finds the same passages.
+    # file the first one saved, finds the same passages, and never loads
+    # the reranker.
+    def no_reranker(name: str = "") -> None:
+        raise AssertionError("the reranker was loaded")
+
+    monkeypatch.setattr("docqa.cli.load_reranker", no_reranker)
     main()
     assert len(fake_reranker.read) == 60
     assert capsys.readouterr().out == first
