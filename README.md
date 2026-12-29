@@ -3226,11 +3226,11 @@ waited 15.3 seconds for their first token.
 An inference server is a program that holds a model and answers over
 HTTP. DocQA can ask one instead of loading the model with PyTorch. Any
 server that speaks OpenAI's chat completions and embeddings API works;
-DocQA was measured with llama.cpp 1.2.0 (`llama serve`, port 9931) and
+DocQA was measured with llama.cpp 1.2.0 (`llama-server`, port 9931) and
 tried with Ollama 0.40.26 (port 11434):
 
 ```bash
-llama serve -hf ggml-org/Qwen3-1.7B-GGUF:Q4_K_M -c 4096
+llama-server -hf ggml-org/Qwen3-1.7B-GGUF:Q4_K_M -c 4096 --cors-origins localhost
 ```
 
 ```bash
@@ -3251,6 +3251,8 @@ model; the server, not DocQA, chooses the model and its bits.
 llama.cpp 1.2.0 reserves the longest the model allows when it fits: 40,960
 tokens for Qwen3 1.7B, and the same 1.3 GB file then took 6.0 GB instead
 of 1.8 GB. DocQA's longest prompt and answer need under 800 tokens.
+`--cors-origins localhost` keeps the web pages open in your browser from
+asking the server: by default it answers any of them.
 
 `evals/models/` keeps three runs of the makers' and llama.cpp's own
 Q4_K_M files, measured on 29 December 2026 on the same machine as the
@@ -3281,7 +3283,7 @@ from `docqa speed --server`, the middle of three runs:
 ### A served embedding model: `docqa vectors`
 
 ```bash
-llama serve -hf Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0 --embedding -c 8192
+llama-server -hf Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0 --embedding -c 8192 --cors-origins localhost
 ```
 
 ```bash
