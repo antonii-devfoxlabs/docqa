@@ -4,7 +4,7 @@ import os
 import sys
 import textwrap
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -20,8 +20,12 @@ from docqa.arrange import KEEP, LAYOUTS, ORDERS, compress, in_order
 from docqa.calibrate import MIN_KAPPA, PART_NAMES
 from docqa.compare import (
     DEFAULT,
+    QWEN3,
     SETTINGS,
+    allowed_by_reader,
     better_worse,
+    meaning_index,
+    nearest_allowed,
     score_setting,
     search_lists,
     sign_test,
@@ -216,6 +220,17 @@ from docqa.search import (
     fuse,
     search,
 )
+from docqa.server import (
+    SERVER,
+    SPEED_RUNS,
+    ServedModel,
+    ServerError,
+    ask_server,
+    connect_server,
+    embed_server,
+    measure_server,
+    served_model,
+)
 from docqa.similarity import nearest
 from docqa.sql import (
     SQL_MODEL,
@@ -254,6 +269,7 @@ from docqa.where import TEXT as PLACE_TEXT
 # Only for the type checker: importing sentence_transformers loads
 # PyTorch, which ingest and keyword search do not need.
 if TYPE_CHECKING:
+    from openai import OpenAI
     from sentence_transformers import CrossEncoder, SentenceTransformer
 
     from docqa.review import Paired
@@ -549,6 +565,24 @@ def check_vectors_model(connection: psycopg.Connection, model: str) -> None:
         )
 
 
+def open_server(url: str) -> tuple[OpenAI, ServedModel]:
+    """The connection to an inference server and the model it runs, or a
+    line that says what is wrong with it."""
+    client = connect_server(url)
+    try:
+        return client, served_model(client)
+    except ServerError as error:
+        sys.exit(f"docqa: {error}")
+
+
+def ask_or_stop(client: OpenAI, model: ServedModel, prompt: str) -> str:
+    """The served model's answer, or stop with what the server said."""
+    try:
+        return ask_server(client, model, prompt, LOCAL_TOKENS)
+    except ServerError as error:
+        sys.exit(f"docqa: {error}")
+
+
 def answerer(
     local: bool,
     instruction: str = INSTRUCTION,
@@ -556,13 +590,22 @@ def answerer(
     model: str = LOCAL_MODEL,
     bits: int = 16,
     group: int = GROUP,
+    server: str | None = None,
 ) -> Callable[[str, list[Passage]], str]:
     """A function that answers a question from passages with the given
     instruction: Claude through Anthropic's SDK, the provider's hosted
     model through its own SDK when one is named (ask --tables --provider),
-    or with local, the open-weight model on this computer, model, its
+    the model an inference server runs when server gives its address, or
+    with local, the open-weight model on this computer, model, its
     weights rounded to bits with group weights to a scale when bits is
     under 16."""
+    if server:
+        connection, served = open_server(server)
+        return lambda question, passages: ask_or_stop(
+            connection,
+            served,
+            build_answer_text(question, passages, instruction),
+        )
     if provider:
         asker = hosted_asker(provider, "answer with --local")
         return lambda question, passages: asker(
@@ -603,15 +646,25 @@ def evaluate_cases(options: argparse.Namespace) -> None:
 
     if options.ranks and not options.search_only:
         sys.exit("docqa: --ranks measures search alone; add --search-only")
+    if options.server and (options.local or options.search_only):
+        sys.exit(
+            "docqa: --server answers with the model the server runs; leave "
+            "out --local and --search-only"
+        )
     if options.model and not options.local:
         sys.exit("docqa: --model names a local model; add --local")
     if options.bits != 16 and not options.local:
         sys.exit("docqa: --bits rounds a local model's weights; add --local")
-    if options.save and (options.search_only or not options.local):
+    if options.save and (
+        options.search_only or not (options.local or options.server)
+    ):
         sys.exit(
-            "docqa: --save keeps a local model's answers; add --local and "
-            "leave out --search-only"
+            "docqa: --save keeps a local model's answers; add --local or "
+            "--server and leave out --search-only"
         )
+    # Asked first, so a server that is not running stops the eval before
+    # any model loads.
+    served = open_server(options.server)[1] if options.server else None
     cases = read_cases(options.cases)
     passages = read_store(options.documents)
     # A wrong label would score search wrongly, so a set with a mistake
@@ -647,6 +700,7 @@ def evaluate_cases(options: argparse.Namespace) -> None:
             model=options.model or LOCAL_MODEL,
             bits=options.bits,
             group=options.group,
+            server=options.server,
         )
     )
     load_dotenv(find_dotenv(usecwd=True))
@@ -742,17 +796,16 @@ def evaluate_cases(options: argparse.Namespace) -> None:
     print(f"whole pipeline right: {counts['whole']} of {total}")
     order = ["works", "model failed", "search missed", "right without it"]
     print(", ".join(f"{name} {verdicts.get(name, 0)}" for name in order))
+    name = options.model or LOCAL_MODEL
     weights = describe(options.bits, options.group)
-    if options.local:
+    if served:
+        name, weights = served.name, served.weights or "weights not named"
+        print(f"answered by {name}, {weights}, at {options.server}")
+    elif options.local:
         kept = "" if options.bits == 16 else f", {weights}"
-        print(f"answered by {options.model or LOCAL_MODEL}{kept}")
+        print(f"answered by {name}{kept}")
     if options.save:
-        save_results(
-            options.save,
-            options.model or LOCAL_MODEL,
-            results_by_case,
-            weights,
-        )
+        save_results(options.save, name, results_by_case, weights)
         print(f"saved to {options.save}")
 
 
@@ -915,6 +968,9 @@ def show_speed(options: argparse.Namespace) -> None:
     # Any passages do: only the prompt's length matters here.
     passages = read_store(options.documents)[:FOUND_TOP]
     prompt = build_answer_text(SPEED_QUESTION, passages)
+    if options.server:
+        show_server_speed(options, prompt)
+        return
     name = options.model or LOCAL_MODEL
     device = options.device or best_device()
     generator = load_generator(name, dtype="bfloat16")
@@ -947,6 +1003,124 @@ def show_speed(options: argparse.Namespace) -> None:
         labels=0,
     )
     print("each, together: tokens a second, for one user and for all")
+
+
+def show_server_speed(options: argparse.Namespace, prompt: str) -> None:
+    """Time the model an inference server runs answering one DocQA prompt
+    for one user, SPEED_RUNS times, and print each run."""
+    if options.model or options.device:
+        sys.exit(
+            "docqa: the server chose its model and where it runs; leave out "
+            "--model and --device"
+        )
+    client, served = open_server(options.server)
+    try:
+        # The first answer also prepares the server, so it is not counted.
+        ask_server(client, served, "Say hello.", 2)
+        speeds = [
+            measure_server(client, served, prompt, options.tokens)
+            for _ in range(SPEED_RUNS)
+        ]
+    except ServerError as error:
+        sys.exit(f"docqa: {error}")
+    print(
+        f"{served.label}: {speeds[0].read:,} tokens read and "
+        f"{speeds[0].tokens} written"
+    )
+    if served.context:
+        print(f"memory reserved for {served.context:,} tokens of context")
+    print_table(
+        ["run", "first token", "tokens a second", "whole"],
+        [
+            [
+                str(number),
+                f"{speed.first:.1f} s",
+                f"{speed.each:.1f}",
+                f"{speed.wait:.1f} s",
+            ]
+            for number, speed in enumerate(speeds, start=1)
+        ],
+        labels=0,
+    )
+
+
+def check_vectors(options: argparse.Namespace) -> None:
+    """Embed the cases' questions and DocQA's children twice, with PyTorch
+    and with the model a server runs, and print how alike the two sets
+    are and what recall@3 each pair of them gives."""
+    client, served = open_server(options.server)
+    cases = read_cases(options.cases)
+    passages = read_store(options.documents)
+    for problem in problems(cases, passages):
+        sys.exit(f"docqa: {problem}")
+    # Imported here, so nothing else waits for PyTorch.
+    from docqa.embed import embed_question, passage_text
+    from docqa.similarity import dot
+
+    meaning = meaning_index(SETTINGS["qwen3"], passages, options.documents)
+    prompt = str(meaning.model.prompts.get("query") or "")
+    asked = [case.question for case in cases]
+    own_questions = [embed_question(meaning.model, text) for text in asked]
+    try:
+        own_way = [prompt + text for text in asked]
+        questions = embed_server(client, served, own_way)
+        bare = embed_server(client, served, asked)
+        texts = [passage_text(text) for text in meaning.texts]
+        chunks = embed_server(client, served, texts)
+    except ServerError as error:
+        sys.exit(f"docqa: {error}")
+    if len(chunks[0]) != len(meaning.vectors[0]):
+        sys.exit(
+            f"docqa: {served.label} gives {len(chunks[0])} numbers a text, "
+            f"{QWEN3} {len(meaning.vectors[0])}: they are "
+            "not the same model"
+        )
+    print(f"{QWEN3} in PyTorch")
+    print(f"{served.label} at {options.server}")
+    rows = []
+    for name, ours, theirs in [
+        ("questions", own_questions, questions),
+        ("chunks", meaning.vectors, chunks),
+    ]:
+        alike = sorted(
+            dot(first, second)
+            for first, second in zip(ours, theirs, strict=True)
+        )
+        rows.append(
+            [
+                name,
+                str(len(alike)),
+                f"{alike[0]:.4f}",
+                f"{alike[len(alike) // 2]:.4f}",
+            ]
+        )
+    print_table(["cosine", "texts", "lowest", "middle"], rows)
+    print()
+    allowed = allowed_by_reader(passages)
+    served_index = replace(meaning, vectors=chunks)
+    rows = []
+    for asks, holds, vectors, index in [
+        ("PyTorch", "PyTorch", own_questions, meaning),
+        ("server", "server", questions, served_index),
+        ("server", "PyTorch", questions, meaning),
+        ("server, no prompt", "server", bare, served_index),
+    ]:
+        lists = [
+            [
+                passages[number - 1]
+                for number in nearest_allowed(
+                    index, vector, allowed[case.reader], FOUND_TOP
+                )
+            ]
+            for case, vector in zip(cases, vectors, strict=True)
+        ]
+        scores = score_setting(asks, cases, lists, len(chunks))
+        rows.append([asks, holds, f"{scores.recall:.2f}", str(scores.found)])
+    print_table(
+        ["questions by", "chunks by", "recall@3", f"found, of {len(cases)}"],
+        rows,
+        labels=2,
+    )
 
 
 def list_models(options: argparse.Namespace) -> None:
@@ -5250,8 +5424,14 @@ def main() -> None:
         "--save",
         type=Path,
         metavar="FILE",
-        help="with --local, write the model's name and each case's results "
-        "to FILE, for docqa swap",
+        help="with --local or --server, write the model's name and each "
+        "case's results to FILE, for docqa swap",
+    )
+    eval_command.add_argument(
+        "--server",
+        metavar="URL",
+        help=f"answer with the model an inference server runs, such as "
+        f"llama.cpp's at {SERVER}",
     )
     eval_command.add_argument(
         "--bits",
@@ -5370,6 +5550,32 @@ def main() -> None:
         type=Path,
         default=Path("../documents"),
         help="the folder the passages come from (default: ../documents)",
+    )
+    speed_command.add_argument(
+        "--server",
+        metavar="URL",
+        help=f"time the model an inference server runs instead, one user at "
+        f"a time, such as llama.cpp's at {SERVER}",
+    )
+    vectors_command = commands.add_parser(
+        "vectors",
+        help=f"check that an inference server gives the same vectors as "
+        f"PyTorch for {QWEN3}",
+    )
+    vectors_command.add_argument(
+        "cases", type=Path, help="the cases' JSON file"
+    )
+    vectors_command.add_argument(
+        "--server",
+        metavar="URL",
+        default=SERVER,
+        help=f"where the server listens (default: {SERVER})",
+    )
+    vectors_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
     )
     models_command = commands.add_parser(
         "models",
@@ -6983,6 +7189,10 @@ def main() -> None:
 
     if options.command == "speed":
         show_speed(options)
+        return
+
+    if options.command == "vectors":
+        check_vectors(options)
         return
 
     if options.command == "write-questions":

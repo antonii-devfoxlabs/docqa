@@ -19,6 +19,7 @@ from test_quantise import tiny_model
 from docqa import cli as cli_module
 from docqa import embed as embed_module
 from docqa.cli import main
+from docqa.compare import MeaningIndex
 from docqa.evaluate import CaseResult, save_results
 from docqa.fit import Context, Speed
 from docqa.generate import QUOTED_INSTRUCTION
@@ -27,6 +28,7 @@ from docqa.pairwise import PADDING_BEFORE
 from docqa.quantise import GROUP, Shrunk
 from docqa.runs import Graded, Run, save_run
 from docqa.search import words
+from docqa.server import ServedModel, ServerError
 from docqa.versions import Part
 
 DOCUMENTS = Path(__file__).parents[2] / "documents"
@@ -5864,7 +5866,7 @@ def test_models_lists_every_model_with_its_licence_and_size(
     assert "page search (compared); licence reviewed" in printed
     assert "; a copy of Qwen/Qwen3-0.6B" in printed
     assert max(len(line) for line in lines) <= 78
-    assert lines[-1] == "21 models, every licence permissive or reviewed"
+    assert lines[-1] == "24 models, every licence permissive or reviewed"
 
 
 def test_models_stops_on_a_licence_nobody_reviewed(
@@ -5891,8 +5893,8 @@ def test_eval_save_needs_a_local_model(
             str(tmp_path / "run.json"),
         )
     assert stopped.value.code == (
-        "docqa: --save keeps a local model's answers; add --local and leave "
-        "out --search-only"
+        "docqa: --save keeps a local model's answers; add --local or "
+        "--server and leave out --search-only"
     )
 
 
@@ -6131,3 +6133,147 @@ def test_speed_times_each_count_of_users(
         *("1", "1.0", "s", "20.0", "20.0", "3.0", "s", "0.03", "GB")
     ]
     assert lines[3].split()[4] == "80.0"
+
+
+ADDRESS = "http://127.0.0.1:9931"
+SERVED = ServedModel("ggml-org/Qwen3-1.7B-GGUF", "Q4_K_M", 4096)
+
+
+def test_eval_server_answers_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for other in ("--local", "--search-only"):
+        with pytest.raises(SystemExit) as stopped:
+            run(monkeypatch, "eval", "c.json", "--server", ADDRESS, other)
+        assert stopped.value.code == (
+            "docqa: --server answers with the model the server runs; leave "
+            "out --local and --search-only"
+        )
+
+
+def test_eval_stops_before_it_loads_anything_when_no_server_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def nobody(client: object) -> ServedModel:
+        raise ServerError("no server answers")
+
+    monkeypatch.setattr(cli_module, "served_model", nobody)
+    # The cases' file does not exist: the server is asked before it is read.
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "eval", "missing.json", "--server", ADDRESS)
+    assert stopped.value.code == "docqa: no server answers"
+
+
+def test_speed_server_prints_each_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "a.md").write_text("# A\n\nOne.\n")
+    run(monkeypatch, "ingest", str(tmp_path))
+    capsys.readouterr()
+    monkeypatch.setattr(cli_module, "served_model", lambda client: SERVED)
+    monkeypatch.setattr(cli_module, "ask_server", lambda *arguments: "Hello.")
+    monkeypatch.setattr(
+        cli_module,
+        "measure_server",
+        lambda client, model, prompt, tokens: Speed(
+            1, 299, 0.2, 0.4, tokens, 0
+        ),
+    )
+    speed = ("speed", "--server", ADDRESS, "--documents", str(tmp_path))
+    run(monkeypatch, *speed)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == (
+        "ggml-org/Qwen3-1.7B-GGUF:Q4_K_M: 299 tokens read and 40 written"
+    )
+    assert lines[1] == "memory reserved for 4,096 tokens of context"
+    assert lines[3].split() == ["1", "0.2", "s", "97.5", "0.6", "s"]
+    assert len(lines) == 6
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, *speed, "--device", "cpu")
+    assert "leave out --model and --device" in str(stopped.value.code)
+
+
+class PromptedModel:
+    """An embedding model with a question prompt: its vectors are
+    plain_vector's."""
+
+    prompts = {"query": "Query: "}
+
+    def encode_query(self, texts: list[str]) -> list[list[float]]:
+        return [plain_vector(f"Query: {text}") for text in texts]
+
+
+def plain_vector(text: str) -> list[float]:
+    """Along x for a passage on mugs and a question with its prompt, along
+    y for anything else: a question without its prompt too."""
+    prompted = text.startswith("Query: ")
+    about_mugs = "mug" in text and "?" not in text
+    return [1.0, 0.0] if prompted or about_mugs else [0.0, 1.0]
+
+
+def test_vectors_compares_a_server_with_pytorch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    shop = tmp_path / "shop"
+    shop.mkdir()
+    # Four passages: three without a word on mugs, so a question that
+    # points the wrong way finds those three first.
+    (shop / "a.md").write_text(
+        "# Shop\n\nMugs: a mug can go back in 60 days.\n\n"
+        "## Lamps\n\nLamps.\n\n## Bowls\n\nBowls.\n\n## Vases\n\nVases.\n"
+    )
+    run(monkeypatch, "ingest", str(shop))
+    passages = cli_module.read_store(shop)
+    asked = [
+        {
+            "question": "How long can I send a mug back?",
+            "kind": "plain",
+            "passages": [{"source": "a.md", "heading": "Shop"}],
+            "must": ["60 days"],
+            "reader": "staff",
+        }
+    ]
+    cases = tmp_path / "cases.json"
+    cases.write_text(json.dumps(asked))
+    texts = [embed_module.passage_text(passage) for passage in passages]
+    model: Any = PromptedModel()
+    meaning = MeaningIndex(
+        model,
+        passages,
+        [plain_vector(text) for text in texts],
+        list(range(1, len(passages) + 1)),
+        0,
+    )
+    monkeypatch.setattr(cli_module, "meaning_index", lambda *a: meaning)
+    monkeypatch.setattr(cli_module, "served_model", lambda client: SERVED)
+    monkeypatch.setattr(
+        cli_module,
+        "embed_server",
+        lambda client, served, sent: [plain_vector(text) for text in sent],
+    )
+    check = ("vectors", str(cases), "--documents", str(shop))
+    run(monkeypatch, *check)
+    lines = capsys.readouterr().out.splitlines()
+    split = [re.split(r"  +", line) for line in lines]
+    assert ["questions", "1", "1.0000", "1.0000"] in split
+    assert ["chunks", "4", "1.0000", "1.0000"] in split
+    # The same question, sent without the model's prompt, misses.
+    assert split[-4:] == [
+        ["PyTorch", "PyTorch", "1.00", "1"],
+        ["server", "server", "1.00", "1"],
+        ["server", "PyTorch", "1.00", "1"],
+        ["server, no prompt", "server", "0.00", "0"],
+    ]
+
+    monkeypatch.setattr(
+        cli_module,
+        "embed_server",
+        lambda client, served, sent: [[1.0, 0.0, 0.0] for _ in sent],
+    )
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, *check)
+    assert "they are not the same model" in str(stopped.value.code)

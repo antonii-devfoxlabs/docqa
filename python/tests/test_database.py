@@ -12,6 +12,7 @@ import pytest
 from helpers import FakeReranker, read_all
 from sentence_transformers import SentenceTransformer
 
+from docqa import cli as cli_module
 from docqa import embed as embed_module
 from docqa.cli import main
 from docqa.database import (
@@ -26,9 +27,11 @@ from docqa.database import (
     vectors_model,
 )
 from docqa.embed import MODEL
+from docqa.evaluate import load_results, load_weights
 from docqa.ingest import Metadata, Passage
 from docqa.parents import nearest_parents
 from docqa.readers import READERS
+from docqa.server import ServedModel
 from docqa.similarity import normalize
 
 PUBLIC = Metadata("Returns policy", "2026-12-01", "", "public")
@@ -945,3 +948,47 @@ def test_search_stops_on_vectors_saved_before_the_model_column(
         "docqa: the database holds vectors from before DocQA saved which "
         "model made them; run: docqa db"
     )
+
+
+def test_eval_server_saves_the_served_model_s_answers(
+    url: str,
+    fake_model: None,
+    documents: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ingest_and_save(documents, monkeypatch)
+    capsys.readouterr()
+    served = ServedModel("ggml-org/Qwen3-1.7B-GGUF", "Q4_K_M", 4096)
+    monkeypatch.setattr(cli_module, "served_model", lambda client: served)
+    prompts: list[str] = []
+
+    def ask(client: Any, model: ServedModel, prompt: str, tokens: int) -> str:
+        assert (model, tokens) == (served, 150)
+        prompts.append(prompt)
+        return "Yes [1]." if "mug" in prompt.split("Question:")[-1] else "No."
+
+    monkeypatch.setattr(cli_module, "ask_server", ask)
+    saved = tmp_path / "run.json"
+    address = "http://127.0.0.1:9931"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            *("docqa", "eval", str(write_cases(tmp_path))),
+            *("--server", address, "--save", str(saved)),
+            *("--documents", str(documents)),
+        ],
+    )
+    main()
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-2:] == [
+        f"answered by ggml-org/Qwen3-1.7B-GGUF, Q4_K_M, at {address}",
+        f"saved to {saved}",
+    ]
+    # Two cases, each answered from its own passages and from search's.
+    assert len(prompts) == 4
+    model, results = load_results(saved)
+    assert (model, load_weights(saved)) == (served.name, "Q4_K_M")
+    assert [result.given for result in results] == [True, False]

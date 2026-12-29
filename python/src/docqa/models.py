@@ -170,6 +170,27 @@ MODELS = (
         751_632_384,
         copy_of="Qwen/Qwen3-0.6B",
     ),
+    OpenModel(
+        "ggml-org/Qwen3-1.7B-GGUF",
+        "answers, GGUF (measured)",
+        "apache-2.0",
+        2_031_739_904,
+        copy_of="Qwen/Qwen3-1.7B",
+    ),
+    OpenModel(
+        "ibm-granite/granite-4.0-1b-GGUF",
+        "answers, GGUF (measured)",
+        "apache-2.0",
+        1_631_750_144,
+        copy_of="ibm-granite/granite-4.0-1b",
+    ),
+    OpenModel(
+        "allenai/OLMo-2-0425-1B-Instruct-GGUF",
+        "answers, GGUF (measured)",
+        "",
+        1_484_916_736,
+        copy_of="allenai/OLMo-2-0425-1B-Instruct",
+    ),
 )
 
 # A model's name on Hugging Face, in quotes: an owner and a name with a

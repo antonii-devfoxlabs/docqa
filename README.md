@@ -3044,9 +3044,10 @@ npm run build
 
 ## Open models: licences, sizes, quality
 
-DocQA downloads 21 open-weight models: the ones that answer, judge,
+DocQA uses 24 open-weight models: the ones that answer, judge,
 embed, rerank, describe pictures and search pages, the one the web
-page suggests questions with, and two it measured answers with.
+page suggests questions with, two it measured answers with, and three
+GGUF copies an inference server runs (see "A model server").
 `python/src/docqa/models.py` lists each of them with its role, the
 licence tag its Hugging Face card gives and the number of weights in
 its files, checked on 28 and 29 December 2026.
@@ -3219,6 +3220,87 @@ Each and together are tokens a second, on the Mac's graphics part, with 40
 tokens written for each user. On the processor (`--device cpu`), Qwen3 1.7B
 wrote 18.1 tokens a second for one user and 41.8 for four, and four users
 waited 15.3 seconds for their first token.
+
+## A model server: `--server`
+
+An inference server is a program that holds a model and answers over
+HTTP. DocQA can ask one instead of loading the model with PyTorch. Any
+server that speaks OpenAI's chat completions and embeddings API works;
+DocQA was measured with llama.cpp 1.2.0 (`llama serve`, port 9931) and
+tried with Ollama 0.40.26 (port 11434):
+
+```bash
+llama serve -hf ggml-org/Qwen3-1.7B-GGUF:Q4_K_M -c 4096
+```
+
+```bash
+uv run docqa speed --server http://127.0.0.1:9931
+uv run docqa eval ../evals/questions.json --rerank --server http://127.0.0.1:9931 --save ../runs-server.json
+uv run docqa swap ../evals/models/qwen3-1.7b.json ../runs-server.json
+```
+
+`python/src/docqa/server.py` does the asking, through OpenAI's SDK with
+the server's address and a fixed word for a key, so a real
+`OPENAI_API_KEY` is never sent there. It asks for no thinking and
+temperature 0, and stops with a line that says what to do when no server
+answers, when the model is still loading, or when a model spent all its
+tokens thinking. `eval --server` saves the name the server gives its
+model; the server, not DocQA, chooses the model and its bits.
+
+`-c 4096` is the context the server reserves memory for. Without it,
+llama.cpp 1.2.0 reserves the longest the model allows when it fits: 40,960
+tokens for Qwen3 1.7B, and the same 1.3 GB file then took 6.0 GB instead
+of 1.8 GB. DocQA's longest prompt and answer need under 800 tokens.
+
+`evals/models/` keeps three runs of the makers' and llama.cpp's own
+Q4_K_M files, measured on 29 December 2026 on the same machine as the
+runs above. The change is against the same model in 16 bits in PyTorch,
+so it holds both the bits and the program.
+
+| Run | GB of the file | Right, given | Right, whole | Change, given | Change, whole |
+| --- | --- | --- | --- | --- | --- |
+| `qwen3-1.7b-q4-k-m` | 1.28 | 46 of 49 | 43 of 49 | +0.04 (-0.04 to +0.12) | +0.02 (-0.06 to +0.12) |
+| `granite-4.0-1b-q4-k-m` | 1.02 | 32 of 49 | 28 of 49 | -0.06 (-0.20 to +0.06) | -0.14 (-0.29 to -0.02) |
+| `olmo-2-1b-q4-k-m` | 0.94 | 24 of 49 | 23 of 49 | -0.02 (-0.12 to +0.06) | -0.10 (-0.22 to +0.00) |
+
+Granite was run with `-ngl 36`. With every layer on a Mac's graphics
+part, llama.cpp 1.2.0 wrote `8888...` for every question, 0 of 49 right
+(ggml-org/llama.cpp issue 33854, open on that day); with four layers on
+the processor it answers.
+
+One answer of 40 tokens to a DocQA prompt, one user, Q4_K_M files,
+from `docqa speed --server`, the middle of three runs:
+
+| Model | Where | First token | Tokens a second |
+| --- | --- | --- | --- |
+| Qwen3 1.7B | graphics part | 0.2 s | 106.5 |
+| Qwen3 1.7B | processor (`-ngl 0`) | 0.7 s | 74.0 |
+| Granite 4.0 1B | 36 layers on the graphics part | 0.3 s | 87.5 |
+| OLMo 2 1B | graphics part | 0.1 s | 154.7 |
+
+### A served embedding model: `docqa vectors`
+
+```bash
+llama serve -hf Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0 --embedding -c 8192
+```
+
+```bash
+uv run docqa vectors ../evals/questions.json
+```
+
+`docqa vectors` embeds the cases' questions and DocQA's children twice,
+with sentence-transformers in PyTorch and with the server, and prints how
+alike the two sets are and what recall@3 each pair of them gives. Run it
+before you mix vectors of two programs in one index. On 29 December 2026
+the 8-bit file's vectors had a cosine of at least 0.9994 with PyTorch's
+32-bit ones, and every mix found the same 44 of 49. With `--pooling
+mean`, the wrong setting for this model, the server found 13 of 49 and
+printed no error.
+
+The server embeds exactly the text it gets. sentence-transformers adds
+Qwen3-Embedding's question prompt by itself; `docqa vectors` puts the
+same prompt in front of each question it sends, and shows what leaving
+it out does.
 
 ## Checks
 
