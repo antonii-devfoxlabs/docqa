@@ -1,5 +1,6 @@
 {
   "model": "ibm-granite/granite-4.0-1b",
+  "weights": "16 bits",
   "cases": [
     {
       "question": "How long can I send a mug back?",

@@ -1,7 +1,13 @@
 from pathlib import Path
 
 from docqa.compare import sign_test
-from docqa.evaluate import CaseResult, load_cases, load_results, save_results
+from docqa.evaluate import (
+    CaseResult,
+    load_cases,
+    load_results,
+    load_weights,
+    save_results,
+)
 from docqa.models import (
     MODELS,
     OpenModel,
@@ -118,6 +124,14 @@ def test_saved_results_come_back_as_they_were(tmp_path: Path) -> None:
     results = [CaseResult("Who wrote it?", True, False, True)]
     save_results(tmp_path / "run.json", "Qwen/Qwen3-1.7B", results)
     assert load_results(tmp_path / "run.json") == ("Qwen/Qwen3-1.7B", results)
+    assert load_weights(tmp_path / "run.json") == "16 bits"
+    save_results(
+        tmp_path / "small.json",
+        "Qwen/Qwen3-1.7B",
+        results,
+        "8 bits, groups of 128",
+    )
+    assert load_weights(tmp_path / "small.json") == "8 bits, groups of 128"
 
 
 def test_model_change_counts_fixed_and_broken_cases() -> None:

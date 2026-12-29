@@ -61,6 +61,7 @@ from docqa.evaluate import (
     load_cases,
     load_results,
     load_unanswerable,
+    load_weights,
     near_copies,
     problems,
     rank_scores,
@@ -190,6 +191,7 @@ from docqa.providers import (
 )
 from docqa.quality import NAMES as QUALITY_NAMES
 from docqa.quality import Grading
+from docqa.quantise import GROUP, describe
 from docqa.readers import READERS, allowed_numbers
 from docqa.rerank import (
     RERANK_DEPTH,
@@ -551,11 +553,15 @@ def answerer(
     instruction: str = INSTRUCTION,
     provider: str | None = None,
     model: str = LOCAL_MODEL,
+    bits: int = 16,
+    group: int = GROUP,
 ) -> Callable[[str, list[Passage]], str]:
     """A function that answers a question from passages with the given
     instruction: Claude through Anthropic's SDK, the provider's hosted
     model through its own SDK when one is named (ask --tables --provider),
-    or with local, the open-weight model on this computer, model."""
+    or with local, the open-weight model on this computer, model, its
+    weights rounded to bits with group weights to a scale when bits is
+    under 16."""
     if provider:
         asker = hosted_asker(provider, "answer with --local")
         return lambda question, passages: asker(
@@ -568,6 +574,10 @@ def answerer(
         # Two bytes a weight: about 4 GB of memory for Qwen3 1.7B
         # instead of 8.
         generator = load_generator(model, dtype="bfloat16")
+        if bits < 16:
+            from docqa.quantise import quantise_model
+
+            quantise_model(generator[1], bits, group)
         return lambda question, passages: generate_local(
             generator, question, passages, instruction
         )
@@ -594,6 +604,8 @@ def evaluate_cases(options: argparse.Namespace) -> None:
         sys.exit("docqa: --ranks measures search alone; add --search-only")
     if options.model and not options.local:
         sys.exit("docqa: --model names a local model; add --local")
+    if options.bits != 16 and not options.local:
+        sys.exit("docqa: --bits rounds a local model's weights; add --local")
     if options.save and (options.search_only or not options.local):
         sys.exit(
             "docqa: --save keeps a local model's answers; add --local and "
@@ -629,7 +641,12 @@ def evaluate_cases(options: argparse.Namespace) -> None:
     answer = (
         None
         if options.search_only
-        else answerer(options.local, model=options.model or LOCAL_MODEL)
+        else answerer(
+            options.local,
+            model=options.model or LOCAL_MODEL,
+            bits=options.bits,
+            group=options.group,
+        )
     )
     load_dotenv(find_dotenv(usecwd=True))
     counts = {"found": 0, "given": 0, "whole": 0}
@@ -724,11 +741,16 @@ def evaluate_cases(options: argparse.Namespace) -> None:
     print(f"whole pipeline right: {counts['whole']} of {total}")
     order = ["works", "model failed", "search missed", "right without it"]
     print(", ".join(f"{name} {verdicts.get(name, 0)}" for name in order))
+    weights = describe(options.bits, options.group)
     if options.local:
-        print(f"answered by {options.model or LOCAL_MODEL}")
+        kept = "" if options.bits == 16 else f", {weights}"
+        print(f"answered by {options.model or LOCAL_MODEL}{kept}")
     if options.save:
         save_results(
-            options.save, options.model or LOCAL_MODEL, results_by_case
+            options.save,
+            options.model or LOCAL_MODEL,
+            results_by_case,
+            weights,
         )
         print(f"saved to {options.save}")
 
@@ -761,8 +783,8 @@ def compare_models(options: argparse.Namespace) -> None:
             )
     except ValueError as error:
         sys.exit(f"docqa: {error}")
-    print(f"first:  {first_model}")
-    print(f"second: {second_model}")
+    print(f"first:  {first_model}, {load_weights(options.first)}")
+    print(f"second: {second_model}, {load_weights(options.second)}")
     print_table(
         [
             "",
@@ -782,6 +804,40 @@ def compare_models(options: argparse.Namespace) -> None:
     )
     print("chance: how often fair coins split the moved cases this unevenly")
     print(f"95% interval: the middle 95% of the change over {DRAWS} draws")
+
+
+def show_quantised(options: argparse.Namespace) -> None:
+    """Load a local model in 16 bits and print, for its weights kept in 16
+    bits, in 8 and 4 bits with group weights to a scale, and in 4 bits with
+    one scale a row, the memory they take and how far rounding moved them.
+    The model is only measured: nothing is written."""
+    # Imported here, so nothing else waits for PyTorch.
+    from docqa.context import load_generator
+    from docqa.quantise import WEIGHT_BYTES, quantise_model
+
+    name = options.model or LOCAL_MODEL
+    _, model = load_generator(name, dtype="bfloat16")
+    settings = [(8, options.group), (4, options.group), (4, 0)]
+    results = [
+        quantise_model(model, bits, group, write=False)
+        for bits, group in settings
+    ]
+    weights = results[0].quantised + results[0].kept
+    print(
+        f"{name}: {weights / 1e9:.2f} billion weights in memory, "
+        f"{results[0].quantised / 1e9:.2f} billion in linear layers"
+    )
+    rows = [["16 bits", f"{weights * WEIGHT_BYTES / 1e9:.2f}", "-"]]
+    rows += [
+        [
+            describe(result.bits, result.group),
+            f"{result.gigabytes:.2f}",
+            f"{result.error:.1%}",
+        ]
+        for result in results
+    ]
+    print_table(["weights", "GB", "error"], rows)
+    print("error: how far rounding moved a weight, as a share of its size")
 
 
 def list_models(options: argparse.Namespace) -> None:
@@ -5088,6 +5144,21 @@ def main() -> None:
         help="with --local, write the model's name and each case's results "
         "to FILE, for docqa swap",
     )
+    eval_command.add_argument(
+        "--bits",
+        type=int,
+        choices=[16, 8, 4],
+        default=16,
+        help="with --local, round the model's weights to 8 or 4 bits before "
+        "it answers (default: 16, as published)",
+    )
+    eval_command.add_argument(
+        "--group",
+        type=int,
+        default=GROUP,
+        help=f"with --bits, how many weights share one scale; 0 gives each "
+        f"row of a layer one scale (default: {GROUP})",
+    )
     swap_command = commands.add_parser(
         "swap",
         help="compare two models' saved runs of docqa eval, case by case",
@@ -5097,6 +5168,22 @@ def main() -> None:
     )
     swap_command.add_argument(
         "second", type=Path, help="the run of the model that might replace it"
+    )
+    quantise_command = commands.add_parser(
+        "quantise",
+        help="show what 8 and 4 bits do to a local model's memory and "
+        "weights",
+    )
+    quantise_command.add_argument(
+        "--model",
+        help=f"the open-weight model, by its Hugging Face name (default: "
+        f"{LOCAL_MODEL})",
+    )
+    quantise_command.add_argument(
+        "--group",
+        type=int,
+        default=GROUP,
+        help=f"how many weights share one scale (default: {GROUP})",
     )
     models_command = commands.add_parser(
         "models",
@@ -6698,6 +6785,10 @@ def main() -> None:
 
     if options.command == "models":
         list_models(options)
+        return
+
+    if options.command == "quantise":
+        show_quantised(options)
         return
 
     if options.command == "write-questions":

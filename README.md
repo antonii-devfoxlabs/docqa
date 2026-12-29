@@ -3090,7 +3090,7 @@ bootstrap. `eval --rerank` reads the reranker's scores that `docqa
 compare` saves, so a second run reads no pair again and does not load
 the reranker.
 
-`evals/models/` keeps four runs, measured on 28 and 29 December 2026
+`evals/models/` keeps four 16-bit runs, measured on 28 and 29 December 2026
 on a 16 GB MacBook Pro (M2 Pro), on its processor, in bfloat16 with
 greedy decoding, while other programs used most of its memory, so the
 minutes are long. A test checks that each run asked exactly the
@@ -3110,6 +3110,66 @@ judges, Qwen3 4B Instruct, Phi-4-mini-instruct and Granite 4.2 3B, are
 7 to 8 GB at 16 bits; on the same machine a run with Phi-4-mini
 answered one question in ten minutes, its memory moved to the disk, and
 was stopped.
+
+## Quantisation
+
+A quantised model keeps each weight in 8 or 4 bits instead of 16. A
+group of 128 weights of one row is stored as small whole numbers and
+one 16-bit scale: the largest weight of the group, by size, divided
+by 127 for 8 bits or by 7 for 4 bits. A weight comes back as its
+whole number times the scale. `python/src/docqa/quantise.py` does
+this to every linear layer of a local model and leaves the embedding
+table and the output layer in 16 bits.
+
+```bash
+uv run docqa quantise --model Qwen/Qwen3-1.7B
+uv run docqa eval ../evals/questions.json --local --rerank --model Qwen/Qwen3-1.7B --bits 4 --save ../runs-4bit.json
+uv run docqa swap ../evals/models/qwen3-1.7b.json ../runs-4bit.json
+```
+
+`docqa quantise` loads a model, rounds its weights three ways and
+prints the memory its weights would take in 16 bits, in 8 and 4 bits
+with groups of 128, and in 4 bits with one scale for a whole row,
+with how far rounding moved a weight. It writes nothing. `eval
+--bits 8` or `--bits 4` answers with the rounded weights; `--group`
+sets how many weights share a scale, and `--group 0` gives one scale
+a row. The saved file records how the weights were kept, and `docqa
+swap` prints it beside each model's name.
+
+The rounding is simulated: each weight is rounded and then turned
+back into a 16-bit number, so the model answers with exactly the
+values a quantised file holds, but PyTorch still keeps 16 bits a
+weight here. The memory is counted from the weights and scales, not
+taken from the process. A tool that keeps the small numbers, such as
+llama.cpp's GGUF files, saves it for real.
+
+The 16-bit size `docqa quantise` prints counts a table that two
+layers share once; `docqa models` prints the size of the files, which
+store such a table twice. That is why Qwen3 1.7B is 3.44 GB here and
+4.06 GB there.
+
+`evals/models/` keeps seven quantised runs beside the four 16-bit ones,
+measured on 29 December 2026 on the same machine, with groups of 128 unless
+the table says otherwise. The memory is what `docqa quantise` counts for
+the weights. The change is the right answers given the passages, against
+the same model in 16 bits, with its 95% interval from `docqa swap`.
+
+| Run | Weights | GB | Right, given | Right, whole | Change, given | Minutes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `qwen3-1.7b-8bit` | 8 bits | 2.05 | 44 of 49 | 43 of 49 | +0.00 (+0.00 to +0.00) | 13.2 |
+| `qwen3-1.7b-4bit` | 4 bits | 1.35 | 36 of 49 | 31 of 49 | -0.16 (-0.29 to -0.04) | 16.6 |
+| `qwen3-1.7b-4bit-row` | 4 bits, one scale a row | 1.33 | 13 of 49 | 24 of 49 | -0.63 (-0.78 to -0.49) | 17.4 |
+| `granite-4.0-1b-8bit` | 8 bits | 1.86 | 35 of 49 | 34 of 49 | +0.00 (-0.08 to +0.08) | 15.7 |
+| `granite-4.0-1b-4bit` | 4 bits | 1.15 | 25 of 49 | 32 of 49 | -0.20 (-0.37 to -0.06) | 10.4 |
+| `olmo-2-1b-8bit` | 8 bits | 1.91 | 26 of 49 | 27 of 49 | +0.02 (+0.00 to +0.06) | 12.5 |
+| `olmo-2-1b-4bit` | 4 bits | 1.38 | 15 of 49 | 17 of 49 | -0.20 (-0.35 to -0.08) | 6.4 |
+
+In 8 bits no family changed in a way 49 cases can show. In 4 bits, rounded
+to the nearest step as `quantise.py` does, every family answered clearly
+fewer right given its passages, and one scale a row was far worse still.
+Makers' 4-bit files use better methods than plain rounding, such as
+quantisation-aware training: measure such a file with `docqa swap` before
+trusting it.
 
 ## Checks
 

@@ -7,12 +7,14 @@ from typing import Any, cast
 
 import httpx2
 import pytest
+import torch
 from anthropic import Anthropic
 from helpers import FakeReranker
 from sentence_transformers import SentenceTransformer
 from test_database import FakeModel, fake_model, random_vector  # noqa: F401
 from test_generate import fake_client
 from test_providers import google_client, openai_client
+from test_quantise import tiny_model
 
 from docqa import cli as cli_module
 from docqa import embed as embed_module
@@ -5796,6 +5798,34 @@ def test_eval_model_needs_local(
     )
 
 
+def test_eval_bits_needs_local(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cases = tmp_path / "cases.json"
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "eval", str(cases), "--bits", "4")
+    assert stopped.value.code == (
+        "docqa: --bits rounds a local model's weights; add --local"
+    )
+
+
+def test_a_local_answerer_rounds_the_weights_only_when_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = tiny_model(tied=True)
+    layer = model.model.layers[0].mlp.down_proj.weight
+    before = layer.clone()
+    monkeypatch.setattr(
+        "docqa.context.load_generator",
+        lambda name, dtype="float32": (None, model),
+    )
+    cli_module.answerer(True)
+    assert torch.equal(layer, before)
+    cli_module.answerer(True, bits=4, group=128)
+    assert not torch.equal(layer, before)
+    assert len(set(layer[0, :128].tolist())) <= 15
+
+
 def test_a_local_answerer_loads_the_model_it_is_given(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -5892,7 +5922,10 @@ def test_swap_puts_two_saved_runs_side_by_side(
         str(tmp_path / "large.json"),
     )
     lines = capsys.readouterr().out.splitlines()
-    assert lines[:2] == ["first:  Qwen/Qwen3-0.6B", "second: Qwen/Qwen3-1.7B"]
+    assert lines[:2] == [
+        "first:  Qwen/Qwen3-0.6B, 16 bits",
+        "second: Qwen/Qwen3-1.7B, 16 bits",
+    ]
     assert lines[3].split()[:9] == [
         "given",
         "2",
@@ -5918,6 +5951,61 @@ def test_swap_puts_two_saved_runs_side_by_side(
     ]
     assert lines[5].startswith("fixed: right only with the second model")
     assert max(len(line) for line in lines) <= 78
+
+
+def test_swap_names_how_each_run_kept_its_weights(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    results = [CaseResult("one", True, True, True)]
+    save_results(tmp_path / "full.json", "Qwen/Qwen3-1.7B", results)
+    save_results(
+        tmp_path / "small.json",
+        "Qwen/Qwen3-1.7B",
+        results,
+        "4 bits, groups of 128",
+    )
+    run(
+        monkeypatch,
+        "swap",
+        str(tmp_path / "full.json"),
+        str(tmp_path / "small.json"),
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:2] == [
+        "first:  Qwen/Qwen3-1.7B, 16 bits",
+        "second: Qwen/Qwen3-1.7B, 4 bits, groups of 128",
+    ]
+
+
+def test_quantise_prints_the_memory_and_the_error_of_each_setting(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model = tiny_model(tied=True)
+    before = [parameter.clone() for parameter in model.parameters()]
+    monkeypatch.setattr(
+        "docqa.context.load_generator",
+        lambda name, dtype="float32": (None, model),
+    )
+    run(monkeypatch, "quantise", "--model", "Qwen/Qwen3-1.7B")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("Qwen/Qwen3-1.7B: ")
+    assert [line.split("  ")[0] for line in lines[2:6]] == [
+        "16 bits",
+        "8 bits, groups of 128",
+        "4 bits, groups of 128",
+        "4 bits, one scale a row",
+    ]
+    assert lines[1].split() == ["weights", "GB", "error"]
+    assert lines[2].split()[-1] == "-"
+    assert all(line.endswith("%") for line in lines[3:6])
+    assert lines[-1].startswith("error: ")
+    assert max(len(line) for line in lines) <= 78
+    after = list(model.parameters())
+    assert all(
+        torch.equal(old, new) for old, new in zip(before, after, strict=True)
+    )
 
 
 def test_swap_stops_when_the_runs_asked_different_questions(

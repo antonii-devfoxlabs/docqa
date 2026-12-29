@@ -391,12 +391,20 @@ class CaseResult:
     whole: bool
 
 
-def save_results(path: Path, model: str, results: list[CaseResult]) -> None:
-    """Write one eval's results, with the model that answered, as JSON."""
+def save_results(
+    path: Path,
+    model: str,
+    results: list[CaseResult],
+    weights: str = "16 bits",
+) -> None:
+    """Write one eval's results, with the model that answered and how its
+    weights were kept (16 bits, or what docqa eval --bits made of them),
+    as JSON."""
     path.write_text(
         json.dumps(
             {
                 "model": model,
+                "weights": weights,
                 "cases": [result.__dict__ for result in results],
             },
             indent=2,
@@ -411,3 +419,10 @@ def load_results(path: Path) -> tuple[str, list[CaseResult]]:
     """The model and the results docqa eval --save wrote."""
     saved = json.loads(path.read_text(encoding="utf-8"))
     return saved["model"], [CaseResult(**case) for case in saved["cases"]]
+
+
+def load_weights(path: Path) -> str:
+    """How the weights of the model in a saved run were kept: 16 bits, or
+    the bits and group docqa eval --bits used."""
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    return str(saved["weights"])
