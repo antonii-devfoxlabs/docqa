@@ -3563,6 +3563,45 @@ with the 370 questions cut into five parts by question, three times over,
 the two classifiers get 88 and 89 % of the kept-back questions right, by
 group 86 and 86 %. On an M2 Pro the classifier of words learns in 8 ms.
 
+## A tuned placer: `docqa tune`
+
+```bash
+uv run docqa tune ../training/places.json --save ../documents/.docqa/placer
+uv run docqa baseline ../training/places.json --adapter ../documents/.docqa/placer --each --test ../evals/questions.json ../evals/held_out.json ../evals/several.json ../evals/sql.json ../evals/sql_held_out.json ../evals/both.json
+```
+
+`docqa tune` trains Qwen3 0.6B with LoRA (PEFT) on the 297 examples that
+`split()` leaves to learn from. The model reads the question alone, with no
+prompt, and answers with the place. Its own 596 million weights stay as they
+are; the adapter has 1.15 million and is a file of 4.6 MB. After every round
+the command prints the loss on both parts and the right answers on the 73
+kept back, and `--save` keeps the best round. `--rank`, `--rate`, `--rounds`,
+`--seed` and `--model` change the rest. On an M2 Pro six rounds take about
+four minutes and up to 6 GB of memory.
+
+Measured on 30 December 2026, the best round of each run by the questions
+kept back; the settings were chosen before the test was read:
+
+| Run | Kept back, of 73 | Test, of 131 | Tables, of 30 | Text, of 89 | Both, of 12 |
+| --- | --- | --- | --- | --- | --- |
+| Qwen3 0.6B with the prompt, not trained | 43 | 89 | 0 | 89 | 0 |
+| Qwen3 0.6B tuned (rank 8, rate 2e-4, seed 0) | 65 | 117 | 26 | 81 | 10 |
+| the same, seed 1 | 66 | 120 | 25 | 83 | 12 |
+| the same, seed 2 | 66 | 123 | 27 | 84 | 12 |
+| Granite 4.0 350M tuned | 63 | 119 | 25 | 83 | 11 |
+| SmolLM2 360M tuned | 55 | 96 | 30 | 62 | 4 |
+| words, the number to beat | 61 | 121 | 25 | 88 | 8 |
+
+So no tuned model clearly beats the classifier of words, and DocQA keeps its
+prompted placer. Rank 2, 8 and 32 get 65, 65 and 66 of the 73; a rate of
+2e-5 gets 62 after six rounds, and 2e-3 its best 65 after the first.
+
+One mistake has a cause: all 14 examples without a question mark are for the
+tables, so the tuned model sends five short searches of the text, such as
+"gift card expiry", to the tables. With a question mark added, four of the
+five go to the text. The kept-back part comes from the same examples and
+cannot show it.
+
 ## Checks
 
 ```bash

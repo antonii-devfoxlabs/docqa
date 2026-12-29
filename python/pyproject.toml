@@ -12,6 +12,7 @@ dependencies = [
     "numpy>=2.5.5",
     "openai>=3.76.1",
     "pdfplumber>=0.11.11",
+    "peft>=0.22.0",
     "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.10",
     "python-dotenv>=1.2.4",

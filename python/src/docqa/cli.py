@@ -264,7 +264,11 @@ from docqa.sql import (
 from docqa.store import load_store, refresh, store_path, stored_passages
 from docqa.synthetic import QUESTION_TOKENS, draft_cases
 from docqa.tables import TABLES, load_tables
+from docqa.teach import PUPILS
 from docqa.tool import CHOOSER, MOST_SEARCHES, STARTS, Searched
+from docqa.tune import RANK as TUNE_RANK
+from docqa.tune import RATE as TUNE_RATE
+from docqa.tune import ROUNDS as TUNE_ROUNDS
 from docqa.users import Users, users_path
 from docqa.versions import Part
 from docqa.where import BOTH as PLACE_BOTH
@@ -285,6 +289,7 @@ from docqa.where import TEXT as PLACE_TEXT
 # PyTorch, which ingest and keyword search do not need.
 if TYPE_CHECKING:
     from openai import OpenAI
+    from peft import PeftModel
     from sentence_transformers import CrossEncoder, SentenceTransformer
 
     from docqa.examples import Example
@@ -5599,6 +5604,15 @@ def print_baselines(options: argparse.Namespace) -> None:
     from docqa.examples import split
     from docqa.where import ORDER, TEXT, choose, place_scores
 
+    # Asked first, so a wrong folder does not cost the wait below.
+    if (
+        options.adapter
+        and not (options.adapter / "adapter_config.json").is_file()
+    ):
+        sys.exit(
+            f"docqa: no adapter in {options.adapter};"
+            " train one with docqa tune --save"
+        )
     test = placed_questions(options.test)
     training, validation = split(read_examples(options.examples))
     if len({example.place for example in training}) < 2:
@@ -5628,6 +5642,8 @@ def print_baselines(options: argparse.Namespace) -> None:
         ],
         "the prompt": [choose(one).place for one in scores],
     }
+    if options.adapter:
+        ways["tuned"] = tuned_places(options.adapter, held + test)
     right = [place for place, _ in held + test]
     marks = {
         name: [
@@ -5674,13 +5690,110 @@ def print_baselines(options: argparse.Namespace) -> None:
     print_table(
         ["", "kept back", "test", *ORDER, "gained", "lost", "chance"], table
     )
+    if options.adapter:
+        gained, lost = better_worse(
+            marks["words"][len(held) :], marks["tuned"][len(held) :]
+        )
+        print(
+            f"\ntuned against words: {gained} gained, {lost} lost,"
+            f" chance {sign_test(gained, lost):.3f}"
+        )
     if options.each:
+        shown = "tuned" if options.adapter else "words"
         print()
-        print("wrong by words:")
-        chosen = ways["words"][len(held) :]
+        print(f"wrong by {shown}:")
+        chosen = ways[shown][len(held) :]
         for (place, question), given in zip(test, chosen, strict=True):
             if given != place:
                 print(f"  {place} -> {given}  {question}")
+
+
+def tuned_places(folder: Path, asked: list[tuple[str, str]]) -> list[str]:
+    """The place a tuned model chooses for each question."""
+    from docqa.examples import Example
+    from docqa.tune import check, load_tuned
+
+    questions = [
+        Example(question, place, "", "") for place, question in asked
+    ]
+    return check(load_tuned(folder), questions).places
+
+
+def tune_placer(options: argparse.Namespace) -> None:
+    """Train an adapter for a small model on a file of examples and print,
+    after every round, the loss on the examples it learns from and how it
+    does on the ones kept back. --save keeps the adapter of the best
+    round. The test plays no part here."""
+    # Imported here, so nothing else waits for PyTorch.
+    from docqa import tune
+    from docqa.context import load_generator
+    from docqa.examples import split
+    from docqa.where import ORDER
+
+    if options.rank < 1 or options.rounds < 1 or options.rate <= 0:
+        sys.exit("docqa: --rank and --rounds start at 1, --rate above 0")
+    training, held = split(read_examples(options.examples))
+    if not training or not held:
+        sys.exit("docqa: too few examples to keep some back")
+    generator = load_generator(options.model)
+
+    def cells(checked: tune.Checked) -> list[str]:
+        """The loss on the kept-back questions, then the right answers:
+        all of them and each place alone."""
+        by_place = [
+            sum(
+                place == example.place == row
+                for place, example in zip(checked.places, held, strict=True)
+            )
+            for row in ORDER
+        ]
+        return [
+            f"{checked.loss:.3f}",
+            *map(str, [tune.right(checked, held), *by_place]),
+        ]
+
+    totals = [sum(example.place == row for example in held) for row in ORDER]
+    rows = [["cases", "", "", str(len(held)), *map(str, totals)]]
+    rows.append(["not trained", "", *cells(tune.check(generator, held))])
+    generator = tune.add_adapter(generator, options.rank, options.seed)
+    model = cast("PeftModel", generator[1])
+    part, total = model.get_nb_trainable_parameters()
+    print(
+        f"{options.model}: training may change {part / 1e6:.2f} million"
+        f" weights, beside {(total - part) / 1e6:.0f} million that stay"
+    )
+    print(f"{len(training)} examples to learn from, {len(held)} kept back")
+    best: tune.Checked | None = None
+    best_round = 0
+    for number, loss in enumerate(
+        tune.tune(
+            generator, training, options.rate, options.rounds, options.seed
+        ),
+        start=1,
+    ):
+        checked = tune.check(generator, held)
+        rows.append([f"round {number}", f"{loss:.3f}", *cells(checked)])
+        print(
+            f"round {number} of {options.rounds}:"
+            f" {tune.right(checked, held)} of {len(held)} right",
+            file=sys.stderr,
+            flush=True,
+        )
+        if tune.better(checked, best, held):
+            best, best_round = checked, number
+            if options.save:
+                # Only the adapter: False keeps peft from asking the Hub
+                # whether the model's own vocabulary was changed.
+                model.save_pretrained(
+                    str(options.save), save_embedding_layers=False
+                )
+    print()
+    print_table(["", "loss", "kept-back loss", "right", *ORDER], rows)
+    print()
+    print(f"best on the kept-back questions: round {best_round}")
+    if options.save:
+        size = (options.save / "adapter_model.safetensors").stat().st_size
+        print(f"saved: {options.save}, {size / 1e6:.1f} MB")
 
 
 def one_line(result: Result) -> str:
@@ -7342,11 +7455,62 @@ def run_command() -> None:
         "examples its place has",
     )
     baseline_command.add_argument(
+        "--adapter",
+        type=Path,
+        help="also ask the model this adapter was trained on, and compare "
+        "it with the classifier of words; with --each, print what it gets "
+        "wrong instead",
+    )
+    baseline_command.add_argument(
         "--documents",
         type=Path,
         default=Path("../documents"),
         help="the documents' folder, where the prompt's scores are saved "
         "(default: ../documents)",
+    )
+    tune_command = commands.add_parser(
+        "tune",
+        help="train an adapter that makes a small model the placer, and "
+        "check it after every round on questions kept back",
+    )
+    tune_command.add_argument(
+        "examples", type=Path, help="the file of examples"
+    )
+    tune_command.add_argument(
+        "--model",
+        default=PUPILS[0],
+        help=f"the model to train (default: {PUPILS[0]})",
+    )
+    tune_command.add_argument(
+        "--rank",
+        type=int,
+        default=TUNE_RANK,
+        help=f"how wide the adapter's tables are (default: {TUNE_RANK})",
+    )
+    tune_command.add_argument(
+        "--rate",
+        type=float,
+        default=TUNE_RATE,
+        help=f"how far one step moves a weight (default: {TUNE_RATE:g})",
+    )
+    tune_command.add_argument(
+        "--rounds",
+        type=int,
+        default=TUNE_ROUNDS,
+        help="how often the model sees every example "
+        f"(default: {TUNE_ROUNDS})",
+    )
+    tune_command.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="another order and another random start (default: 0)",
+    )
+    tune_command.add_argument(
+        "--save",
+        type=Path,
+        help="the folder for the adapter of the best round; without it, "
+        "nothing is kept",
     )
     routes_command = commands.add_parser(
         "routes",
@@ -7915,6 +8079,10 @@ def run_command() -> None:
 
     if options.command == "examples":
         check_examples(options)
+        return
+
+    if options.command == "tune":
+        tune_placer(options)
         return
 
     if options.command == "baseline":

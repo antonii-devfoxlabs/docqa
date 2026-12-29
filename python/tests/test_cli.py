@@ -6747,3 +6747,123 @@ def test_baseline_refuses_examples_of_one_place(
     assert stopped.value.code == (
         "docqa: the examples need at least two places"
     )
+
+
+def to_tune(
+    monkeypatch: pytest.MonkeyPatch, folder: Path
+) -> tuple[Path, list[str]]:
+    """A file of examples, and a tiny model in the place of the real one;
+    the names of the models that were asked for go into the list."""
+    asked: list[str] = []
+
+    def fresh(name: str) -> Any:
+        asked.append(name)
+        return Letters(), tiny_pupil()
+
+    monkeypatch.setattr("docqa.context.load_generator", fresh)
+    monkeypatch.setattr("docqa.tune.load_generator", fresh)
+    # tables and text start with one letter, which Letters cannot tell
+    # apart: the scores are read at three other letters.
+    monkeypatch.setattr(
+        "docqa.tune.first_tokens", lambda *_: [ord("T"), ord("t"), ord("b")]
+    )
+    examples = [
+        an_example(f"How many mugs, {number}?", "tables", f"mugs {number}")
+        for number in range(10)
+    ] + [
+        an_example(f"Is glaze {number} safe?", "text", f"glaze {number}")
+        for number in range(10)
+    ]
+    return write_set(folder / "examples.json", examples), asked
+
+
+def test_tune_checks_every_round_and_saves_the_best(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    vectors: dict[str, list[float]],
+) -> None:
+    examples, asked = to_tune(monkeypatch, tmp_path)
+    folder = tmp_path / "placer"
+    run(
+        monkeypatch,
+        "tune",
+        str(examples),
+        "--model",
+        "tiny",
+        "--rank",
+        "2",
+        "--rounds",
+        "2",
+        "--save",
+        str(folder),
+    )
+    printed = capsys.readouterr()
+    out = printed.out
+    assert asked == ["tiny"]
+    assert "tiny: training may change" in out
+    kept = re.search(r"(\d+) examples to learn from, (\d+) kept back", out)
+    assert kept is not None
+    assert int(kept[1]) + int(kept[2]) == 20
+    names = [line.split("  ")[0] for line in out.splitlines()]
+    for row in ["cases", "not trained", "round 1", "round 2"]:
+        assert row in names
+    assert "round 2 of 2: " in printed.err
+    assert re.search(r"best on the kept-back questions: round [12]", out)
+    assert f"saved: {folder}, " in out
+    assert (folder / "adapter_config.json").is_file()
+
+    # The saved adapter is one more way in the comparison.
+    monkeypatch.setattr(
+        "docqa.where.place_scores",
+        lambda _, asked, places: ([{"text": 0.9} for _ in asked], 0),
+    )
+    run(
+        monkeypatch,
+        "baseline",
+        str(examples),
+        "--test",
+        *placed_test(tmp_path),
+        "--adapter",
+        str(folder),
+        "--each",
+    )
+    out = capsys.readouterr().out
+    assert re.search(r"^tuned +\d+ +\d", out, re.MULTILINE)
+    assert "tuned against words: " in out
+    assert "wrong by tuned:" in out
+
+
+def test_tune_without_a_folder_keeps_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    examples, _ = to_tune(monkeypatch, tmp_path)
+    before = sorted(tmp_path.iterdir())
+    run(monkeypatch, "tune", str(examples), "--rounds", "1")
+    assert "saved" not in capsys.readouterr().out
+    assert sorted(tmp_path.iterdir()) == before
+
+
+@pytest.mark.parametrize("option", ["--rank", "--rounds", "--rate"])
+def test_tune_refuses_to_train_nothing(
+    monkeypatch: pytest.MonkeyPatch, option: str
+) -> None:
+    with pytest.raises(SystemExit, match="start at 1, --rate above 0"):
+        run(monkeypatch, "tune", "examples.json", option, "0")
+
+
+def test_baseline_says_where_the_adapter_is_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with pytest.raises(SystemExit, match="train one with docqa tune --save"):
+        run(
+            monkeypatch,
+            "baseline",
+            "examples.json",
+            "--test",
+            *placed_test(tmp_path),
+            "--adapter",
+            str(tmp_path / "none"),
+        )
