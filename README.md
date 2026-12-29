@@ -3267,8 +3267,9 @@ so it holds both the bits and the program.
 
 Granite was run with `-ngl 36`. With every layer on a Mac's graphics
 part, llama.cpp 1.2.0 wrote `8888...` for every question, 0 of 49 right
-(ggml-org/llama.cpp issue 33854, open on that day); with four layers on
-the processor it answers.
+(ggml-org/llama.cpp issue 33854, open on that day); with the first
+five layers on the processor it answers (llama.cpp counts the output step
+as one of the 36).
 
 One answer of 40 tokens to a DocQA prompt, one user, Q4_K_M files,
 from `docqa speed --server`, the middle of three runs:
@@ -3277,7 +3278,7 @@ from `docqa speed --server`, the middle of three runs:
 | --- | --- | --- | --- |
 | Qwen3 1.7B | graphics part | 0.2 s | 106.5 |
 | Qwen3 1.7B | processor (`-ngl 0`) | 0.7 s | 74.0 |
-| Granite 4.0 1B | 36 layers on the graphics part | 0.3 s | 87.5 |
+| Granite 4.0 1B | graphics part, `-ngl 36` | 0.3 s | 87.5 |
 | OLMo 2 1B | graphics part | 0.1 s | 154.7 |
 
 ### A served embedding model: `docqa vectors`

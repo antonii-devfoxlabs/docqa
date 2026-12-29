@@ -51,12 +51,16 @@ def connect_server(url: str) -> OpenAI:
 
     # The SDK insists on a key. This one is a fixed word, so a real key in
     # OPENAI_API_KEY is never sent to a program that does not need it.
-    return OpenAI(
+    client = OpenAI(
         base_url=url.rstrip("/") + "/v1",
         api_key="no-key-needed",
         timeout=PATIENCE,
         max_retries=0,
     )
+    # The SDK also reads these two from the environment and sends them.
+    client.organization = None
+    client.project = None
+    return client
 
 
 @contextmanager

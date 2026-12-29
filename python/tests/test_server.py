@@ -43,6 +43,15 @@ def test_a_real_key_never_goes_to_the_server(
     assert str(client.base_url) == "http://127.0.0.1:9931/v1/"
 
 
+def test_the_account_s_names_never_go_to_the_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-of-the-reader")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-of-the-reader")
+    headers = connect_server(SERVER).default_headers
+    assert "of-the-reader" not in str(headers)
+
+
 def test_the_served_model_s_name_and_weights_are_told_apart() -> None:
     def listed(entry: dict[str, Any]) -> ServedModel:
         entry = {"object": "model", "created": 1, "owned_by": "me", **entry}
