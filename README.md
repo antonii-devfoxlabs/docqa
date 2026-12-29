@@ -3485,7 +3485,10 @@ a model can go on saying the old fact with the new passage in front of
 it: 10, 21 and 2 of 24. Trained with the passage, it says the new one more
 often than the untrained model does. That is still not always better than
 a prompt: Granite answered 36 of 48 with the passage, against 37 for the
-untrained model with three examples. The passage here is always the right
+untrained model with three examples. And the gain can stay with the
+taught facts: on the 24 that were never taught, with the passage in the
+prompt, Qwen3 went from 22 to 23, but Granite fell from 22 to 13 and
+SmolLM2 from 23 to 17. The passage here is always the right
 one and the only one, so these are not `docqa eval` scores.
 
 One run took 7 to 10 minutes and up to 8 GB of memory with Qwen3 0.6B.
