@@ -1401,8 +1401,9 @@ model names checked on 24 December 2026; they change):
 A provider that is busy answers 429 or 503, and its SDK waits a moment and
 sends the request again. DocQA gives all three the same `TRIES`, 3 with the
 first one, wherever it makes a client. Left alone, Anthropic's and OpenAI's
-Python SDKs also send a request 3 times, and Google's 5 (measured on 29
-December 2026). A test counts the requests that reach a busy server.
+Python SDKs also send a request 3 times. Google's sends it 5 times through
+the Interactions API, which DocQA uses, and once through `generate_content`
+(measured on 29 December 2026). A test counts the requests that reach a busy server.
 
 Hosted replies are not saved: every run asks again, and is billed.
 
@@ -3310,8 +3311,8 @@ picks four slots that share the context of `-c`:
 
 | Model | Settings | First token, middle and slowest | Whole answer, middle and slowest | Tokens a second together |
 | --- | --- | --- | --- | --- |
-| Qwen3 1.7B | `-c 4096 -np 1` | 3.3 s, 5.4 s | 4.1 s, 6.3 s | 82 |
-| Qwen3 1.7B | `-c 4096 -nocb` | 1.6 s, 3.1 s | 2.5 s, 4.1 s | 99 |
+| Qwen3 1.7B | `-c 4096 -np 1` | 3.2 s, 5.3 s | 4.1 s, 6.2 s | 82 |
+| Qwen3 1.7B | `-c 4096 -nocb` | 1.7 s, 3.1 s | 2.5 s, 4.3 s | 98 |
 | Qwen3 1.7B | `-c 4096` | 0.3 s, 0.8 s | 1.8 s, 4.9 s | 112 |
 | Granite 4.0 1B, `-ngl 36` | `-c 4096 -np 1` | 1.6 s, 3.0 s | 1.8 s, 3.4 s | 29 |
 | Granite 4.0 1B, `-ngl 36` | `-c 4096` | 1.2 s, 1.7 s | 2.7 s, 5.4 s | 31 |
