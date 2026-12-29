@@ -3547,6 +3547,22 @@ for both, although it gets 67 of the 75 drafts kept back right: a kept-back
 part with the same wrong labels cannot show them. `--no-balance` counts
 every mistake the same, however few examples its place has.
 
+A total hides a rare place. Learned with only some of the 39 questions for
+both (the average of 30 random draws, or all 39), the classifier of words
+gets right:
+
+| Questions for both | Every mistake counts the same: all of 131 | both, of 12 | Balanced: all of 131 | both, of 12 |
+| --- | --- | --- | --- | --- |
+| 5 | 118 | 0 | 119 | 1 |
+| 10 | 118 | 0.5 | 120 | 3 |
+| 20 | 121 | 4 | 122 | 6 |
+| 39 | 121 | 7 | 121 | 8 |
+
+Kept-back questions whose siblings were learned from flatter a classifier:
+with the 370 questions cut into five parts by question, three times over,
+the two classifiers get 88 and 89 % of the kept-back questions right, by
+group 86 and 86 %. On an M2 Pro the classifier of words learns in 8 ms.
+
 ## Checks
 
 ```bash
