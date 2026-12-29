@@ -3580,7 +3580,7 @@ kept back, and `--save` keeps the best round. `--rank`, `--rate`, `--rounds`,
 four minutes and up to 6 GB of memory.
 
 Measured on 30 December 2026, the best round of each run by the questions
-kept back; the settings were chosen before the test was read:
+kept back; the settings were chosen by those questions, not by the test:
 
 | Run | Kept back, of 73 | Test, of 131 | Tables, of 30 | Text, of 89 | Both, of 12 |
 | --- | --- | --- | --- | --- | --- |
@@ -3599,8 +3599,8 @@ prompted placer. Rank 2, 8 and 32 get 65, 65 and 66 of the 73; a rate of
 One mistake has a cause: all 14 examples without a question mark are for the
 tables, so the tuned model sends five short searches of the text, such as
 "gift card expiry", to the tables. With a question mark added, four of the
-five go to the text. The kept-back part comes from the same examples and
-cannot show it.
+five go to the text; two other short searches go there without one. The
+kept-back part comes from the same examples and cannot show it.
 
 ## Checks
 
