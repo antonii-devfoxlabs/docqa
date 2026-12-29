@@ -56,14 +56,18 @@ class Context:
 
 
 def context_of(config: Any) -> Context:
-    """Read a model's context settings from its config. A model with a
-    kind of layer this sum is wrong for is refused by name."""
+    """Read a model's context settings from its config. A model this sum is
+    wrong for is refused, with the reason."""
     kinds = set(getattr(config, "layer_types", None) or [FULL])
     others = sorted(kinds - {FULL})
     if others:
         raise ValueError(
             f"it has layers this sum does not cover: {', '.join(others)}"
         )
+    if getattr(config, "kv_lora_rank", None):
+        raise ValueError("it compresses its keys and values")
+    if not hasattr(config, "num_key_value_heads"):
+        raise ValueError("its config has no num_key_value_heads")
     # A config may leave out what follows from its other numbers.
     size = getattr(config, "head_dim", None) or (
         config.hidden_size // config.num_attention_heads

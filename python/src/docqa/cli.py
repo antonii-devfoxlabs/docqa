@@ -858,7 +858,8 @@ def show_fit(options: argparse.Namespace) -> None:
     except OSError:
         sys.exit(
             f"docqa: cannot read the config of {name} from Hugging Face; "
-            "check the name and the connection"
+            "check the name and the connection, and whether its licence "
+            "must be accepted there first"
         )
     if options.tokens > context.longest:
         sys.exit(

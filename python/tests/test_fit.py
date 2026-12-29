@@ -3,7 +3,7 @@ from typing import cast
 import pytest
 import torch
 from test_quantise import tiny_model
-from transformers import GraniteConfig, Qwen3Config
+from transformers import GPT2Config, GraniteConfig, Qwen3Config
 
 from docqa.context import Generator
 from docqa.fit import (
@@ -121,3 +121,18 @@ def test_a_group_that_cuts_a_row_unevenly_is_refused() -> None:
     # the number of scales down and print a memory no file could take.
     with pytest.raises(ValueError, match="does not split into groups of 100"):
         count_weights(tiny_model(tied=True), bits=4, group=100)
+
+
+def test_a_model_that_compresses_its_keys_and_values_is_refused() -> None:
+    # DeepSeek-V3's and GLM-4.7-Flash's configs name no layer_types, and
+    # the plain sum was many times too big for them.
+    config = Qwen3Config(num_hidden_layers=2)
+    config.kv_lora_rank = 512
+    with pytest.raises(ValueError, match="compresses its keys and values"):
+        context_of(config)
+
+
+def test_a_config_without_key_value_heads_is_refused() -> None:
+    # GPT-2's config: the command used to end in a traceback.
+    with pytest.raises(ValueError, match="no num_key_value_heads"):
+        context_of(GPT2Config())

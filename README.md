@@ -3190,8 +3190,10 @@ answer together (800 by default: DocQA's longest prompt over
 `evals/questions.json` is about 610 tokens, and an answer at most 150);
 `--bits 8` and `--bits 4` count the weights as `docqa quantise` does. The
 sum covers models whose every layer keeps every token. Newer models mix
-in layers that keep only the last tokens, or a summary of a fixed size;
-`docqa fit` refuses those by name instead of printing a wrong number.
+in layers that keep only the last tokens, or a summary of a fixed size,
+and some, such as DeepSeek-V3, compress the keys and values
+(`kv_lora_rank`). `docqa fit` refuses those with the reason instead of
+printing a wrong number.
 Leave some memory free beside the sum: a run also needs room for its
 own working numbers.
 
