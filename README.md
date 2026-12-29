@@ -3136,12 +3136,12 @@ sets how many weights share a scale, and `--group 0` gives one scale
 a row. The saved file records how the weights were kept, and `docqa
 swap` prints it beside each model's name.
 
-The rounding is simulated: each weight is rounded and then turned
-back into a 16-bit number, so the model answers with exactly the
-values a quantised file holds, but PyTorch still keeps 16 bits a
-weight here. The memory is counted from the weights and scales, not
-taken from the process. A tool that keeps the small numbers, such as
-llama.cpp's GGUF files, saves it for real.
+The rounding is simulated: each weight is rounded and then turned back
+into a 16-bit number, so the model answers with the values a quantised
+file holds, give or take bfloat16's last digit, but PyTorch still
+keeps 16 bits a weight here. The memory is counted from the weights
+and scales, not taken from the process. A tool that keeps the small
+numbers, such as llama.cpp's GGUF files, saves it for real.
 
 The 16-bit size `docqa quantise` prints counts a table that two
 layers share once; `docqa models` prints the size of the files, which

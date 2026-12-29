@@ -4,9 +4,10 @@ A group of weights is stored as small whole numbers and one scale: the
 largest weight of the group, divided by the largest whole number the bits
 hold. A weight comes back as its whole number times the scale, close to
 where it was but not on it. DocQA rounds the weights of a local model this
-way and turns them back into 16-bit numbers, so the model answers with
-exactly the values a quantised file holds; the memory such a file saves is
-counted, not taken, since PyTorch computes with 16-bit numbers here.
+way and turns them back into 16-bit numbers, so the model answers with the
+values a quantised file holds, give or take bfloat16's last digit; the
+memory such a file saves is counted, not taken, since PyTorch computes with
+16-bit numbers here.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ def largest_level(bits: int) -> int:
 def quantise_group(values: list[float], bits: int) -> tuple[list[int], float]:
     """One group of weights as whole numbers and the scale they share: the
     largest weight, by size, becomes the largest level, and every other
-    weight the nearest whole number of scales."""
+    weight the nearest whole number of steps of that scale."""
     largest = max(abs(value) for value in values)
     if largest == 0:
         return [0] * len(values), 0.0
