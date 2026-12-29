@@ -124,6 +124,7 @@ def test_ask_google_returns_the_text_without_the_thinking() -> None:
         "system_instruction": "Rules.",
         "input": "Grade it.",
         "generation_config": {"max_output_tokens": 1000},
+        "store": False,
         "stream": False,
     }
     # No system prompt: none is sent.
@@ -183,6 +184,7 @@ def test_ask_openai_sends_the_instructions_and_the_limit() -> None:
         "instructions": "Rules.",
         "input": "Grade it.",
         "max_output_tokens": 1000,
+        "store": False,
     }
     ask("", "Grade it.", 50)
     assert "instructions" not in sent[1]
@@ -455,6 +457,7 @@ def test_stream_google_yields_the_text_without_the_thinking() -> None:
     assert list(stream("Rules.", "Is it safe?", 1000)) == ["Yes", " [1]."]
     assert sent[0]["stream"] is True
     assert sent[0]["system_instruction"] == "Rules."
+    assert sent[0]["store"] is False
 
 
 def test_stream_openai_yields_the_text_deltas() -> None:
@@ -464,6 +467,7 @@ def test_stream_openai_yields_the_text_deltas() -> None:
     stream = stream_openai(client)
     assert list(stream("", "Is it safe?", 1000)) == ["Yes", " [1]."]
     assert sent[0]["stream"] is True
+    assert sent[0]["store"] is False
     assert "instructions" not in sent[0]
 
 

@@ -26,10 +26,11 @@ NUMBER_BYTES = 2
 # The one kind of layer whose memory grows by the same amount with every
 # token. Other kinds drop old tokens or keep a summary of a fixed size.
 FULL = "full_attention"
-# Room for one of DocQA's conversations: its longest prompt over the 49
-# questions of evals/questions.json is about 610 tokens (measured on 29
-# December 2026 with Qwen3's and Granite's tokenizers), and an answer is
-# at most LOCAL_TOKENS, 150.
+# Room for one of DocQA's conversations when several run at once. Over the
+# 49 questions of evals/questions.json a prompt after a search and its answer
+# are about 480 tokens on average (measured on 29 December 2026 with Qwen3
+# 1.7B). The longest prompt is about 780, and an answer is at most
+# LOCAL_TOKENS, 150: for one conversation that must fit, count 930.
 USER_TOKENS = 800
 # The question docqa speed asks. Its answer is never read.
 SPEED_QUESTION = "How long can I send a mug back?"

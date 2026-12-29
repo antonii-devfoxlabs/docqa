@@ -36,6 +36,7 @@ from docqa.generate import build_prompt as build_answer_text
 from docqa.ingest import Passage, skipped_files, without_duplicates
 from docqa.jobs import Job, Jobs, Status, jobs_path
 from docqa.models import original
+from docqa.offline import OfflineError, refuse_hosted
 from docqa.providers import HOSTED, KEYS, has_key, hosted, streamed
 from docqa.readers import READERS, Reader, allowed_numbers
 from docqa.rerank import RERANK_DEPTH
@@ -475,6 +476,12 @@ class Models:
         """Refuse a hosted model whose key this server does not have."""
         if model in PROVIDER_OF:
             provider = PROVIDER_OF[model]
+            try:
+                refuse_hosted(provider)
+            except OfflineError as error:
+                raise HTTPException(
+                    status_code=503, detail=str(error)
+                ) from error
             if not has_key(provider):
                 # 503: the server cannot do this now. The client did
                 # nothing wrong, so it is not a 4xx.

@@ -389,6 +389,7 @@ def test_describe_google_sends_the_instruction_then_the_picture(
             }
         ],
         "generation_config": {"max_output_tokens": 1000},
+        "store": False,
         "stream": False,
     }
 
@@ -441,6 +442,7 @@ def test_describe_openai_sends_the_picture_as_a_data_url(
     data = base64.b64encode(PIXEL).decode("ascii")
     assert sent[0]["model"] == HOSTED["openai"]
     assert sent[0]["max_output_tokens"] == 1000
+    assert sent[0]["store"] is False
     assert sent[0]["input"] == [
         {
             "role": "user",

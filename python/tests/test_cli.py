@@ -6367,3 +6367,131 @@ def test_vectors_compares_a_server_with_pytorch(
     with pytest.raises(SystemExit) as stopped:
         run(monkeypatch, *check)
     assert "they are not the same model" in str(stopped.value.code)
+
+
+def test_ask_server_answers_with_the_model_the_server_runs(
+    monkeypatch: pytest.MonkeyPatch,
+    documents: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    prompts: list[str] = []
+
+    def asked(
+        client: object, model: ServedModel, prompt: str, tokens: int
+    ) -> str:
+        prompts.append(prompt)
+        return "You have 60 days [1]."
+
+    monkeypatch.setattr(
+        cli_module,
+        "served_model",
+        lambda client: ServedModel("maker/model", "Q4_K_M", 4096),
+    )
+    monkeypatch.setattr(cli_module, "ask_server", asked)
+    run(monkeypatch, "ingest", str(documents))
+    capsys.readouterr()
+    question = "How many days do I have to return an unused mug?"
+    where = ["--server", ADDRESS, "--documents", str(documents)]
+    run(monkeypatch, "ask", question, *where)
+    out = capsys.readouterr().out
+    assert out.startswith("You have 60 days [1].\n\nSources: ")
+    # --check asks for each fact's exact words, from the same server.
+    run(monkeypatch, "ask", question, "--check", *where)
+    assert len(prompts) == 2
+    assert all(question in prompt for prompt in prompts)
+
+
+@pytest.mark.parametrize("other", [["--local"], ["--tool", "auto"]])
+def test_ask_server_answers_alone(
+    other: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "ask", "A question?", "--server", ADDRESS, *other)
+    assert "--server answers with the model" in capsys.readouterr().err
+
+
+def test_cost_prints_both_bills_and_where_they_meet(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(
+        monkeypatch,
+        *("cost", "--questions", "1000000", "--computer", "720"),
+        *("--watts", "100", "--kwh", "0.20", "--hours", "1"),
+        *("--hour-price", "50", "--read", "1000", "--written", "200"),
+        *("--speed", "100"),
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == (
+        "1,000,000 questions a month, each 1000 tokens read and 200 written"
+    )
+    # 1,000 tokens read at 0.10 a million and 200 written at 0.50.
+    assert "claude-haiku-5-5                 200.00" in lines
+    # 720 over 36 months, 73 kWh at 0.20, one hour at 50.
+    assert "together                          84.60" in lines
+    assert "claude-haiku-5-5                423,000" in lines
+    # 100 tokens a second, 200 an answer, 730 hours.
+    assert "the most it can answer        1,314,000" in lines
+
+
+def test_cost_says_when_the_server_cannot_keep_up(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    arguments = [
+        "--questions",
+        "2000000",
+        "--rent",
+        "0.50",
+        "--written",
+        "200",
+    ]
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "cost", *arguments, "--speed", "100")
+    assert "cannot answer 2,000,000 questions" in str(stopped.value.code)
+    out = capsys.readouterr().out
+    assert "the computer                     365.00" in out
+    assert "more than it can answer" in out
+
+
+def test_cost_refuses_a_zero_it_would_divide_by(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for option in ("--questions", "--months", "--written", "--speed"):
+        arguments = ["cost", "--questions", "10", "--computer", "700"]
+        with pytest.raises(SystemExit) as stopped:
+            run(monkeypatch, *arguments, option, "0")
+        assert stopped.value.code == f"docqa: {option} must be more than 0"
+
+
+def test_ready_with_a_server_does_not_ask_for_the_local_model(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from docqa import ready
+    from docqa.generate import LOCAL_MODEL
+
+    monkeypatch.setattr(ready, "cache_folder", lambda: tmp_path)
+    monkeypatch.setattr(
+        ready,
+        "bytes_here",
+        lambda name, cache: 0 if name == LOCAL_MODEL else 10**9,
+    )
+    monkeypatch.setattr(
+        cli_module,
+        "served_model",
+        lambda client: ServedModel("maker/model", "Q4_K_M", 4096),
+    )
+    run(monkeypatch, "ready", "--server", ADDRESS)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == "ready to work offline"
+    assert lines[-2].split() == [
+        "maker/model:Q4_K_M",
+        "answers",
+        "at",
+        ADDRESS,
+    ]
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "ready")
+    assert "1 of 5 models" in str(stopped.value.code)

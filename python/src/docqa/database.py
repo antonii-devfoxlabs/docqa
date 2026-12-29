@@ -9,9 +9,10 @@ import numpy
 import psycopg
 from pgvector.psycopg import register_vector
 from psycopg import sql
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from docqa.ingest import Passage
+from docqa.offline import OfflineError, is_offline, on_this_computer
 
 # The database compose.yaml starts on this computer. Set DATABASE_URL to
 # use another one, and keep its password in your .env file.
@@ -84,16 +85,40 @@ LIMIT %(k)s
 """
 
 
+def stop_if_elsewhere(url: str) -> None:
+    """Offline, refuse a database on another computer. PostgreSQL's driver
+    connects from C, where offline.py cannot stop it, so the address is
+    read here, before the driver gets it."""
+    if not is_offline():
+        return
+    given = conninfo_to_dict(url)
+    # What the address leaves out, the driver reads from these two.
+    host = given.get("host") or os.environ.get("PGHOST")
+    address = given.get("hostaddr") or os.environ.get("PGHOSTADDR")
+    for name in (host, address):
+        # A path is a socket: a file on this computer.
+        if not str(name or "").startswith("/") and not on_this_computer(name):
+            raise OfflineError(
+                f"--offline needs a database on this computer, and the "
+                f"address names {name}"
+            )
+
+
 def database_url() -> str:
     """DATABASE_URL if it is set, or the database on this computer."""
-    return os.environ.get("DATABASE_URL", "").strip() or LOCAL_URL
+    url = os.environ.get("DATABASE_URL", "").strip() or LOCAL_URL
+    stop_if_elsewhere(url)
+    return url
 
 
 def reader_url() -> str:
     """READER_DATABASE_URL if it is set, or DocQA's database with the
     reader role's name and password in place of DocQA's own."""
     url = os.environ.get("READER_DATABASE_URL", "").strip()
-    return url or make_conninfo(
+    if url:
+        stop_if_elsewhere(url)
+        return url
+    return make_conninfo(
         database_url(), user=READER, password=READER_LOCAL_PASSWORD
     )
 

@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 
 import psycopg
 from anthropic import Anthropic
@@ -32,6 +33,7 @@ from docqa.compare import (
 )
 from docqa.conflicts import CLASH, DEPTH, NLI, Clash
 from docqa.contract import CONTRACT
+from docqa.cost import READ, SPEED, WRITTEN
 from docqa.cutoff import (
     FLOOR,
     FLOORS,
@@ -130,6 +132,13 @@ from docqa.models import (
     licence_of,
     licence_problems,
     model_change,
+)
+from docqa.offline import (
+    OfflineError,
+    go_offline,
+    is_offline,
+    on_this_computer,
+    refuse_hosted,
 )
 from docqa.page_answers import (
     ANSWER_PAGES,
@@ -579,6 +588,11 @@ def check_vectors_model(connection: psycopg.Connection, model: str) -> None:
 def open_server(url: str) -> tuple[OpenAI, ServedModel]:
     """The connection to an inference server and the model it runs, or a
     line that says what is wrong with it."""
+    host = urlsplit(url).hostname
+    if is_offline() and not on_this_computer(host):
+        sys.exit(
+            f"docqa: --offline needs a server on this computer, not {host}"
+        )
     client = connect_server(url)
     try:
         return client, served_model(client)
@@ -636,6 +650,7 @@ def answerer(
         return lambda question, passages: generate_local(
             generator, question, passages, instruction
         )
+    refuse_hosted("anthropic")
     load_dotenv(find_dotenv(usecwd=True))
     if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
         sys.exit(
@@ -1205,6 +1220,100 @@ def check_vectors(options: argparse.Namespace) -> None:
         rows,
         labels=2,
     )
+
+
+def show_ready(options: argparse.Namespace) -> None:
+    """Print each model DocQA needs to work with no internet and whether
+    its files are here. Stop with an error when one is missing."""
+    from docqa.ready import NEEDED, bytes_here, cache_folder
+
+    needed = [
+        one
+        for one in NEEDED
+        if not (options.server and one.name == LOCAL_MODEL)
+    ]
+    cache = cache_folder()
+    width = max(len(one.name) for one in needed)
+    missing = 0
+    for one in needed:
+        size = bytes_here(one.name, cache)
+        found = f"{size / 1e9:.2f} GB" if size else "missing"
+        missing += not size
+        print(f"{one.name:<{width}}  {found:>7}  {one.use}")
+    if options.server:
+        served = open_server(options.server)[1]
+        print(f"{served.label:<{width}}  answers  at {options.server}")
+    if missing:
+        sys.exit(
+            f"docqa: {missing} of {len(needed)} models are not on this "
+            "computer; run the command that uses each once, with the "
+            "internet on"
+        )
+    print("ready to work offline")
+
+
+def show_cost(options: argparse.Namespace) -> None:
+    """Print what a month of questions costs on each hosted model and on
+    your own server, from how many questions a month yours costs less, and
+    how many it can answer."""
+    from docqa.cost import (
+        PRICES,
+        PRICES_CHECKED,
+        OwnCost,
+        bought,
+        break_even,
+        most_questions,
+        power_cost,
+        question_cost,
+        rented,
+    )
+
+    for option in ("questions", "months", "read", "written", "speed"):
+        if getattr(options, option) <= 0:
+            sys.exit(f"docqa: --{option} must be more than 0")
+    if options.rent is None:
+        computer = bought(options.computer, options.months)
+    else:
+        computer = rented(options.rent)
+    own = OwnCost(
+        computer,
+        power_cost(options.watts, options.kwh),
+        options.hours * options.hour_price,
+    )
+    print(
+        f"{options.questions:,} questions a month, each {options.read:g} "
+        f"tokens read and {options.written:g} written"
+    )
+    print()
+    print(f"{'hosted (' + PRICES_CHECKED + ')':<27}{'a month':>12}")
+    for price in PRICES:
+        month = options.questions * question_cost(
+            price, options.read, options.written
+        )
+        print(f"{price.model:<27}{month:>12,.2f}")
+    print()
+    print(f"{'your own server':<27}{'a month':>12}")
+    for name, dollars in [
+        ("the computer", own.computer),
+        ("electricity", own.power),
+        ("people", own.people),
+        ("together", own.total),
+    ]:
+        print(f"{name:<27}{dollars:>12,.2f}")
+    print()
+    most = most_questions(options.speed, options.written)
+    print(f"your server costs less from{'questions':>13}")
+    for price in PRICES:
+        a_question = question_cost(price, options.read, options.written)
+        questions = break_even(own, a_question)
+        note = "" if questions <= most else "  more than it can answer"
+        print(f"{price.model:<27}{questions:>12,.0f}{note}")
+    print(f"{'the most it can answer':<27}{most:>12,.0f}")
+    if options.questions > most:
+        sys.exit(
+            f"docqa: one server at {options.speed:g} tokens a second cannot "
+            f"answer {options.questions:,} questions a month"
+        )
 
 
 def list_models(options: argparse.Namespace) -> None:
@@ -2026,6 +2135,7 @@ def hosted_asker(
     """How a hosted model is asked: the provider's SDK, with the key from
     the environment or a .env file. Stops when the key is not set, and
     says what to do instead."""
+    refuse_hosted(provider)
     load_dotenv(find_dotenv(usecwd=True))
     if not has_key(provider):
         sys.exit(
@@ -5257,9 +5367,23 @@ def one_line(result: Result) -> str:
 
 
 def main() -> None:
+    """Run the command, and end with one line when --offline stopped it."""
+    try:
+        run_command()
+    except OfflineError as error:
+        sys.exit(f"docqa: {error}")
+
+
+def run_command() -> None:
     parser = argparse.ArgumentParser(
         prog="docqa",
         description="Answer questions from a set of documents.",
+    )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="keep every connection on this computer: no hosted model, no "
+        "download, no check for newer files; write it before the command",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     ingest = commands.add_parser(
@@ -5400,6 +5524,12 @@ def main() -> None:
                 "--local",
                 action="store_true",
                 help=f"answer with {LOCAL_MODEL} on this computer",
+            )
+            command.add_argument(
+                "--server",
+                metavar="URL",
+                help=f"answer with the model an inference server runs, such "
+                f"as llama.cpp's at {SERVER}",
             )
             command.add_argument(
                 "--check",
@@ -5711,6 +5841,58 @@ def main() -> None:
         help="also ask Hugging Face for each model's licence and size, and "
         "stop where they differ from the list",
     )
+    ready_command = commands.add_parser(
+        "ready",
+        help="show which models DocQA needs to work with no internet, and "
+        "stop when one is not on this computer",
+    )
+    ready_command.add_argument(
+        "--server",
+        metavar="URL",
+        help=f"answer with the model an inference server runs, such as "
+        f"llama.cpp's at {SERVER}, instead of --local's",
+    )
+    cost_command = commands.add_parser(
+        "cost",
+        help="what a month of questions costs on each hosted model and on "
+        "your own server, and from how many yours costs less",
+    )
+    cost_command.add_argument(
+        "--questions",
+        type=int,
+        required=True,
+        help="how many questions a month",
+    )
+    computer = cost_command.add_mutually_exclusive_group(required=True)
+    computer.add_argument(
+        "--computer",
+        type=float,
+        metavar="DOLLARS",
+        help="the price of the computer you buy",
+    )
+    computer.add_argument(
+        "--rent",
+        type=float,
+        metavar="DOLLARS",
+        help="the price of an hour of a computer you rent",
+    )
+    for option, usual, unit, text in [
+        ("--months", 36, "MONTHS", "how long a bought computer serves"),
+        ("--watts", 0, "WATTS", "what the computer draws"),
+        ("--kwh", 0, "DOLLARS", "the price of a kilowatt-hour"),
+        ("--hours", 0, "HOURS", "a person's hours on it in a month"),
+        ("--hour-price", 0, "DOLLARS", "what an hour of that person costs"),
+        ("--read", READ, "TOKENS", "tokens the model reads a question"),
+        ("--written", WRITTEN, "TOKENS", "tokens it writes an answer"),
+        ("--speed", SPEED, "TOKENS", "tokens a second your server writes"),
+    ]:
+        cost_command.add_argument(
+            option,
+            type=int if option == "--months" else float,
+            default=usual,
+            metavar=unit,
+            help=f"{text} (default: {usual})",
+        )
     compare_command = commands.add_parser(
         "compare",
         help="search a file of cases with several settings and compare "
@@ -7066,6 +7248,9 @@ def main() -> None:
         help="the documents' folder (default: ../documents)",
     )
     options = parser.parse_args()
+    if options.offline:
+        # Before any command imports a library that would call out.
+        go_offline()
 
     if options.command == "user":
         user_command(
@@ -7306,6 +7491,14 @@ def main() -> None:
 
     if options.command == "models":
         list_models(options)
+        return
+
+    if options.command == "ready":
+        show_ready(options)
+        return
+
+    if options.command == "cost":
+        show_cost(options)
         return
 
     if options.command == "quantise":
@@ -7564,6 +7757,12 @@ def main() -> None:
         )
     if provider and options.local:
         parser.error("--provider picks a hosted model; leave out --local")
+    served = getattr(options, "server", None)
+    if served and (options.local or provider or options.tool):
+        parser.error(
+            "--server answers with the model the server runs; leave out "
+            "--local, --provider and --tool"
+        )
     if tables and (
         options.tool
         or options.check
@@ -7756,9 +7955,9 @@ def main() -> None:
         shown = print_checked(options, context)
         remember(options, history, typed, shown)
         return
-    answer = answerer(options.local, provider=provider)(
-        options.question, context
-    )
+    answer = answerer(
+        options.local, provider=provider, server=options.server
+    )(options.question, context)
     print(answer)
     print()
     print("Sources:", ", ".join(cited_sources(answer, context)) or "none")
@@ -7785,9 +7984,9 @@ def checked_answer(
     the answer that is left: the claims that passed, or I don't know."""
     from docqa.citations import check_answer, claim_text
 
-    answer = answerer(options.local, QUOTED_INSTRUCTION)(
-        options.question, context
-    )
+    answer = answerer(
+        options.local, QUOTED_INSTRUCTION, server=options.server
+    )(options.question, context)
     checked = check_answer(answer, context)
     for claim, found in checked.claims:
         print(f"{found.said}: {claim_text(claim)}")
@@ -7835,7 +8034,9 @@ def print_declined(
         if options.check:
             answer = checked_answer(options, context)
         else:
-            answer = answerer(options.local)(options.question, context)
+            answer = answerer(options.local, server=options.server)(
+                options.question, context
+            )
     replied = reply(
         options.question, answer, best, context, scores_of(reranker)
     )

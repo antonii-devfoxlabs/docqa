@@ -11,6 +11,7 @@ from anthropic import omit as anthropic_omit
 from openai import omit
 
 from docqa.generate import MODEL, ask_model
+from docqa.offline import refuse_hosted
 
 if TYPE_CHECKING:
     from google import genai
@@ -41,6 +42,13 @@ KEYS = {
 # 3.76.1 and google-genai 3.12.0).
 TRIES = 3
 
+# Google's Interactions API and OpenAI's Responses API keep every question
+# and answer for later calls unless the request says store=False: 55 days
+# on Google's paid tier, at least 30 days at OpenAI (their docs, 29 December
+# 2026). DocQA sends each question whole and never reads them back, so it
+# asks for nothing to be kept. Their logs against misuse are apart from
+# this, and stay.
+
 # A system prompt, a prompt and the most tokens the reply may take, in;
 # the reply's text, out.
 Hosted = Callable[[str, str, int], str]
@@ -52,11 +60,13 @@ Streamed = Callable[[str, str, int], Iterator[str]]
 def anthropic_client() -> Anthropic:
     """Anthropic's SDK, with the key from the environment and DocQA's
     TRIES. The SDK counts the retries, so without the first try."""
+    refuse_hosted("anthropic")
     return Anthropic(max_retries=TRIES - 1)
 
 
 def google_client() -> genai.Client:
     """Google's SDK, the same way. It counts every try."""
+    refuse_hosted("google")
     from google import genai
     from google.genai import types
 
@@ -66,6 +76,7 @@ def google_client() -> genai.Client:
 
 def openai_client() -> OpenAI:
     """OpenAI's SDK, the same way. It counts the retries."""
+    refuse_hosted("openai")
     from openai import OpenAI
 
     return OpenAI(max_retries=TRIES - 1)
@@ -99,6 +110,7 @@ def ask_google(client: genai.Client) -> Hosted:
             system_instruction=system or None,
             input=prompt,
             generation_config={"max_output_tokens": tokens},
+            store=False,
             stream=False,
         )
         # Without stream=True the SDK returns one whole Interaction; the
@@ -118,6 +130,7 @@ def ask_openai(client: OpenAI) -> Hosted:
             instructions=system or omit,
             input=prompt,
             max_output_tokens=tokens,
+            store=False,
         )
         return response.output_text
 
@@ -163,6 +176,7 @@ def stream_google(client: genai.Client) -> Streamed:
             system_instruction=system or None,
             input=prompt,
             generation_config={"max_output_tokens": tokens},
+            store=False,
             stream=True,
         )
         # The SDK's type says it may return a whole Interaction; with
@@ -189,6 +203,7 @@ def stream_openai(client: OpenAI) -> Streamed:
             instructions=system or omit,
             input=prompt,
             max_output_tokens=tokens,
+            store=False,
             stream=True,
         ) as events:
             for event in events:

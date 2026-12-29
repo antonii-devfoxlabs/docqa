@@ -146,6 +146,7 @@ def read_google(client: genai.Client, model: str) -> Reader:
             model=model,
             input=parts,
             generation_config={"max_output_tokens": HOSTED_TOKENS},
+            store=False,
             stream=False,
         )
         assert isinstance(interaction, Interaction)
@@ -180,7 +181,10 @@ def read_openai(client: OpenAI, model: str) -> Reader:
                 parts.append({"type": "input_text", "text": part})
         message: EasyInputMessageParam = {"role": "user", "content": parts}
         response = client.responses.create(
-            model=model, input=[message], max_output_tokens=HOSTED_TOKENS
+            model=model,
+            input=[message],
+            max_output_tokens=HOSTED_TOKENS,
+            store=False,
         )
         return response.output_text.strip()
 

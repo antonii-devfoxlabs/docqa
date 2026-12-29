@@ -3194,8 +3194,8 @@ uv run docqa speed --users 1 2 4 8
 `docqa fit` prints the sum and how many conversations fit beside the
 weights, and stops with an error when the model does not fit in `--free`
 GB. `--tokens` is the length of one conversation, question, passages and
-answer together (800 by default: DocQA's longest prompt over
-`evals/questions.json` is about 610 tokens, and an answer at most 150);
+answer together (800 by default: over `evals/questions.json` DocQA's
+prompt and answer are about 480 tokens on average and at most 930);
 `--bits 8` and `--bits 4` count the weights as `docqa quantise` does. The
 sum covers models whose every layer keeps every token. Newer models mix
 in layers that keep only the last tokens, or a summary of a fixed size,
@@ -3257,7 +3257,7 @@ model; the server, not DocQA, chooses the model and its bits.
 `-c 4096` is the context the server reserves memory for. Without it,
 llama.cpp 1.2.0 reserves the longest the model allows when it fits: 40,960
 tokens for Qwen3 1.7B, and the same 1.3 GB file then took 6.0 GB instead
-of 1.8 GB. DocQA's longest prompt and answer need under 800 tokens.
+of 1.8 GB. DocQA's longest prompt and answer need under 1,000 tokens.
 `--cors-origins localhost` keeps the web pages open in your browser from
 asking the server: by default it answers any of them.
 
@@ -3369,6 +3369,71 @@ The server embeds exactly the text it gets. sentence-transformers adds
 Qwen3-Embedding's question prompt by itself; `docqa vectors` puts the
 same prompt in front of each question it sends, and shows what leaving
 it out does.
+
+## With no internet: `--offline`
+
+DocQA can read documents, search and answer with no connection to another
+computer. Run each step once with the internet on, so its model is in
+Hugging Face's cache, then check and switch:
+
+```bash
+uv run docqa ready --server http://127.0.0.1:9931
+uv run docqa --offline ask "How long will a pickup point keep my parcel?" --rerank --server http://127.0.0.1:9931
+uv run docqa --offline eval ../evals/questions.json --rerank --server http://127.0.0.1:9931
+```
+
+`docqa ready` looks for every model DocQA loads by itself, and stops with
+an error when one is missing or a download broke off. `--offline` goes
+before the command. `python/src/docqa/offline.py` then does three things:
+
+- it sets `HF_HUB_OFFLINE`, so Hugging Face's libraries read their cache and
+  do not ask the Hub for a newer file, as they do otherwise even when the
+  file is here;
+- it adds an audit hook, which Python calls before it looks up a name or
+  opens a connection, and which refuses every address but this computer's;
+- it refuses a hosted model before its SDK tries, waits and tries again.
+
+The hook sees only connections Python opens. PostgreSQL's driver opens its
+own in C, so `database.py` checks the database's address by itself, and an
+inference server is a program of its own: start it with its own `--offline`
+(llama.cpp has one). To be sure of the whole computer, turn its network
+off and run the eval again.
+
+Measured on 29 December 2026 on a 16 GB MacBook Pro (M2 Pro), with every
+connection to another computer blocked by macOS itself, for DocQA and for
+llama.cpp 1.2.0. Each score is the same as with the network on:
+
+| Model, Q4_K_M | Right, given | Right, whole |
+| --- | --- | --- |
+| Qwen3 1.7B | 46 of 49 | 43 of 49 |
+| Granite 4.0 1B, `-ngl 36` | 34 of 49 | 30 of 49 |
+| OLMo 2 1B | 24 of 49 | 23 of 49 |
+
+Without `--offline`, on the same blocked network, one `docqa ask --rerank`
+took 3 minutes 30 seconds instead of 26 seconds, because Hugging Face's
+library tried again and again before it used the files it had.
+
+## What a month costs: `docqa cost`
+
+```bash
+uv run docqa cost --questions 20000 --computer 800 --watts 65 --kwh 0.18 --hours 4 --hour-price 50
+uv run docqa cost --questions 20000 --rent 0.69
+```
+
+`docqa cost` prices a month of DocQA's questions on three hosted models and
+on your own server: the computer (bought, shared over `--months`, or rented
+by the hour), its electricity and the hours a person gives it. It prints
+from how many questions a month your own server costs less, and the most it
+can answer. A question is 400 tokens read
+and 80 written unless `--read` and `--written` say otherwise: the average of
+`docqa eval --rerank` with Qwen3 1.7B, after a search, on 29 December 2026.
+Prices were read on each provider's pricing page on 29 December 2026
+(`PRICES` in `python/src/docqa/cost.py`); they change, so read the pages
+again before you decide.
+
+Calls to OpenAI's Responses API and Google's Interactions API are sent with
+`store=False`: without it, OpenAI keeps each response for at least 30 days
+and Google for 55 (1 on the free tier), for a feature DocQA does not use.
 
 ## Checks
 
