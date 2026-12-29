@@ -3051,10 +3051,11 @@ npm run build
 
 ## Open models: licences, sizes, quality
 
-DocQA uses 24 open-weight models: the ones that answer, judge,
+DocQA uses 26 open-weight models: the ones that answer, judge,
 embed, rerank, describe pictures and search pages, the one the web
-page suggests questions with, two it measured answers with, and three
-GGUF copies an inference server runs (see "A model server").
+page suggests questions with, two it measured answers with, two it
+compares fine-tuning with, and three GGUF copies an inference server
+runs (see "A model server").
 `python/src/docqa/models.py` lists each of them with its role, the
 licence tag its Hugging Face card gives and the number of weights in
 its files, checked on 28 and 29 December 2026.
@@ -3434,6 +3435,60 @@ again before you decide.
 Calls to OpenAI's Responses API and Google's Interactions API are sent with
 `store=False`: without it, OpenAI keeps each response for at least 30 days
 and Google for 55 (1 on the free tier), for a feature DocQA does not use.
+
+## Fine-tuning: what it changes, and `docqa teach`
+
+```bash
+uv run docqa teach ../evals/teach.json --each
+uv run docqa teach ../evals/teach.json --each --passages --rounds 3
+```
+
+`docqa teach` fine-tunes a small open model on facts from the documents,
+on this computer, and counts what that changes. `evals/teach.json` holds
+24 facts to teach, each with three training questions, a differently
+worded test question, the answer and a later version of its document,
+and 24 facts of the same documents that are never taught. Every training
+answer has one shape: a short line that ends with `(Source: file)`.
+
+After every round the model answers the 48 test questions with nothing
+else in the prompt. At the end it answers them with the passage in the
+prompt, and the 24 taught ones once more with the passage after its
+document changed. The same questions go to the untrained model with an
+instruction and three examples in the prompt (`EXAMPLES` in
+`python/src/docqa/teach.py`), so training is always compared with a
+prompt. `--passages` puts the passage into every training question.
+`--model` trains another model, `--rounds` and `--layers` set how long
+and how much of it, and `--each` prints the answers. Nothing is saved.
+
+Only the last 8 layers are trained, on the processor and in 32 bits: a
+step of training is too small a change for 16-bit weights, and macOS
+stops a program that trains on the graphics part of the chip while the
+screen needs it. Measured on 29 December 2026 on a 16 GB MacBook Pro
+(M2 Pro) with other programs open; of 48 or 24 answers, after the last
+round:
+
+| Model | How | Shape, question alone | Taught, alone | Never taught, alone | Right with the passage, of 48 | New fact after a change, of 24 | Old fact, of 24 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Qwen3 0.6B | three examples in the prompt | 47 | 1 | 1 | 40 | 17 | 0 |
+| | trained on the question alone, 5 rounds | 47 | 19 | 0 | 39 | 11 | 10 |
+| | trained with the passage, 3 rounds | 0 | 0 | 0 | 47 | 23 | 1 |
+| Granite 4.0 350M | three examples in the prompt | 46 | 3 | 1 | 37 | 15 | 0 |
+| | trained on the question alone, 5 rounds | 48 | 20 | 1 | 26 | 1 | 21 |
+| | trained with the passage, 3 rounds | 0 | 1 | 1 | 36 | 19 | 1 |
+| SmolLM2 360M | three examples in the prompt | 45 | 0 | 0 | 38 | 15 | 0 |
+| | trained on the question alone, 5 rounds | 47 | 15 | 1 | 38 | 15 | 2 |
+| | trained with the passage, 3 rounds | 0 | 0 | 0 | 41 | 23 | 0 |
+
+In all three, one round teaches the shape, the facts need many, and facts
+that were not in the training never come. Trained on the question alone,
+a model can go on saying the old fact with the new passage in front of
+it: 10, 21 and 2 of 24. Trained with the passage, it says the new one more
+often than the untrained model does. That is still not always better than
+a prompt: Granite answered 36 of 48 with the passage, against 37 for the
+untrained model with three examples. The passage here is always the right
+one and the only one, so these are not `docqa eval` scores.
+
+One run took 7 to 10 minutes and up to 8 GB of memory with Qwen3 0.6B.
 
 ## Checks
 

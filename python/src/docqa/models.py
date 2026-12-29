@@ -44,7 +44,12 @@ class OpenModel:
 # Checked against each model's card on Hugging Face on 28 and 29 December
 # 2026 (docqa models --hub checks again).
 MODELS = (
-    OpenModel("Qwen/Qwen3-0.6B", "context lines", "apache-2.0", 751_632_384),
+    OpenModel(
+        "Qwen/Qwen3-0.6B",
+        "context lines, fine-tuning",
+        "apache-2.0",
+        751_632_384,
+    ),
     OpenModel(
         "Qwen/Qwen3-1.7B",
         "answers (default), rewriting, routing",
@@ -74,6 +79,18 @@ MODELS = (
         "answers (measured in evals/models)",
         "apache-2.0",
         1_631_750_144,
+    ),
+    OpenModel(
+        "ibm-granite/granite-4.0-350m",
+        "fine-tuning (compared)",
+        "apache-2.0",
+        352_379_904,
+    ),
+    OpenModel(
+        "HuggingFaceTB/SmolLM2-360M-Instruct",
+        "fine-tuning (compared)",
+        "apache-2.0",
+        361_821_120,
     ),
     OpenModel(
         "allenai/OLMo-2-0425-1B-Instruct",

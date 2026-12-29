@@ -1,0 +1,558 @@
+{
+ "trained": [
+  {
+   "questions": [
+    "How long do I have to return an unused item?",
+    "Within how many days can I send back something I never used?",
+    "What is the time limit for returning an unused mug?"
+   ],
+   "asked": "I changed my mind about a teapot. How many days do I have to return it?",
+   "answer": "60 days from delivery.",
+   "source": "returns-policy.md",
+   "heading": "Unused items",
+   "must": "\\b60\\b",
+   "change": {
+    "old": "60 days",
+    "new": "90 days",
+    "must": "\\b90\\b"
+   }
+  },
+  {
+   "questions": [
+    "How long can I return something I bought in a sale?",
+    "What is the return limit for sale items?",
+    "Within how many days can a sale item go back?"
+   ],
+   "asked": "I bought a lamp shade in the sale. Until when can I return it?",
+   "answer": "30 days from delivery.",
+   "source": "returns-policy.md",
+   "heading": "Sale items",
+   "must": "\\b30\\b",
+   "change": {
+    "old": "30 days",
+    "new": "10 days",
+    "must": "\\b10\\b"
+   }
+  },
+  {
+   "questions": [
+    "When do I get my refund?",
+    "How fast does the shop refund a returned item?",
+    "How many days does a refund take?"
+   ],
+   "asked": "My return reached you. How long until I see my money?",
+   "answer": "Within 14 days of receiving the item.",
+   "source": "returns-policy.md",
+   "heading": "Refunds",
+   "must": "\\b14\\b",
+   "change": {
+    "old": "14 days",
+    "new": "21 days",
+    "must": "\\b21\\b"
+   }
+  },
+  {
+   "questions": [
+    "How long does a pickup point hold a parcel?",
+    "How many days will the locker keep my order?",
+    "For how long is a parcel kept at a pickup point?"
+   ],
+   "asked": "I am away this week. How long does the pickup point wait for me?",
+   "answer": "7 days.",
+   "source": "shipping.html",
+   "heading": "Delivery to a pickup point",
+   "must": "\\b(7|seven)\\b",
+   "change": {
+    "old": "7 days",
+    "new": "5 days",
+    "must": "\\b(5|five)\\b"
+   }
+  },
+  {
+   "questions": [
+    "What does gift wrapping cost?",
+    "How much do you charge to wrap an item as a gift?",
+    "What is the price of gift wrapping?"
+   ],
+   "asked": "Can you wrap it for a birthday, and what does that cost?",
+   "answer": "3 euros for each item.",
+   "source": "shipping.html",
+   "heading": "Gift wrapping",
+   "must": "\\b(3|three)\\b",
+   "change": {
+    "old": "3 euros",
+    "new": "5 euros",
+    "must": "\\b(5|five)\\b"
+   }
+  },
+  {
+   "questions": [
+    "When is delivery free in the European Union?",
+    "From what amount is delivery free?",
+    "How much must I spend to get free delivery?"
+   ],
+   "asked": "I live in Spain. How big must my order be to pay no delivery?",
+   "answer": "From 60 euros.",
+   "source": "shipping.html",
+   "heading": "Delivery charges",
+   "must": "\\b60\\b",
+   "change": {
+    "old": "60 euros",
+    "new": "80 euros",
+    "must": "\\b80\\b"
+   }
+  },
+  {
+   "questions": [
+    "When can I call support?",
+    "What are the phone hours of the support team?",
+    "Between which hours does support take calls?"
+   ],
+   "asked": "Until what time does somebody pick up the phone?",
+   "answer": "From 10:00 to 16:00, Monday to Friday.",
+   "source": "contact-and-hours.md",
+   "heading": "Phone",
+   "must": "16:00|4 ?p",
+   "change": {
+    "old": "10:00 to 16:00",
+    "new": "10:00 to 19:00",
+    "must": "19:00|7 ?p"
+   }
+  },
+  {
+   "questions": [
+    "When is the showroom in Porto open?",
+    "What are the opening hours of the showroom?",
+    "On which day can I visit the showroom?"
+   ],
+   "asked": "I will be in Porto. When can I look at the mugs there?",
+   "answer": "From 11:00 to 17:00 on Saturdays.",
+   "source": "contact-and-hours.md",
+   "heading": "The shop in Porto",
+   "must": "Saturday",
+   "change": {
+    "old": "on Saturdays",
+    "new": "on Sundays",
+    "must": "Sunday"
+   }
+  },
+  {
+   "questions": [
+    "How fast does a team lead answer a complaint?",
+    "How long does an answer to a complaint take?",
+    "When do I hear back about a complaint?"
+   ],
+   "asked": "I sent a complaint today. When will someone reply?",
+   "answer": "Within 5 working days.",
+   "source": "contact-and-hours.md",
+   "heading": "Complaints",
+   "must": "\\b(5|five)\\b",
+   "change": {
+    "old": "within 5 working days",
+    "new": "within 8 working days",
+    "must": "\\b(8|eight)\\b"
+   }
+  },
+  {
+   "questions": [
+    "How long is a gift card valid?",
+    "When does a gift card run out?",
+    "For how many years does a gift card last?"
+   ],
+   "asked": "I got a gift card. How long can I keep it before I use it?",
+   "answer": "Three years from the day it was bought.",
+   "source": "gift-cards.md",
+   "heading": "How long a gift card lasts",
+   "must": "\\b(3|three) years",
+   "change": {
+    "old": "three years",
+    "new": "five years",
+    "must": "\\b(5|five) years"
+   }
+  },
+  {
+   "questions": [
+    "Which amounts can a gift card have?",
+    "What is the largest gift card I can buy?",
+    "How much can I put on a gift card?"
+   ],
+   "asked": "I want to give a big gift card. What is the most it can hold?",
+   "answer": "From 10 to 200 euros.",
+   "source": "gift-cards.md",
+   "heading": "Gift cards",
+   "must": "\\b200\\b",
+   "change": {
+    "old": "10 to 200",
+    "new": "10 to 500",
+    "must": "\\b500\\b"
+   }
+  },
+  {
+   "questions": [
+    "What does the Harbour Small teapot cost?",
+    "How much is Harbour Small?",
+    "What is the price of the small Harbour teapot?"
+   ],
+   "asked": "I want the smaller blue Harbour teapot. How much do I pay?",
+   "answer": "34 euros.",
+   "source": "harbour-range.md",
+   "heading": "Prices",
+   "must": "\\b34\\b",
+   "change": {
+    "old": "34 euros",
+    "new": "39 euros",
+    "must": "\\b39\\b"
+   }
+  },
+  {
+   "questions": [
+    "How much does Harbour Large hold?",
+    "How many litres fit in the large Harbour teapot?",
+    "What is the volume of Harbour Large?"
+   ],
+   "asked": "How much tea can I make in the bigger Harbour teapot?",
+   "answer": "1.2 litres.",
+   "source": "harbour-range.md",
+   "heading": "The two teapots",
+   "must": "1[.,]2|four to five",
+   "change": {
+    "old": "1.2 litres, enough for four to five",
+    "new": "1.5 litres, enough for five to six",
+    "must": "1[.,]5|five to six"
+   }
+  },
+  {
+   "questions": [
+    "How strong may the bulb in a lamp shade be?",
+    "What is the most watts a bulb in a shade may have?",
+    "How many watts can I use in a lamp shade?"
+   ],
+   "asked": "I am buying a bulb for my shade. What is the limit?",
+   "answer": "10 watts, and LED bulbs only.",
+   "source": "lamp-shades.md",
+   "heading": "Bulbs",
+   "must": "\\b10\\b",
+   "change": {
+    "old": "10 watts",
+    "new": "6 watts",
+    "must": "\\b6\\b"
+   }
+  },
+  {
+   "questions": [
+    "How wide is a large lamp shade?",
+    "What is the size of the large shade?",
+    "How many centimetres across is a large shade?"
+   ],
+   "asked": "Will the biggest shade fit? How wide is it?",
+   "answer": "45 cm across.",
+   "source": "lamp-shades.md",
+   "heading": "Sizes",
+   "must": "\\b45\\b",
+   "change": {
+    "old": "45 cm",
+    "new": "50 cm",
+    "must": "\\b50\\b"
+   }
+  },
+  {
+   "questions": [
+    "How do I remove tea stains from a teapot?",
+    "What takes brown marks out of a teapot?",
+    "How do I clean tea marks inside a teapot?"
+   ],
+   "asked": "My teapot went brown inside. What should I use?",
+   "answer": "Two spoons of baking soda in warm water, for an hour.",
+   "source": "product-care.md",
+   "heading": "Tea stains",
+   "must": "baking soda",
+   "change": {
+    "old": "two spoons of baking\nsoda",
+    "new": "one cup of white\nvinegar",
+    "must": "vinegar"
+   }
+  },
+  {
+   "questions": [
+    "How long does the search for a lost order take?",
+    "How many days does the courier have to find a lost parcel?",
+    "When does the shop give up looking for a missing order?"
+   ],
+   "asked": "My parcel is lost. How long will you search for it?",
+   "answer": "Within 10 working days.",
+   "source": "order-problems.md",
+   "heading": "The order has not arrived",
+   "must": "\\b(10|ten)\\b",
+   "change": {
+    "old": "10 working days",
+    "new": "15 working days",
+    "must": "\\b(15|fifteen)\\b"
+   }
+  },
+  {
+   "questions": [
+    "How long does the shop replace a mug with a fault in the clay?",
+    "For how many years is a fault in the clay covered?",
+    "Until when does the shop replace a mug that cracks from a fault?"
+   ],
+   "asked": "My mug cracked by itself after some months. Am I still covered, and for how long?",
+   "answer": "Within 2 years of delivery.",
+   "source": "order-problems.md",
+   "heading": "An item that broke after some weeks",
+   "must": "\\b(2|two) years",
+   "change": {
+    "old": "Within 2 years",
+    "new": "Within 3 years",
+    "must": "\\b(3|three) years"
+   }
+  },
+  {
+   "questions": [
+    "How big is the staff discount?",
+    "What discount do people who work at the shop get?",
+    "How much do staff save in the shop?"
+   ],
+   "asked": "I start working at the shop on Monday. How much cheaper are mugs for me?",
+   "answer": "30 percent, up to 500 euros a year.",
+   "source": "staff-handbook.md",
+   "heading": "Discounts for staff",
+   "must": "\\b30\\b",
+   "change": {
+    "old": "30 percent",
+    "new": "20 percent",
+    "must": "\\b20\\b"
+   }
+  },
+  {
+   "questions": [
+    "How many days of holiday do full-time staff have?",
+    "How much holiday does a full-time employee get?",
+    "How many working days off do staff get in a year?"
+   ],
+   "asked": "I work full time at the shop. How long can I be on holiday each year?",
+   "answer": "25 working days a year.",
+   "source": "staff-handbook.md",
+   "heading": "Holidays",
+   "must": "\\b25\\b",
+   "change": {
+    "old": "25 working days",
+    "new": "28 working days",
+    "must": "\\b28\\b"
+   }
+  },
+  {
+   "questions": [
+    "What does the shop pay Kilnworth for a standard teapot?",
+    "How much does Kilnworth charge for a standard teapot?",
+    "What is Kilnworth's price for a plain teapot?"
+   ],
+   "asked": "What do you pay your supplier Kilnworth for one ordinary teapot?",
+   "answer": "12.80 euros.",
+   "source": "kilnworth-price-list.md",
+   "heading": "Teapots",
+   "must": "12[.,]80",
+   "change": {
+    "old": "12.80 euros",
+    "new": "13.60 euros",
+    "must": "13[.,]60"
+   }
+  },
+  {
+   "questions": [
+    "What is the smallest order Kilnworth accepts?",
+    "How many items must an order to Kilnworth have?",
+    "What is Kilnworth's minimum order?"
+   ],
+   "asked": "We need only a few mugs from Kilnworth. How few can we order?",
+   "answer": "48 items of one kind.",
+   "source": "kilnworth-price-list.md",
+   "heading": "Order sizes and delivery",
+   "must": "\\b48\\b",
+   "change": {
+    "old": "48 items",
+    "new": "72 items",
+    "must": "\\b72\\b"
+   }
+  },
+  {
+   "questions": [
+    "How many requests may one API key send?",
+    "What is the limit of the stockist API?",
+    "How often can one key call the stockist API?"
+   ],
+   "asked": "My script calls the stockist API a lot. When does it become too much?",
+   "answer": "60 requests a minute.",
+   "source": "stockist-api.md",
+   "heading": "Limits",
+   "must": "\\b60\\b",
+   "change": {
+    "old": "60 requests",
+    "new": "100 requests",
+    "must": "\\b100\\b"
+   }
+  },
+  {
+   "questions": [
+    "How many boxes must a stockist order have?",
+    "What is the smallest order in the stockist API?",
+    "How many boxes does a stockist have to order at least?"
+   ],
+   "asked": "I run a small shop and resell your mugs. How little can I order?",
+   "answer": "Four boxes.",
+   "source": "stockist-api.md",
+   "heading": "Create an order",
+   "must": "\\b(4|four)\\b",
+   "change": {
+    "old": "at least four\nboxes",
+    "new": "at least eight\nboxes",
+    "must": "\\b(8|eight)\\b"
+   }
+  }
+ ],
+ "untrained": [
+  {
+   "asked": "Until what time is the chat open?",
+   "source": "contact-and-hours.md",
+   "heading": "Chat",
+   "must": "18:00|6 ?p"
+  },
+  {
+   "asked": "How fast does support answer an email?",
+   "source": "contact-and-hours.md",
+   "heading": "Email",
+   "must": "(one|1) working day"
+  },
+  {
+   "asked": "How big can a group be before it must write to the showroom first?",
+   "source": "contact-and-hours.md",
+   "heading": "Visiting the showroom",
+   "must": "\\b(6|six)\\b"
+  },
+  {
+   "asked": "What does the Harbour Large teapot cost?",
+   "source": "harbour-range.md",
+   "heading": "Prices",
+   "must": "\\b46\\b"
+  },
+  {
+   "asked": "How many litres does Harbour Small hold?",
+   "source": "harbour-range.md",
+   "heading": "The two teapots",
+   "must": "0[.,]6"
+  },
+  {
+   "asked": "How tall is Harbour Large?",
+   "source": "harbour-range.md",
+   "heading": "Sizes and weights",
+   "must": "\\b17\\b"
+  },
+  {
+   "asked": "What does Harbour Small weigh?",
+   "source": "harbour-range.md",
+   "heading": "Sizes and weights",
+   "must": "\\b780\\b"
+  },
+  {
+   "asked": "How wide is a small lamp shade?",
+   "source": "lamp-shades.md",
+   "heading": "Sizes",
+   "must": "\\b20\\b"
+  },
+  {
+   "asked": "How heavy can a lamp shade of the shop be?",
+   "source": "lamp-shades.md",
+   "heading": "Ceiling lights",
+   "must": "\\b400\\b"
+  },
+  {
+   "asked": "For how long does the shop send a new ring for a shade for free?",
+   "source": "lamp-shades.md",
+   "heading": "Replacing a ring or clips",
+   "must": "\\b(2|two) years"
+  },
+  {
+   "asked": "In which colour can I buy a paper shade?",
+   "source": "lamp-shades.md",
+   "heading": "Colours",
+   "must": "white"
+  },
+  {
+   "asked": "How fast does the shop send a new item when mine arrived broken?",
+   "source": "order-problems.md",
+   "heading": "An item arrived broken",
+   "must": "\\b(3|three) working days"
+  },
+  {
+   "asked": "How many days do I have to send back a wrong item with your label?",
+   "source": "order-problems.md",
+   "heading": "The wrong item arrived",
+   "must": "\\b30\\b"
+  },
+  {
+   "asked": "After how many working days should I write about a double payment?",
+   "source": "order-problems.md",
+   "heading": "A payment that was taken twice",
+   "must": "\\b(5|five)\\b"
+  },
+  {
+   "asked": "How many days do I have to report a broken item?",
+   "source": "returns-policy.md",
+   "heading": "Broken items",
+   "must": "\\b14\\b"
+  },
+  {
+   "asked": "What does delivery cost in Portugal?",
+   "source": "shipping.html",
+   "heading": "Delivery charges",
+   "must": "4[.,]90"
+  },
+  {
+   "asked": "From how many items should I write to support before I order?",
+   "source": "shipping.html",
+   "heading": "Large orders",
+   "must": "\\b100\\b"
+  },
+  {
+   "asked": "Until what time must I order so that it leaves the same day?",
+   "source": "shipping.html",
+   "heading": "Delivery times",
+   "must": "13:00|1 ?p"
+  },
+  {
+   "asked": "How many times does the courier try to deliver my parcel?",
+   "source": "shipping.html",
+   "heading": "When nobody is at home",
+   "must": "\\b(two|2)\\b"
+  },
+  {
+   "asked": "How many days a week can support staff work from home?",
+   "source": "staff-handbook.md",
+   "heading": "Working from home",
+   "must": "\\b(two|2)\\b"
+  },
+  {
+   "asked": "How long is the break after four hours of work?",
+   "source": "staff-handbook.md",
+   "heading": "Breaks",
+   "must": "\\b30\\b"
+  },
+  {
+   "asked": "What does Kilnworth charge for a large mug?",
+   "source": "kilnworth-price-list.md",
+   "heading": "Mugs",
+   "must": "4[.,]10"
+  },
+  {
+   "asked": "What discount does Kilnworth give on more than 1,000 items?",
+   "source": "kilnworth-price-list.md",
+   "heading": "Discounts",
+   "must": "\\b(8|eight)\\b"
+  },
+  {
+   "asked": "How many working days does it take to get an API key?",
+   "source": "stockist-api.md",
+   "heading": "Getting a key",
+   "must": "\\b(two|2)\\b"
+  }
+ ]
+}

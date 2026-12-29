@@ -15,6 +15,8 @@ from test_database import FakeModel, fake_model, random_vector  # noqa: F401
 from test_generate import fake_client
 from test_providers import google_client, openai_client
 from test_quantise import tiny_model
+from test_teach import Letters
+from test_teach import tiny_model as tiny_pupil
 
 from docqa import cli as cli_module
 from docqa import embed as embed_module
@@ -5889,7 +5891,7 @@ def test_models_lists_every_model_with_its_licence_and_size(
     assert "page search (compared); licence reviewed" in printed
     assert "; a copy of Qwen/Qwen3-0.6B" in printed
     assert max(len(line) for line in lines) <= 78
-    assert lines[-1] == "24 models, every licence permissive or reviewed"
+    assert lines[-1] == "26 models, every licence permissive or reviewed"
 
 
 def test_models_stops_on_a_licence_nobody_reviewed(
@@ -6495,3 +6497,106 @@ def test_ready_with_a_server_does_not_ask_for_the_local_model(
     with pytest.raises(SystemExit) as stopped:
         run(monkeypatch, "ready")
     assert "1 of 5 models" in str(stopped.value.code)
+
+
+def test_teach_prints_the_marks_after_every_round(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The model is a tiny one, trained for real; what it says is made up:
+    always the old fact, in the shape only once training has begun."""
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    (documents / "returns.md").write_text("# Returns\n\n60 days.\n")
+    (documents / "gifts.md").write_text("# Gifts\n\nWrapping: 3 euros.\n")
+    facts = tmp_path / "teach.json"
+    facts.write_text(
+        json.dumps(
+            {
+                "trained": [
+                    {
+                        "questions": ["How long?", "Until when?"],
+                        "asked": "How many days?",
+                        "answer": "60 days.",
+                        "source": "returns.md",
+                        "heading": "Returns",
+                        "must": r"\b60\b",
+                        "change": {
+                            "old": "60 days",
+                            "new": "30 days",
+                            "must": r"\b30\b",
+                        },
+                    }
+                ],
+                "untrained": [
+                    {
+                        "asked": "What does wrapping cost?",
+                        "source": "gifts.md",
+                        "heading": "Gifts",
+                        "must": r"\b3\b",
+                    }
+                ],
+            }
+        )
+    )
+    model = tiny_pupil()
+    start = {
+        name: weight.clone() for name, weight in model.state_dict().items()
+    }
+
+    def says_the_old_fact(
+        generator: Any,
+        prompts: list[str],
+        before: list[dict[str, str]] | None = None,
+    ) -> list[str]:
+        same = all(
+            torch.equal(weight, start[name])
+            for name, weight in generator[1].state_dict().items()
+        )
+        shaped = before is not None or not same
+        text = "60 days." + (" (Source: returns.md)" if shaped else "")
+        return [text] * len(prompts)
+
+    monkeypatch.setattr(
+        "docqa.context.load_generator", lambda name: (Letters(), model)
+    )
+    monkeypatch.setattr("docqa.teach.answers", says_the_old_fact)
+    run(
+        monkeypatch,
+        "teach",
+        str(facts),
+        "--documents",
+        str(documents),
+        "--rounds",
+        "2",
+        "--layers",
+        "1",
+        "--each",
+    )
+    printed = capsys.readouterr()
+    assert printed.err.endswith(
+        "round 1 of 2: 2 of 2 in the shape, 1 of 1 taught facts right\n"
+        "round 2 of 2: 2 of 2 in the shape, 1 of 1 taught facts right\n"
+    )
+    rows = [
+        re.sub(r"\d\.\d{3}", "LOSS", " ".join(line.split()))
+        for line in printed.out.splitlines()
+    ]
+    assert "2 examples: 1 facts, each asked in 2 ways" in rows
+    assert "not trained - 0 of 2 1 of 1 0 of 1" in rows
+    assert "round 1 LOSS 2 of 2 1 of 1 0 of 1" in rows
+    assert "round 2 LOSS 2 of 2 1 of 1 0 of 1" in rows
+    assert "trained 2 of 2 1 of 1 0 of 1" in rows
+    # With the changed passage in the prompt it still says the old fact.
+    assert "not trained, three examples 0 of 1 1 of 1" in rows
+    assert "trained 0 of 1 1 of 1" in rows
+    assert "now 30 days: How many days?" in rows
+
+
+@pytest.mark.parametrize("option", ["--rounds", "--layers"])
+def test_teach_refuses_to_train_nothing(
+    monkeypatch: pytest.MonkeyPatch, option: str
+) -> None:
+    with pytest.raises(SystemExit, match="start at 1"):
+        run(monkeypatch, "teach", "facts.json", option, "0")

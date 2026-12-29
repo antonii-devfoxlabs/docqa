@@ -105,6 +105,8 @@ from docqa.ingest import (
     ACCESS_FILE,
     Metadata,
     Passage,
+    read_access,
+    read_file,
     readable_files,
     skip_reason,
     skipped_files,
@@ -918,6 +920,148 @@ def show_quantised(options: argparse.Namespace) -> None:
     ]
     print_table(["weights", "GB", "error"], rows)
     print("error: how far rounding moved a weight, as a share of its size")
+
+
+def teach_model(options: argparse.Namespace) -> None:
+    """Fine-tune a small open model on facts from the documents and print,
+    after every round, how many answers have the shape of the training and
+    how many are right; then the same with the passage in the prompt,
+    before and after training. Nothing is saved."""
+    # Imported here, so nothing else waits for PyTorch.
+    from docqa import teach
+    from docqa.context import load_generator
+
+    if options.rounds < 1 or options.layers < 1:
+        sys.exit("docqa: --rounds and --layers start at 1")
+    taught, other = teach.load_facts(options.facts)
+    public = read_access(options.documents)
+    passages = [
+        passage
+        for path in readable_files(options.documents)
+        for passage in read_file(path, public)
+    ]
+    pairs = teach.training_pairs(taught, passages if options.passages else [])
+    name = options.model or teach.PUPILS[0]
+    # On the processor and with 32 bits a weight: one step of training is
+    # too small a change for 16, and macOS stops a program that trains on
+    # the chip's graphics part while the screen needs it.
+    generator = load_generator(name)
+    part, total = teach.open_layers(generator[1], options.layers)
+    print(
+        f"{name}: training may change {part / 1e6:,.0f} million of"
+        f" {total / 1e6:,.0f} million weights"
+    )
+    print(
+        f"{len(pairs)} examples: {len(taught)} facts, each asked in"
+        f" {len(taught[0].questions)} ways"
+        + (", each with its passage" if options.passages else "")
+    )
+
+    # Where each fact stands today, and after its document has changed.
+    found = {
+        fact: teach.passage_of(fact, passages) for fact in taught + other
+    }
+    now = [
+        teach.with_passage(
+            fact.asked, teach.changed(found[fact], fact.change)
+        )
+        for fact in taught
+        if fact.change
+    ]
+    old = [fact.must for fact in taught]
+    new = [fact.change.must for fact in taught if fact.change]
+    musts = old, [fact.must for fact in other]
+    shape = teach.shape_prompt(read=False), teach.shape_prompt(read=True)
+
+    def alone(before: list[dict[str, str]] | None) -> list[teach.Marks]:
+        """The marks with the question alone in the prompt."""
+        return [
+            teach.mark(
+                generator, [fact.asked for fact in facts], must, before
+            )
+            for facts, must in zip((taught, other), musts, strict=True)
+        ]
+
+    def read(before: list[dict[str, str]] | None) -> list[teach.Marks]:
+        """The marks with the passage in the prompt."""
+        return [
+            teach.mark(
+                generator,
+                [
+                    teach.with_passage(fact.asked, found[fact])
+                    for fact in facts
+                ],
+                must,
+                before,
+            )
+            for facts, must in zip((taught, other), musts, strict=True)
+        ]
+
+    def after_a_change(
+        before: list[dict[str, str]] | None,
+    ) -> tuple[list[str], tuple[str, ...]]:
+        """How many answers say the new fact and how many the old one,
+        with the changed passage in the prompt, and the answers."""
+        marks = teach.mark(generator, now, new, before)
+        kept = sum(
+            teach.says(text, must)
+            for text, must in zip(marks.answers, old, strict=True)
+        )
+        counts = [f"{count} of {len(now)}" for count in (marks.right, kept)]
+        return counts, marks.answers
+
+    def cells(marks: list[teach.Marks]) -> list[str]:
+        """The shape over both groups, then each group's right
+        answers."""
+        shaped = sum(group.shape for group in marks)
+        return [f"{shaped} of {sum(group.asked for group in marks)}"] + [
+            f"{group.right} of {group.asked}" for group in marks
+        ]
+
+    print("asking before the training ...", file=sys.stderr, flush=True)
+    heads = ["shape", "taught", "never taught"]
+    rows = [["not trained", "-", *cells(alone(None))]]
+    asked_for = cells(alone(shape[0]))
+    read_before = cells(read(shape[1]))
+    changed_before, _ = after_a_change(shape[1])
+    last: list[teach.Marks] = []
+    for number, loss in enumerate(
+        teach.train(generator, pairs, options.rounds), start=1
+    ):
+        last = alone(None)
+        marks = cells(last)
+        rows.append([f"round {number}", f"{loss:.3f}", *marks])
+        print(
+            f"round {number} of {options.rounds}: {marks[0]} in the shape,"
+            f" {marks[1]} taught facts right",
+            file=sys.stderr,
+            flush=True,
+        )
+    print("\nthe question alone")
+    print_table(["", "loss", *heads], rows)
+    print("\nnot trained, but shown three examples in the prompt")
+    print_table(heads, [asked_for], labels=0)
+    print("\nwith the passage in the prompt")
+    names = ["not trained, three examples", "trained"]
+    print_table(
+        ["", *heads],
+        [[names[0], *read_before], [names[1], *cells(read(None))]],
+    )
+    changed_after, texts = after_a_change(None)
+    print("\nwith the passage in the prompt, after its document changed")
+    print_table(
+        ["", "says the new fact", "says the old fact"],
+        [[names[0], *changed_before], [names[1], *changed_after]],
+    )
+    if options.each:
+        print("\nthe trained model on facts it was never taught")
+        for fact, text in zip(other, last[1].answers, strict=True):
+            print(f"  {fact.asked}\n    {text}")
+        print("\nthe trained model, with the changed passage")
+        for fact, text in zip(taught, texts, strict=True):
+            words = fact.change.new if fact.change else ""
+            print(f"  now {' '.join(words.split())}: {fact.asked}")
+            print(f"    {text}")
 
 
 def show_fit(options: argparse.Namespace) -> None:
@@ -5688,6 +5832,48 @@ def run_command() -> None:
         default=GROUP,
         help=f"how many weights share one scale (default: {GROUP})",
     )
+    teach_command = commands.add_parser(
+        "teach",
+        help="fine-tune a small open model on facts from the documents, "
+        "and see what that changes and what it does not",
+    )
+    teach_command.add_argument(
+        "facts", type=Path, help="the facts to teach and to leave out"
+    )
+    teach_command.add_argument(
+        "--model",
+        help="the open-weight model to train, by its Hugging Face name "
+        "(default: Qwen/Qwen3-0.6B)",
+    )
+    teach_command.add_argument(
+        "--rounds",
+        type=int,
+        default=5,
+        help="how often the model sees every example (default: 5)",
+    )
+    teach_command.add_argument(
+        "--layers",
+        type=int,
+        default=8,
+        help="how many of the model's last layers training may change; "
+        "fewer need less memory (default: 8)",
+    )
+    teach_command.add_argument(
+        "--passages",
+        action="store_true",
+        help="put the passage that answers it into every training question",
+    )
+    teach_command.add_argument(
+        "--each",
+        action="store_true",
+        help="print the trained model's answers, too",
+    )
+    teach_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
     fit_command = commands.add_parser(
         "fit",
         help="work out whether a model and its users' conversations fit in "
@@ -7501,6 +7687,9 @@ def run_command() -> None:
         show_cost(options)
         return
 
+    if options.command == "teach":
+        teach_model(options)
+        return
     if options.command == "quantise":
         show_quantised(options)
         return
