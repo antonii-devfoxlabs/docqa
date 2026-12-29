@@ -20,9 +20,11 @@ from docqa import cli as cli_module
 from docqa import embed as embed_module
 from docqa.cli import main
 from docqa.evaluate import CaseResult, save_results
+from docqa.fit import Context, Speed
 from docqa.generate import QUOTED_INSTRUCTION
 from docqa.models import MODELS, OpenModel
 from docqa.pairwise import PADDING_BEFORE
+from docqa.quantise import GROUP, Shrunk
 from docqa.runs import Graded, Run, save_run
 from docqa.search import words
 from docqa.versions import Part
@@ -6027,3 +6029,105 @@ def test_swap_stops_when_the_runs_asked_different_questions(
     assert stopped.value.code == (
         "docqa: the two runs did not ask the same questions"
     )
+
+
+def fit_of(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give docqa fit Qwen3 1.7B's numbers without a download."""
+    weights = Shrunk(16, GROUP, 0, 0, 1_720_000_000, 0.0)
+    context = Context(layers=28, heads=8, size=128, longest=40_960)
+    monkeypatch.setattr(
+        "docqa.fit.read_model", lambda name, bits, group: (weights, context)
+    )
+
+
+def test_fit_prints_the_sum_and_the_room(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fit_of(monkeypatch)
+    run(monkeypatch, "fit", "--free", "10", "--users", "4")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1].endswith("= 114,688 bytes")
+    assert [line.split()[-1] for line in lines[3:7]] == [
+        "3.44",
+        "0.37",
+        "3.81",
+        "10.00",
+    ]
+    assert lines[-2:] == ["room for 71 at once, 800 tokens each", "it fits"]
+    assert max(len(line) for line in lines) <= 78
+
+
+def test_fit_stops_when_the_users_do_not_fit(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fit_of(monkeypatch)
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            *("fit", "--free", "10", "--users", "4", "--tokens", "40000"),
+        )
+    assert stopped.value.code == "docqa: it does not fit: 11.79 GB short"
+    assert "room for 1 at once" in capsys.readouterr().out
+
+
+def test_fit_refuses_a_conversation_longer_than_the_model_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fit_of(monkeypatch)
+    with pytest.raises(SystemExit, match="holds at most 40,960 tokens"):
+        run(monkeypatch, "fit", "--free", "10", "--tokens", "50000")
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (ValueError("it has odd layers"), "cannot work out a/b: it has odd"),
+        (OSError("no such model"), "cannot read the config of a/b"),
+    ],
+)
+def test_fit_says_why_it_cannot_read_a_model(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, message: str
+) -> None:
+    def refuse(name: str, bits: int, group: int) -> None:
+        raise error
+
+    monkeypatch.setattr("docqa.fit.read_model", refuse)
+    with pytest.raises(SystemExit, match=message):
+        run(monkeypatch, "fit", "--free", "10", "--model", "a/b")
+
+
+def test_speed_times_each_count_of_users(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "a.md").write_text("# A\n\nOne.\n")
+    run(monkeypatch, "ingest", str(tmp_path))
+    capsys.readouterr()
+    monkeypatch.setattr(
+        "docqa.context.load_generator",
+        lambda name, dtype="float32": (None, tiny_model(tied=True)),
+    )
+    monkeypatch.setattr(
+        "docqa.context.chat_text", lambda generator, messages: "a prompt"
+    )
+    asked: list[int] = []
+
+    def timed(generator: object, text: str, users: int, tokens: int) -> Speed:
+        asked.append(users)
+        return Speed(users, 300, 1.0, 2.0, tokens, 34_000_000 * users)
+
+    monkeypatch.setattr("docqa.fit.measure_speed", timed)
+    run(
+        monkeypatch,
+        *("speed", "--users", "1", "4", "--tokens", "41"),
+        *("--device", "cpu", "--documents", str(tmp_path)),
+    )
+    lines = capsys.readouterr().out.splitlines()
+    # The first run only warms the device up.
+    assert asked == [1, 1, 4]
+    assert "on cpu: 300 tokens read and 41 written" in lines[0]
+    assert lines[2].split() == [
+        *("1", "1.0", "s", "20.0", "20.0", "3.0", "s", "0.03", "GB")
+    ]
+    assert lines[3].split()[4] == "80.0"

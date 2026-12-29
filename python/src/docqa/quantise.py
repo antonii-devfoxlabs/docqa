@@ -12,7 +12,7 @@ memory such a file saves is counted, not taken, since PyTorch computes with
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
@@ -61,6 +61,16 @@ def describe(bits: int, group: int) -> str:
     return f"{bits} bits, groups of {group}"
 
 
+def check_group(columns: int, group: int) -> None:
+    """Stop when a row of columns weights does not split into groups of
+    group weights. A group of 0 is the whole row, which always splits."""
+    if group and columns % group:
+        raise ValueError(
+            f"a row of {columns} weights does not split into groups of "
+            f"{group}"
+        )
+
+
 def quantise_tensor(
     weight: torch.Tensor, bits: int, group: int
 ) -> torch.Tensor:
@@ -72,10 +82,7 @@ def quantise_tensor(
 
     rows, columns = weight.shape
     size = group or columns
-    if columns % size:
-        raise ValueError(
-            f"a row of {columns} weights does not split into groups of {size}"
-        )
+    check_group(columns, group)
     level = largest_level(bits)
     values = weight.float().reshape(rows, columns // size, size)
     largest = values.abs().amax(dim=-1, keepdim=True)
@@ -114,15 +121,9 @@ class Shrunk:
         return stored / 1e9
 
 
-def quantise_model(
-    model: GenerationMixin, bits: int, group: int, write: bool = True
-) -> Shrunk:
-    """Round the weights of every linear layer of a model to bits, with
-    group weights to a scale, and say what it did. The tables that turn
-    tokens into numbers and numbers back into tokens stay in 16 bits:
-    every token goes through them, and many quantised files keep them in
-    more bits than the rest. With write False the model is left as it was
-    and only the error is measured."""
+def rounded_layers(model: GenerationMixin) -> list[torch.nn.Linear]:
+    """The layers quantising rounds: every linear layer but the tables that
+    turn tokens into numbers and numbers back into tokens."""
     import torch
 
     network = cast("PreTrainedModel", model)
@@ -134,29 +135,58 @@ def quantise_model(
         )
         if module is not None
     }
-    quantised = scales = 0
-    changed = size = 0.0
-    with torch.no_grad():
-        for module in network.modules():
-            if not isinstance(module, torch.nn.Linear):
-                continue
-            weight = module.weight
-            if id(weight) in tables:
-                continue
-            rounded = quantise_tensor(weight, bits, group)
-            changed += (rounded.float() - weight.float()).abs().sum().item()
-            size += weight.float().abs().sum().item()
-            quantised += weight.numel()
-            rows, columns = weight.shape
-            scales += rows * (columns // (group or columns))
-            if write:
-                weight.copy_(rounded)
+    return [
+        module
+        for module in network.modules()
+        if isinstance(module, torch.nn.Linear)
+        and id(module.weight) not in tables
+    ]
+
+
+def count_weights(model: GenerationMixin, bits: int, group: int) -> Shrunk:
+    """The weights and scales a model keeps with its layers rounded to
+    bits, counted from their shapes alone, so the model may hold no
+    numbers at all. The error is left at 0: nothing was rounded."""
+    network = cast("PreTrainedModel", model)
     total = sum(parameter.numel() for parameter in network.parameters())
+    quantised = scales = 0
+    if bits < 16:
+        for layer in rounded_layers(model):
+            rows, columns = layer.weight.shape
+            check_group(columns, group)
+            quantised += rows * columns
+            scales += rows * (columns // (group or columns))
     return Shrunk(
         bits=bits,
         group=group,
         quantised=quantised,
         scales=scales,
         kept=total - quantised,
+        error=0.0,
+    )
+
+
+def quantise_model(
+    model: GenerationMixin, bits: int, group: int, write: bool = True
+) -> Shrunk:
+    """Round the weights of every linear layer of a model to bits, with
+    group weights to a scale, and say what it did. The tables that turn
+    tokens into numbers and numbers back into tokens stay in 16 bits:
+    every token goes through them, and many quantised files keep them in
+    more bits than the rest. With write False the model is left as it was
+    and only the error is measured."""
+    import torch
+
+    changed = size = 0.0
+    with torch.no_grad():
+        for layer in rounded_layers(model):
+            weight = layer.weight
+            rounded = quantise_tensor(weight, bits, group)
+            changed += (rounded.float() - weight.float()).abs().sum().item()
+            size += weight.float().abs().sum().item()
+            if write:
+                weight.copy_(rounded)
+    return replace(
+        count_weights(model, bits, group),
         error=changed / size if size else 0.0,
     )

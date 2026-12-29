@@ -71,6 +71,7 @@ from docqa.evaluate import (
     search_found,
     verdict,
 )
+from docqa.fit import SPEED_QUESTION, USER_TOKENS
 from docqa.followup import TURNS, read_history, save_turn
 from docqa.gate import (
     check,
@@ -838,6 +839,113 @@ def show_quantised(options: argparse.Namespace) -> None:
     ]
     print_table(["weights", "GB", "error"], rows)
     print("error: how far rounding moved a weight, as a share of its size")
+
+
+def show_fit(options: argparse.Namespace) -> None:
+    """Print the memory a model needs, its weights once and its context
+    for every user, and stop with an error when that is more than is
+    free. It reads the model's config.json and downloads no weights."""
+    # Imported here, so nothing else waits for PyTorch.
+    from docqa.fit import LISTS, NUMBER_BYTES, Fit, read_model
+
+    name = options.model or LOCAL_MODEL
+    if options.users < 1 or options.tokens < 1:
+        sys.exit("docqa: --users and --tokens start at 1")
+    try:
+        weights, context = read_model(name, options.bits, options.group)
+    except ValueError as error:
+        sys.exit(f"docqa: cannot work out {name}: {error}")
+    except OSError:
+        sys.exit(
+            f"docqa: cannot read the config of {name} from Hugging Face; "
+            "check the name and the connection"
+        )
+    if options.tokens > context.longest:
+        sys.exit(
+            f"docqa: {name} holds at most {context.longest:,} tokens in one "
+            f"conversation, not {options.tokens:,}"
+        )
+    fit = Fit(
+        weights=weights.gigabytes,
+        each=context.gigabytes(options.tokens),
+        users=options.users,
+        free=options.free,
+    )
+    many = "user" if options.users == 1 else "users"
+    print(f"{name}, {describe(options.bits, options.group)}")
+    print(
+        f"one token: {context.layers} layers x {context.heads} heads x "
+        f"{context.size} numbers x {LISTS} x {NUMBER_BYTES} bytes = "
+        f"{context.bytes_per_token:,} bytes"
+    )
+    print_table(
+        ["memory", "GB"],
+        [
+            ["weights, once", f"{fit.weights:.2f}"],
+            [
+                f"context, {options.users:,} {many} x "
+                f"{options.tokens:,} tokens",
+                f"{fit.context:.2f}",
+            ],
+            ["needed", f"{fit.needed:.2f}"],
+            ["free", f"{fit.free:.2f}"],
+        ],
+    )
+    print(
+        f"room for {fit.most_users:,} at once, {options.tokens:,} tokens each"
+    )
+    if not fit.fits:
+        sys.exit(
+            f"docqa: it does not fit: {fit.needed - fit.free:.2f} GB short"
+        )
+    print("it fits")
+
+
+def show_speed(options: argparse.Namespace) -> None:
+    """Time a local model answering one DocQA prompt for one user, then
+    for several at once, and print how fast each user's answer is written
+    and how fast the machine writes for all of them."""
+    # Imported here, so nothing else waits for PyTorch.
+    from docqa.context import chat_text, load_generator
+    from docqa.fit import best_device, measure_speed
+
+    if min(options.users) < 1 or options.tokens < 2:
+        sys.exit("docqa: --users starts at 1 and --tokens at 2")
+    # Any passages do: only the prompt's length matters here.
+    passages = read_store(options.documents)[:FOUND_TOP]
+    prompt = build_answer_text(SPEED_QUESTION, passages)
+    name = options.model or LOCAL_MODEL
+    device = options.device or best_device()
+    generator = load_generator(name, dtype="bfloat16")
+    generator[1].to(device)  # type: ignore[attr-defined]
+    text = chat_text(generator, [{"role": "user", "content": prompt}])
+    # The first run on a graphics part also prepares it, so it is not
+    # counted.
+    measure_speed(generator, text, 1, 2)
+    speeds = [
+        measure_speed(generator, text, users, options.tokens)
+        for users in options.users
+    ]
+    print(
+        f"{name} on {device}: {speeds[0].read:,} tokens read and "
+        f"{options.tokens} written for each user"
+    )
+    print_table(
+        ["at once", "first token", "each", "together", "whole", "context"],
+        [
+            [
+                str(speed.users),
+                f"{speed.first:.1f} s",
+                f"{speed.each:.1f}",
+                f"{speed.together:.1f}",
+                f"{speed.wait:.1f} s",
+                f"{speed.context_bytes / 1e9:.2f} GB",
+            ]
+            for speed in speeds
+        ],
+        labels=0,
+    )
+    print("each, together: tokens a second, for one user and for all")
 
 
 def list_models(options: argparse.Namespace) -> None:
@@ -5185,6 +5293,83 @@ def main() -> None:
         default=GROUP,
         help=f"how many weights share one scale (default: {GROUP})",
     )
+    fit_command = commands.add_parser(
+        "fit",
+        help="work out whether a model and its users' conversations fit in "
+        "the free memory, before downloading it",
+    )
+    fit_command.add_argument(
+        "--model",
+        help=f"the open-weight model, by its Hugging Face name (default: "
+        f"{LOCAL_MODEL})",
+    )
+    fit_command.add_argument(
+        "--free",
+        type=float,
+        required=True,
+        help="the memory the model may use, in GB",
+    )
+    fit_command.add_argument(
+        "--users",
+        type=int,
+        default=1,
+        help="how many conversations at the same moment (default: 1)",
+    )
+    fit_command.add_argument(
+        "--tokens",
+        type=int,
+        default=USER_TOKENS,
+        help=f"the tokens in each, question, passages and answer together "
+        f"(default: {USER_TOKENS})",
+    )
+    fit_command.add_argument(
+        "--bits",
+        type=int,
+        choices=(16, 8, 4),
+        default=16,
+        help="how many bits each weight takes (default: 16)",
+    )
+    fit_command.add_argument(
+        "--group",
+        type=int,
+        default=GROUP,
+        help=f"how many weights share one scale (default: {GROUP})",
+    )
+    speed_command = commands.add_parser(
+        "speed",
+        help="time a local model answering for one user and for several at "
+        "once",
+    )
+    speed_command.add_argument(
+        "--model",
+        help=f"the open-weight model, by its Hugging Face name (default: "
+        f"{LOCAL_MODEL})",
+    )
+    speed_command.add_argument(
+        "--users",
+        type=int,
+        nargs="+",
+        default=[1, 2, 4, 8],
+        help="how many users at once, one run each (default: 1 2 4 8)",
+    )
+    speed_command.add_argument(
+        "--tokens",
+        type=int,
+        default=40,
+        help="the tokens written for each user (default: 40)",
+    )
+    speed_command.add_argument(
+        "--device",
+        choices=("cpu", "mps", "cuda"),
+        help="where the model runs: the processor, a Mac's graphics part or "
+        "an NVIDIA card (default: the graphics part when PyTorch finds one)",
+    )
+    speed_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the folder the passages come from (default: ../documents)",
+    )
     models_command = commands.add_parser(
         "models",
         help="list every open-weight model DocQA downloads, with its role, "
@@ -6789,6 +6974,14 @@ def main() -> None:
 
     if options.command == "quantise":
         show_quantised(options)
+        return
+
+    if options.command == "fit":
+        show_fit(options)
+        return
+
+    if options.command == "speed":
+        show_speed(options)
         return
 
     if options.command == "write-questions":

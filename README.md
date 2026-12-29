@@ -3171,6 +3171,53 @@ Makers' 4-bit files use better methods than plain rounding, such as
 quantisation-aware training: measure such a file with `docqa swap` before
 trusting it.
 
+## Will it fit?
+
+A model needs memory for its weights, held once, and for its context:
+the key and the value it keeps for every token of every conversation it
+is in, in every layer. `python/src/docqa/fit.py` works both out from the
+model's `config.json` and downloads no weights:
+
+```bash
+uv run docqa fit --model Qwen/Qwen3-1.7B --free 10 --users 4
+uv run docqa speed --users 1 2 4 8
+```
+
+`docqa fit` prints the sum and how many conversations fit beside the
+weights, and stops with an error when the model does not fit in `--free`
+GB. `--tokens` is the length of one conversation, question, passages and
+answer together (800 by default: DocQA's longest prompt over
+`evals/questions.json` is about 610 tokens, and an answer at most 150);
+`--bits 8` and `--bits 4` count the weights as `docqa quantise` does. The
+sum covers models whose every layer keeps every token. Newer models mix
+in layers that keep only the last tokens, or a summary of a fixed size;
+`docqa fit` refuses those by name instead of printing a wrong number.
+Leave some memory free beside the sum: a run also needs room for its
+own working numbers.
+
+`docqa speed` answers one prompt for one user, then for several at once,
+and prints the seconds to the first token, the tokens a second each user
+sees and the tokens a second for all of them, and the memory the
+conversations really took. On 29 December 2026, on a 16 GB MacBook Pro (M2
+Pro) with other programs running:
+
+| Model | At once | First token | Each | Together | Context |
+| --- | --- | --- | --- | --- | --- |
+| Qwen3 1.7B | 1 | 0.3 s | 39.8 | 39.8 | 0.04 GB |
+| Qwen3 1.7B | 4 | 1.2 s | 34.4 | 137.7 | 0.16 GB |
+| Qwen3 1.7B | 16 | 4.5 s | 16.7 | 267.9 | 0.62 GB |
+| Granite 4.0 1B | 1 | 0.4 s | 38.4 | 38.4 | 0.03 GB |
+| Granite 4.0 1B | 4 | 1.2 s | 33.4 | 133.7 | 0.11 GB |
+| Granite 4.0 1B | 16 | 5.0 s | 16.8 | 269.5 | 0.45 GB |
+| OLMo 2 1B | 1 | 0.3 s | 52.3 | 52.3 | 0.04 GB |
+| OLMo 2 1B | 4 | 0.9 s | 44.6 | 178.6 | 0.17 GB |
+| OLMo 2 1B | 16 | 3.3 s | 19.0 | 304.2 | 0.68 GB |
+
+Each and together are tokens a second, on the Mac's graphics part, with 40
+tokens written for each user. On the processor (`--device cpu`), Qwen3 1.7B
+wrote 18.1 tokens a second for one user and 41.8 for four, and four users
+waited 15.3 seconds for their first token.
+
 ## Checks
 
 ```bash
