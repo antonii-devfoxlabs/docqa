@@ -35,14 +35,22 @@ def on_this_computer(host: object) -> bool:
         return False
 
 
+LOOKUPS = (
+    "socket.getaddrinfo",
+    "socket.gethostbyname",
+    "socket.gethostbyaddr",
+)
+CONNECTIONS = ("socket.connect", "socket.sendto", "socket.sendmsg")
+
+
 def refuse_others(event: str, arguments: tuple[Any, ...]) -> None:
     """Python calls this before it looks a name up or opens a connection.
     Raising here stops the call before a single byte leaves."""
     if not switched_on:
         return
-    if event == "socket.getaddrinfo":
+    if event in LOOKUPS:
         host = arguments[0]
-    elif event in ("socket.connect", "socket.sendto"):
+    elif event in CONNECTIONS:
         address = arguments[1]
         # A path instead of a pair is a Unix socket: a file here.
         if not isinstance(address, tuple):

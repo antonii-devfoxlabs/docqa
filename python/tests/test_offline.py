@@ -70,6 +70,24 @@ def test_offline_stops_a_connection_by_address(no_internet: None) -> None:
             connection.connect(("192.0.2.1", 443))
 
 
+def test_offline_stops_the_older_lookups(no_internet: None) -> None:
+    with pytest.raises(OfflineError, match="connection to huggingface.co"):
+        socket.gethostbyname("huggingface.co")
+    with pytest.raises(OfflineError, match=r"192\.0\.2\.1"):
+        socket.gethostbyaddr("192.0.2.1")
+
+
+@pytest.mark.parametrize("call", ["sendto", "sendmsg"])
+def test_offline_stops_a_single_message(call: str, no_internet: None) -> None:
+    address = ("192.0.2.1", 9)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as message:
+        with pytest.raises(OfflineError, match=r"192\.0\.2\.1"):
+            if call == "sendto":
+                message.sendto(b"hello", address)
+            else:
+                message.sendmsg([b"hello"], [], 0, address)
+
+
 def test_offline_lets_this_computer_through(no_internet: None) -> None:
     with socket.create_server(("127.0.0.1", 0)) as server:
         with socket.create_connection(server.getsockname(), timeout=5):
