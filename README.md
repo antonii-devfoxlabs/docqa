@@ -1398,6 +1398,12 @@ model names checked on 24 December 2026; they change):
 | `google`              | `gemini-3.5-flash-lite` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) |
 | `openai`              | `gpt-6-luna`            | `OPENAI_API_KEY`                       |
 
+A provider that is busy answers 429 or 503, and its SDK waits a moment and
+sends the request again. DocQA gives all three the same `TRIES`, 3 with the
+first one, wherever it makes a client. Left alone, Anthropic's and OpenAI's
+Python SDKs also send a request 3 times, and Google's 5 (measured on 29
+December 2026). A test counts the requests that reach a busy server.
+
 Hosted replies are not saved: every run asks again, and is billed.
 
 On 23 December 2026, Qwen3 4B Instruct judging Qwen3 1.7B's 49 answers,
@@ -3280,6 +3286,64 @@ from `docqa speed --server`, the middle of three runs:
 | Qwen3 1.7B | processor (`-ngl 0`) | 0.7 s | 74.0 |
 | Granite 4.0 1B | graphics part, `-ngl 36` | 0.3 s | 87.5 |
 | OLMo 2 1B | graphics part | 0.1 s | 154.7 |
+
+### Many users at once: `docqa load`
+
+```bash
+uv run docqa load                              # 20 users, one more every 0.5 s
+uv run docqa load --every 0.25 --each          # faster, and every user's times
+```
+
+`docqa load` sends the server at `--server` (default
+`http://127.0.0.1:9931`) one question of `evals/questions.json` per user,
+each with the passages that answer it, and never waits for one answer
+before it sends the next question. It prints how long the middle user and
+the slowest one waited for the first token and for the whole answer. It
+tells llama.cpp to read every prompt whole, so a second run does the same
+work; vLLM keeps the start of prompts it has read, so its second run is
+faster.
+
+Measured on 29 December 2026 on an M2 Pro with 16 GB, llama.cpp 1.2.0,
+Q4_K_M files, 20 users, one more every 0.5 s. `-np 1` gives the server one
+slot, `-nocb` turns continuous batching off, and with neither the server
+picks four slots that share the context of `-c`:
+
+| Model | Settings | First token, middle and slowest | Whole answer, middle and slowest | Tokens a second together |
+| --- | --- | --- | --- | --- |
+| Qwen3 1.7B | `-c 4096 -np 1` | 3.3 s, 5.4 s | 4.1 s, 6.3 s | 82 |
+| Qwen3 1.7B | `-c 4096 -nocb` | 1.6 s, 3.1 s | 2.5 s, 4.1 s | 99 |
+| Qwen3 1.7B | `-c 4096` | 0.3 s, 0.8 s | 1.8 s, 4.9 s | 112 |
+| Granite 4.0 1B, `-ngl 36` | `-c 4096 -np 1` | 1.6 s, 3.0 s | 1.8 s, 3.4 s | 29 |
+| Granite 4.0 1B, `-ngl 36` | `-c 4096` | 1.2 s, 1.7 s | 2.7 s, 5.4 s | 31 |
+| OLMo 2 1B | `-c 4096 -np 1` | 0.3 s, 0.9 s | 0.7 s, 1.3 s | 75 |
+| OLMo 2 1B | `-c 4096` | 0.2 s, 0.2 s | 0.3 s, 2.2 s | 75 |
+
+The same 20 users twice as fast, one more every 0.25 s, Qwen3 1.7B:
+
+| Settings | First token, middle and slowest | Whole answer, middle and slowest | Tokens a second together |
+| --- | --- | --- | --- |
+| `-c 4096` (4 slots) | 2.3 s, 4.3 s | 4.0 s, 6.5 s | 119 |
+| `-c 8192 -np 8 -kvu` | 1.0 s, 1.9 s | 3.2 s, 7.6 s | 146 |
+| `-c 16384 -np 16 -kvu` | 0.3 s, 1.4 s | 3.9 s, 8.1 s | 152 |
+
+More slots need more context: `-c 4096 -np 16` refuses DocQA's prompts
+(256 tokens for each slot), and with `-kvu` as well the slots share the
+4,096 tokens, run out, and every answer in progress ends with `Context
+size has been exceeded`.
+
+### The API in front of a model server: `docqa serve --server`
+
+```bash
+uv run docqa serve --server http://127.0.0.1:9931
+```
+
+Without `--server`, `docqa serve` loads the local model itself and writes
+one local answer at a time. With it, the inference server writes them,
+several at once. The API answers only under the name of the model the
+server runs: a converted copy counts as the model it was made from
+(`copy_of` in `models.py`), and a request for another local model gets
+503. The model server stays on `127.0.0.1` and checks nobody; the API in
+front of it checks the token.
 
 ### A served embedding model: `docqa vectors`
 

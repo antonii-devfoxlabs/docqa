@@ -1,7 +1,8 @@
 """Ask a model that another program runs: an inference server on this
 computer, such as llama.cpp's, that speaks OpenAI's API."""
 
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from time import perf_counter
@@ -11,7 +12,7 @@ from docqa.fit import Speed
 from docqa.similarity import normalize
 
 if TYPE_CHECKING:
-    from openai import OpenAI
+    from openai import AsyncOpenAI, OpenAI
 
 # Where llama.cpp's server listens unless told otherwise (checked on 29
 # December 2026, version 1.2.0). 127.0.0.1 is this computer only.
@@ -63,10 +64,26 @@ def connect_server(url: str) -> OpenAI:
     return client
 
 
+def connect_many(url: str) -> AsyncOpenAI:
+    """connect_server for many questions at once, from one thread."""
+    from openai import AsyncOpenAI
+
+    one = connect_server(url)
+    client = AsyncOpenAI(
+        base_url=one.base_url,
+        api_key=one.api_key,
+        timeout=PATIENCE,
+        max_retries=0,
+    )
+    client.organization = None
+    client.project = None
+    return client
+
+
 @contextmanager
-def explained(client: OpenAI) -> Iterator[None]:
+def explained(client: OpenAI | AsyncOpenAI) -> Iterator[None]:
     """Turn the SDK's errors into one line that says what to do."""
-    from openai import APIConnectionError, APIStatusError
+    from openai import APIConnectionError, APIError, APIStatusError
 
     where = str(client.base_url).removesuffix("/v1/")
     try:
@@ -83,6 +100,12 @@ def explained(client: OpenAI) -> Iterator[None]:
             ) from error
         raise ServerError(
             f"the server at {where} refused: {error.message}"
+        ) from error
+    except APIError as error:
+        # An answer that had started carries its error inside the stream,
+        # with no status of its own.
+        raise ServerError(
+            f"the server at {where} broke off an answer: {error.message}"
         ) from error
 
 
@@ -125,6 +148,35 @@ def ask_server(
             "answer; turn its thinking off"
         )
     return answer
+
+
+def stream_server(
+    client: OpenAI,
+    model: ServedModel,
+    prompt: str,
+    tokens: int,
+    put: Callable[[str], None],
+    stop: threading.Event,
+) -> None:
+    """ask_server's answer, piece by piece: put gets each piece as the
+    server sends it. Once stop is set the connection closes, and the server
+    stops writing for a reader who has left."""
+    with (
+        explained(client),
+        client.chat.completions.create(
+            model=model.label,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0,
+            max_tokens=tokens,
+            reasoning_effort="none",
+            stream=True,
+        ) as events,
+    ):
+        for event in events:
+            if stop.is_set():
+                return
+            if event.choices and event.choices[0].delta.content:
+                put(event.choices[0].delta.content)
 
 
 def embed_server(

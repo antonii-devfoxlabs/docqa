@@ -340,7 +340,7 @@ def test_docqa_links_asks_the_hosted_model_of_the_provider_named(
         )
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", client)
+    monkeypatch.setattr("docqa.cli.anthropic_client", client)
     monkeypatch.setattr("sys.argv", arguments)
     main()
     out = capsys.readouterr().out

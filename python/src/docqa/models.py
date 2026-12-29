@@ -193,6 +193,13 @@ MODELS = (
     ),
 )
 
+
+def original(name: str) -> str:
+    """The model a converted copy was made from, or the name itself."""
+    copies = {model.name: model.copy_of for model in MODELS if model.copy_of}
+    return copies.get(name, name)
+
+
 # A model's name on Hugging Face, in quotes: an owner and a name with a
 # slash between. Media types, such as "application/json", have the same
 # shape and are left out by their first part.

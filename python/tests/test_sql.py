@@ -777,7 +777,7 @@ def test_docqa_sql_asks_claude_without_local(
         )
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr(cli, "Anthropic", client)
+    monkeypatch.setattr(cli, "anthropic_client", client)
     monkeypatch.chdir(tmp_path)
     run(monkeypatch, "sql", RETURNED, "--today", "2026-12-01")
     assert capsys.readouterr().out.endswith(
@@ -887,7 +887,7 @@ def test_docqa_sql_asks_the_provider_named(
     sent: list[dict[str, Any]] = []
     monkeypatch.setenv("GEMINI_API_KEY", "a-test-key")
     monkeypatch.setattr(
-        "google.genai.Client", lambda: google_writer(sent, texts)
+        "docqa.cli.google_client", lambda: google_writer(sent, texts)
     )
     run(monkeypatch, "sql", *question, "--provider", "google")
     assert capsys.readouterr().out.endswith(
@@ -899,7 +899,9 @@ def test_docqa_sql_asks_the_provider_named(
     assert sent[0]["generation_config"] == {"max_output_tokens": 1000}
     sent.clear()
     monkeypatch.setenv("OPENAI_API_KEY", "sk-a-test-key")
-    monkeypatch.setattr("openai.OpenAI", lambda: openai_writer(sent, texts))
+    monkeypatch.setattr(
+        "docqa.cli.openai_client", lambda: openai_writer(sent, texts)
+    )
     run(monkeypatch, "sql", *question, "--provider", "openai")
     assert capsys.readouterr().out.endswith("Twelve orders came back.\n")
     assert [request["model"] for request in sent] == [HOSTED["openai"]] * 2
@@ -1283,7 +1285,7 @@ def test_ask_tables_writes_query_and_answer_with_the_provider_named(
     # The query and the answer each make a client: one connection for both,
     # so the replies come in turn.
     client = google_writer(sent, texts)
-    monkeypatch.setattr("google.genai.Client", lambda: client)
+    monkeypatch.setattr("docqa.cli.google_client", lambda: client)
     ask_hosted(monkeypatch, stored, question, "google")
     out, err = capsys.readouterr()
     # The place is still chosen on this computer, once: the first run
@@ -1312,7 +1314,9 @@ def test_ask_tables_sends_a_tables_question_to_the_provider_named(
     sent: list[dict[str, Any]] = []
     texts = [f"```sql\n{QUERY}\n```", "12 orders were returned last month."]
     monkeypatch.setenv("OPENAI_API_KEY", "sk-a-test-key")
-    monkeypatch.setattr("openai.OpenAI", lambda: openai_writer(sent, texts))
+    monkeypatch.setattr(
+        "docqa.cli.openai_client", lambda: openai_writer(sent, texts)
+    )
     ask_hosted(monkeypatch, stored, question, "openai")
     out, _ = capsys.readouterr()
     assert out == (

@@ -23,6 +23,7 @@ from docqa.compare import MeaningIndex
 from docqa.evaluate import CaseResult, save_results
 from docqa.fit import Context, Speed
 from docqa.generate import QUOTED_INSTRUCTION
+from docqa.load import Visit
 from docqa.models import MODELS, OpenModel
 from docqa.pairwise import PADDING_BEFORE
 from docqa.quantise import GROUP, Shrunk
@@ -364,7 +365,9 @@ def test_ask_prints_the_answer_and_the_files_it_cites(
     sent: list[dict[str, Any]] = []
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.anthropic_client", lambda: fake_client(sent)
+    )
     # "for any reason" is in the returns policy alone, so it ranks first,
     # above the old help-faq.md.
     question = (
@@ -1028,7 +1031,9 @@ def test_write_questions_with_claude_sends_the_prompt(
     sent: list[dict[str, Any]] = []
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.anthropic_client", lambda: fake_client(sent)
+    )
     output = tmp_path / "draft.json"
     run(
         monkeypatch,
@@ -1518,7 +1523,7 @@ def test_ask_with_cut_asks_no_model_when_nothing_passes(
     def no_model() -> None:
         raise AssertionError("no model should be asked")
 
-    monkeypatch.setattr("docqa.cli.Anthropic", no_model)
+    monkeypatch.setattr("docqa.cli.anthropic_client", no_model)
     # No word of it is in any passage: the fake reranker scores every
     # passage 0, below the floor.
     run(
@@ -2523,7 +2528,9 @@ def test_answers_with_claude_sends_the_system_prompt(
     questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
     sent: list[dict[str, Any]] = []
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.anthropic_client", lambda: fake_client(sent)
+    )
     run(
         monkeypatch,
         "answers",
@@ -2880,7 +2887,9 @@ def test_layouts_with_claude_sends_every_layout(
     questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
     sent: list[dict[str, Any]] = []
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.anthropic_client", lambda: fake_client(sent)
+    )
     monkeypatch.setattr("docqa.arrange.token_counter", count_words)
     run(monkeypatch, "layouts", str(questions), "--documents", str(documents))
     assert len(sent) == 11
@@ -3137,7 +3146,9 @@ def test_conflicts_with_claude_sends_every_row(
     questions.write_text(json.dumps([{"question": "Do you make candles?"}]))
     sent: list[dict[str, Any]] = []
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.anthropic_client", lambda: fake_client(sent)
+    )
     run(
         monkeypatch,
         "conflicts",
@@ -4192,7 +4203,7 @@ def test_another_judge_changes_only_the_judge_model_part(
     )
     monkeypatch.setattr("docqa.cli.load_dotenv", lambda *args: None)
     monkeypatch.setenv("GEMINI_API_KEY", "a-test-key")
-    monkeypatch.setattr("google.genai.Client", lambda: google_client([]))
+    monkeypatch.setattr("docqa.cli.google_client", lambda: google_client([]))
     qwen, granite, google = (
         tmp_path / f"{name}.json" for name in ("qwen", "granite", "google")
     )
@@ -4590,7 +4601,7 @@ def test_judge_hosted_asks_claude_and_needs_a_key(
         max_retries=0,
     )
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: client)
+    monkeypatch.setattr("docqa.cli.anthropic_client", lambda: client)
     capsys.readouterr()
     run(monkeypatch, "judge", *arguments, "--hosted")
     out = capsys.readouterr().out
@@ -4631,7 +4642,9 @@ def test_judge_hosted_asks_the_provider_named(
         assert str(stopped.value).startswith(f"docqa: {key} is not set")
     sent: list[dict[str, Any]] = []
     monkeypatch.setenv("GEMINI_API_KEY", "a-test-key")
-    monkeypatch.setattr("google.genai.Client", lambda: google_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.google_client", lambda: google_client(sent)
+    )
     capsys.readouterr()
     run(monkeypatch, "judge", *arguments, "--hosted", "--provider", "google")
     out = capsys.readouterr().out
@@ -4646,7 +4659,9 @@ def test_judge_hosted_asks_the_provider_named(
     )
     sent.clear()
     monkeypatch.setenv("OPENAI_API_KEY", "sk-a-test-key")
-    monkeypatch.setattr("openai.OpenAI", lambda: openai_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.openai_client", lambda: openai_client(sent)
+    )
     run(monkeypatch, "judge", *arguments, "--hosted", "--provider", "openai")
     out = capsys.readouterr().out
     assert len(sent) == 8
@@ -4812,7 +4827,7 @@ def test_faithful_hosted_asks_claude_and_needs_a_key(
         max_retries=0,
     )
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: client)
+    monkeypatch.setattr("docqa.cli.anthropic_client", lambda: client)
     capsys.readouterr()
     run(monkeypatch, "faithful", *arguments, "--hosted")
     out = capsys.readouterr().out
@@ -4966,7 +4981,7 @@ def test_abstain_hosted_asks_claude_and_needs_a_key(
         max_retries=0,
     )
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: client)
+    monkeypatch.setattr("docqa.cli.anthropic_client", lambda: client)
     capsys.readouterr()
     run(monkeypatch, "abstain", *arguments, "--hosted")
     out = capsys.readouterr().out
@@ -5006,7 +5021,9 @@ def test_abstain_hosted_asks_the_provider_named(
     assert str(stopped.value).startswith("docqa: OPENAI_API_KEY is not set")
     sent: list[dict[str, Any]] = []
     monkeypatch.setenv("GEMINI_API_KEY", "a-test-key")
-    monkeypatch.setattr("google.genai.Client", lambda: google_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.google_client", lambda: google_client(sent)
+    )
     capsys.readouterr()
     run(
         monkeypatch, "abstain", *arguments, "--hosted", "--provider", "google"
@@ -5023,7 +5040,9 @@ def test_abstain_hosted_asks_the_provider_named(
     )
     sent.clear()
     monkeypatch.setenv("OPENAI_API_KEY", "sk-a-test-key")
-    monkeypatch.setattr("openai.OpenAI", lambda: openai_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.openai_client", lambda: openai_client(sent)
+    )
     run(
         monkeypatch, "abstain", *arguments, "--hosted", "--provider", "openai"
     )
@@ -5473,7 +5492,7 @@ def test_pairwise_hosted_asks_claude_and_needs_a_key(
         max_retries=0,
     )
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: client)
+    monkeypatch.setattr("docqa.cli.anthropic_client", lambda: client)
     capsys.readouterr()
     run(monkeypatch, "pairwise", *arguments, "--hosted")
     out = capsys.readouterr().out
@@ -5515,7 +5534,9 @@ def test_pairwise_hosted_asks_the_provider_named(
     assert str(stopped.value).startswith("docqa: GEMINI_API_KEY is not set")
     sent: list[dict[str, Any]] = []
     monkeypatch.setenv("GEMINI_API_KEY", "a-test-key")
-    monkeypatch.setattr("google.genai.Client", lambda: google_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.google_client", lambda: google_client(sent)
+    )
     capsys.readouterr()
     run(
         monkeypatch,
@@ -5537,7 +5558,9 @@ def test_pairwise_hosted_asks_the_provider_named(
     )
     sent.clear()
     monkeypatch.setenv("OPENAI_API_KEY", "sk-a-test-key")
-    monkeypatch.setattr("openai.OpenAI", lambda: openai_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.openai_client", lambda: openai_client(sent)
+    )
     run(
         monkeypatch,
         "pairwise",
@@ -6193,6 +6216,73 @@ def test_speed_server_prints_each_run(
     with pytest.raises(SystemExit) as stopped:
         run(monkeypatch, *speed, "--device", "cpu")
     assert "leave out --model and --device" in str(stopped.value.code)
+
+
+def test_load_prints_what_the_users_waited(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "a.md").write_text("# A\n\nOne.\n")
+    run(monkeypatch, "ingest", str(tmp_path))
+    capsys.readouterr()
+    case = {
+        "question": "One?",
+        "kind": "plain",
+        "passages": [{"source": "a.md", "heading": "A"}],
+        "must": ["One"],
+    }
+    cases = tmp_path / "cases.json"
+    cases.write_text(json.dumps([case, {**case, "question": "Two?"}]))
+    monkeypatch.setattr(cli_module, "served_model", lambda client: SERVED)
+    monkeypatch.setattr(cli_module, "ask_server", lambda *arguments: "Hello.")
+
+    async def loaded(
+        client: object,
+        model: ServedModel,
+        prompts: list[str],
+        every: float,
+        tokens: int,
+    ) -> list[Visit]:
+        assert (len(prompts), every, tokens) == (2, 0.25, 150)
+        return [Visit(0, 0.2, 1, 300, 60), Visit(0.25, 1.25, 4, 300, 40)]
+
+    monkeypatch.setattr("docqa.load.run_load", loaded)
+    load = ("load", "--cases", str(cases), "--documents", str(tmp_path))
+    run(monkeypatch, *load, "--users", "2", "--every", "0.25", "--each")
+    assert capsys.readouterr().out.splitlines() == [
+        "ggml-org/Qwen3-1.7B-GGUF:Q4_K_M: 2 users, one more every 0.25 s",
+        "user  asked at  first token  whole answer",
+        "   1     0.0 s        0.2 s         1.0 s",
+        "   2     0.2 s        1.0 s         3.8 s",
+        "waited for    middle user  slowest user",
+        "first token         0.6 s         1.0 s",
+        "whole answer        2.4 s         3.8 s",
+        "all done after 4.0 s: 100 tokens written, 25 a second together",
+    ]
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, *load, "--users", "3")
+    assert "holds 2 questions" in str(stopped.value.code)
+
+
+def test_serve_with_a_server_that_runs_another_model_does_not_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "a.md").write_text("# A\n\nOne.\n")
+    run(monkeypatch, "ingest", str(tmp_path))
+    started: list[object] = []
+    monkeypatch.setattr(
+        "uvicorn.run", lambda app, **settings: started.append(app)
+    )
+    serve = ("serve", "--documents", str(tmp_path), "--server", ADDRESS)
+    other = ServedModel("allenai/OLMo-2-0425-1B-Instruct-GGUF", "Q4_K_M", 0)
+    monkeypatch.setattr(cli_module, "served_model", lambda client: other)
+    with pytest.raises(SystemExit, match="not one of the models"):
+        run(monkeypatch, *serve)
+    assert not started
+    monkeypatch.setattr(cli_module, "served_model", lambda client: SERVED)
+    run(monkeypatch, *serve)
+    assert len(started) == 1
 
 
 class PromptedModel:

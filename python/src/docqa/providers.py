@@ -33,12 +33,42 @@ KEYS = {
     "openai": "OPENAI_API_KEY",
 }
 
+# How many times one request is sent before DocQA gives up, the first time
+# included. A provider that is busy answers 429 or 503, and its SDK then
+# waits a little and sends the request again. Left alone, the three SDKs
+# do not agree on how often: Anthropic's and OpenAI's send it 3 times,
+# Google's 5 (measured on 29 December 2026 with anthropic 2.23.0, openai
+# 3.76.1 and google-genai 3.12.0).
+TRIES = 3
+
 # A system prompt, a prompt and the most tokens the reply may take, in;
 # the reply's text, out.
 Hosted = Callable[[str, str, int], str]
 # The same, streamed: the reply's text comes piece by piece, as the model
 # writes it.
 Streamed = Callable[[str, str, int], Iterator[str]]
+
+
+def anthropic_client() -> Anthropic:
+    """Anthropic's SDK, with the key from the environment and DocQA's
+    TRIES. The SDK counts the retries, so without the first try."""
+    return Anthropic(max_retries=TRIES - 1)
+
+
+def google_client() -> genai.Client:
+    """Google's SDK, the same way. It counts every try."""
+    from google import genai
+    from google.genai import types
+
+    retry = types.HttpRetryOptions(attempts=TRIES)
+    return genai.Client(http_options=types.HttpOptions(retry_options=retry))
+
+
+def openai_client() -> OpenAI:
+    """OpenAI's SDK, the same way. It counts the retries."""
+    from openai import OpenAI
+
+    return OpenAI(max_retries=TRIES - 1)
 
 
 def has_key(provider: str) -> bool:
@@ -99,14 +129,10 @@ def hosted(provider: str) -> Hosted:
     which reads the key from the environment. Each SDK is imported only
     when its provider is asked."""
     if provider == "google":
-        from google import genai
-
-        return ask_google(genai.Client())
+        return ask_google(google_client())
     if provider == "openai":
-        from openai import OpenAI
-
-        return ask_openai(OpenAI())
-    return ask_anthropic(Anthropic())
+        return ask_openai(openai_client())
+    return ask_anthropic(anthropic_client())
 
 
 def stream_anthropic(client: Anthropic) -> Streamed:
@@ -176,11 +202,7 @@ def streamed(provider: str) -> Streamed:
     """How the provider's hosted model is asked for a stream: through its
     own SDK, which reads the key from the environment."""
     if provider == "google":
-        from google import genai
-
-        return stream_google(genai.Client())
+        return stream_google(google_client())
     if provider == "openai":
-        from openai import OpenAI
-
-        return stream_openai(OpenAI())
-    return stream_anthropic(Anthropic())
+        return stream_openai(openai_client())
+    return stream_anthropic(anthropic_client())

@@ -495,7 +495,9 @@ def test_docqa_describe_with_a_provider(
     )
     sent: list[dict[str, Any]] = []
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: anthropic_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.anthropic_client", lambda: anthropic_client(sent)
+    )
     main()
     out = capsys.readouterr().out
     assert "orders-page.png (public)\n  A screenshot.\n" in out
@@ -687,7 +689,9 @@ def test_docqa_pictures_describes_with_a_provider(
     sent: list[dict[str, Any]] = []
     monkeypatch.setattr("docqa.cli.load_dotenv", lambda *args: None)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: anthropic_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.anthropic_client", lambda: anthropic_client(sent)
+    )
     arguments = ["docqa", "pictures", str(pictures), str(cases)]
     monkeypatch.setattr("sys.argv", [*arguments, "--provider", "anthropic"])
     main()

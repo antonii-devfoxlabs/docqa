@@ -189,10 +189,13 @@ from docqa.providers import (
     KEYS,
     PROVIDERS,
     Hosted,
+    anthropic_client,
     ask_anthropic,
     ask_google,
     ask_openai,
+    google_client,
     has_key,
+    openai_client,
 )
 from docqa.quality import NAMES as QUALITY_NAMES
 from docqa.quality import Grading
@@ -226,6 +229,7 @@ from docqa.server import (
     ServedModel,
     ServerError,
     ask_server,
+    connect_many,
     connect_server,
     embed_server,
     measure_server,
@@ -299,14 +303,21 @@ def check_folder(folder: Path) -> None:
 PORT = 8000
 
 
-def serve(folder: Path, port: int) -> None:
-    """Answer HTTP requests over folder's passages until Ctrl + C."""
+def serve(folder: Path, port: int, server: str | None = None) -> None:
+    """Answer HTTP requests over folder's passages until Ctrl + C. With the
+    address of an inference server, that server writes the local answers."""
     # Imported here, so no other command waits for the web server's code.
     import uvicorn
 
-    from docqa.api import create_app
+    from docqa.api import ServerModels, create_app
 
     read_store(folder)
+    models = None
+    if server:
+        try:
+            models = ServerModels(*open_server(server))
+        except ServerError as error:
+            sys.exit(f"docqa: {error}")
     # The hosted models' keys, from .env, as every other command reads
     # them: POST /ask answers 503 for a model whose key is missing.
     load_dotenv(find_dotenv(usecwd=True))
@@ -319,7 +330,7 @@ def serve(folder: Path, port: int) -> None:
     # 127.0.0.1 is this computer alone. A token crosses the network as
     # plain text over http://, so the server stays here until it sits
     # behind HTTPS.
-    uvicorn.run(create_app(folder), host="127.0.0.1", port=port)
+    uvicorn.run(create_app(folder, models), host="127.0.0.1", port=port)
 
 
 def contract_command(
@@ -631,7 +642,7 @@ def answerer(
             "docqa: ANTHROPIC_API_KEY is not set; put it in a .env file, "
             "or answer with --local"
         )
-    client = Anthropic()
+    client = anthropic_client()
     return lambda question, passages: generate(
         client, question, passages, instruction
     )
@@ -1044,6 +1055,79 @@ def show_server_speed(options: argparse.Namespace, prompt: str) -> None:
     )
 
 
+def show_load(options: argparse.Namespace) -> None:
+    """Send an inference server one question of the evals per user, one
+    more every few seconds, and print what the users waited."""
+    import asyncio
+
+    from docqa.load import run_load, user_prompts, waits_of
+
+    if options.users < 1 or options.every < 0:
+        sys.exit("docqa: --users starts at 1 and --every at 0")
+    cases = read_cases(options.cases)
+    if options.users > len(cases):
+        sys.exit(
+            f"docqa: {options.cases} holds {len(cases)} questions, and each "
+            "user asks another one"
+        )
+    client, served = open_server(options.server)
+    prompts = user_prompts(
+        cases, read_store(options.documents), options.users
+    )
+    try:
+        # The first answer also prepares the server, so it is not counted.
+        ask_server(client, served, "Say hello.", 2)
+        visits = asyncio.run(
+            run_load(
+                connect_many(options.server),
+                served,
+                prompts,
+                options.every,
+                LOCAL_TOKENS,
+            )
+        )
+    except ServerError as error:
+        sys.exit(f"docqa: {error}")
+    print(
+        f"{served.label}: {options.users} users, one more every "
+        f"{options.every:g} s"
+    )
+    if options.each:
+        print_table(
+            ["user", "asked at", "first token", "whole answer"],
+            [
+                [
+                    str(number),
+                    f"{one.asked:.1f} s",
+                    f"{one.first_wait:.1f} s",
+                    f"{one.whole_wait:.1f} s",
+                ]
+                for number, one in enumerate(visits, start=1)
+            ],
+            labels=0,
+        )
+    waits = waits_of(visits)
+    print_table(
+        ["waited for", "middle user", "slowest user"],
+        [
+            [
+                "first token",
+                f"{waits.first_middle:.1f} s",
+                f"{waits.first_slowest:.1f} s",
+            ],
+            [
+                "whole answer",
+                f"{waits.whole_middle:.1f} s",
+                f"{waits.whole_slowest:.1f} s",
+            ],
+        ],
+    )
+    print(
+        f"all done after {waits.done:.1f} s: {waits.written:,} tokens "
+        f"written, {waits.together:.0f} a second together"
+    )
+
+
 def check_vectors(options: argparse.Namespace) -> None:
     """Embed the cases' questions and DocQA's children twice, with PyTorch
     and with the model a server runs, and print how alike the two sets
@@ -1436,7 +1520,11 @@ def tool_searched(
                 "file, or answer with --local"
             )
         searched = claude_search(
-            Anthropic(), options.question, search, passages, options.tool
+            anthropic_client(),
+            options.question,
+            search,
+            passages,
+            options.tool,
         )
     else:
         chooser = Chooser(options.documents)
@@ -1584,7 +1672,7 @@ def answer_files(
                 "docqa: ANTHROPIC_API_KEY is not set; put it in a .env "
                 "file, or answer with --local"
             )
-        client = Anthropic()
+        client = anthropic_client()
     meaning = meaning_index(SETTINGS["rerank"], passages, options.documents)
     reranker = reranker or load_reranker()
     answerer = Answerer(options.documents)
@@ -1946,14 +2034,10 @@ def hosted_asker(
         )
     # Each SDK is imported only when its provider is asked.
     if provider == "google":
-        from google import genai
-
-        return ask_google(genai.Client())
+        return ask_google(google_client())
     if provider == "openai":
-        from openai import OpenAI
-
-        return ask_openai(OpenAI())
-    return ask_anthropic(Anthropic())
+        return ask_openai(openai_client())
+    return ask_anthropic(anthropic_client())
 
 
 def judge_asker(
@@ -3274,7 +3358,7 @@ def print_layouts(options: argparse.Namespace) -> None:
                 "docqa: ANTHROPIC_API_KEY is not set; put it in a .env "
                 "file, or answer with --local"
             )
-        client = Anthropic()
+        client = anthropic_client()
     meaning = meaning_index(SETTINGS["rerank"], passages, options.documents)
     reranker = load_reranker()
     score = scores_of(reranker)
@@ -3433,7 +3517,7 @@ def print_conflicts(options: argparse.Namespace) -> None:
                 "docqa: ANTHROPIC_API_KEY is not set; put it in a .env "
                 "file, or answer with --local"
             )
-        client = Anthropic()
+        client = anthropic_client()
     meaning = meaning_index(SETTINGS["rerank"], passages, options.documents)
     reranker = load_reranker()
     score = scores_of(reranker)
@@ -3559,7 +3643,7 @@ def print_followups(options: argparse.Namespace) -> None:
                 "docqa: ANTHROPIC_API_KEY is not set; put it in a .env "
                 "file, or answer with --local"
             )
-        client = Anthropic()
+        client = anthropic_client()
     meaning = meaning_index(SETTINGS["rerank"], passages, options.documents)
     reranker = load_reranker()
     answerer = Answerer(options.documents)
@@ -4126,7 +4210,7 @@ def writer(local: bool) -> Callable[[str], str]:
             "docqa: ANTHROPIC_API_KEY is not set; put it in a .env file, "
             "or write with --local"
         )
-    client = Anthropic()
+    client = anthropic_client()
     return lambda prompt: ask_model(client, prompt, QUESTION_TOKENS)
 
 
@@ -4580,15 +4664,19 @@ def picture_describer(
             )
         name = HOSTED[provider]
         if provider == "google":
-            from google import genai
-
-            client = genai.Client()
+            client = google_client()
             return name, describe_google(client, name, instruction), False
         if provider == "openai":
-            from openai import OpenAI
-
-            return name, describe_openai(OpenAI(), name, instruction), False
-        return name, describe_anthropic(Anthropic(), name, instruction), False
+            return (
+                name,
+                describe_openai(openai_client(), name, instruction),
+                False,
+            )
+        return (
+            name,
+            describe_anthropic(anthropic_client(), name, instruction),
+            False,
+        )
     name = model or DESCRIBER
     loaded: list[Callable[[Path], str]] = []
 
@@ -4935,14 +5023,10 @@ def page_reader(
             )
         name = HOSTED[provider]
         if provider == "google":
-            from google import genai
-
-            return name, read_google(genai.Client(), name), False
+            return name, read_google(google_client(), name), False
         if provider == "openai":
-            from openai import OpenAI
-
-            return name, read_openai(OpenAI(), name), False
-        return name, read_anthropic(Anthropic(), name), False
+            return name, read_openai(openai_client(), name), False
+        return name, read_anthropic(anthropic_client(), name), False
     name = model or DESCRIBER
     loaded: list[Callable[[list[str | Path], int], str]] = []
 
@@ -5556,6 +5640,45 @@ def main() -> None:
         metavar="URL",
         help=f"time the model an inference server runs instead, one user at "
         f"a time, such as llama.cpp's at {SERVER}",
+    )
+    load_command = commands.add_parser(
+        "load",
+        help="send an inference server many users' questions, a moment "
+        "apart, and time what each user waits for",
+    )
+    load_command.add_argument(
+        "--server",
+        metavar="URL",
+        default=SERVER,
+        help=f"where the server listens (default: {SERVER})",
+    )
+    load_command.add_argument(
+        "--users",
+        type=int,
+        default=20,
+        help="how many users ask one question each (default: 20)",
+    )
+    load_command.add_argument(
+        "--every",
+        type=float,
+        default=0.5,
+        metavar="SECONDS",
+        help="the time between one user and the next (default: 0.5)",
+    )
+    load_command.add_argument(
+        "--each", action="store_true", help="print every user's times too"
+    )
+    load_command.add_argument(
+        "--cases",
+        type=Path,
+        default=Path("../evals/questions.json"),
+        help="the questions' JSON file (default: ../evals/questions.json)",
+    )
+    load_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the folder the passages come from (default: ../documents)",
     )
     vectors_command = commands.add_parser(
         "vectors",
@@ -6836,6 +6959,12 @@ def main() -> None:
         default=PORT,
         help=f"the port to listen on (default: {PORT})",
     )
+    serve_command.add_argument(
+        "--server",
+        metavar="URL",
+        help=f"let an inference server write the local answers, several at "
+        f"once, such as llama.cpp's at {SERVER}",
+    )
     stream_command = commands.add_parser(
         "stream",
         help="ask a running docqa serve with POST /ask/stream, print the "
@@ -6945,7 +7074,7 @@ def main() -> None:
         return
 
     if options.command == "serve":
-        serve(options.documents, options.port)
+        serve(options.documents, options.port, options.server)
         return
 
     if options.command == "feedback":
@@ -7189,6 +7318,10 @@ def main() -> None:
 
     if options.command == "speed":
         show_speed(options)
+        return
+
+    if options.command == "load":
+        show_load(options)
         return
 
     if options.command == "vectors":

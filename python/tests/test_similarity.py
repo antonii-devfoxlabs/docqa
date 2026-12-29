@@ -249,7 +249,9 @@ def test_ask_by_meaning_sends_the_passages_found_by_meaning(
     sent: list[dict[str, Any]] = []
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-a-test-key-Ab12")
-    monkeypatch.setattr("docqa.cli.Anthropic", lambda: fake_client(sent))
+    monkeypatch.setattr(
+        "docqa.cli.anthropic_client", lambda: fake_client(sent)
+    )
     monkeypatch.setattr(embed_module, "load_model", map_model)
     question = "How long can I send a mug back?"
     folder = str(documents)

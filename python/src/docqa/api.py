@@ -7,7 +7,14 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Literal,
+    NamedTuple,
+    get_args,
+)
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
 from fastapi.routing import APIRoute
@@ -19,14 +26,21 @@ from pydantic.json_schema import models_json_schema
 from docqa.answers import DECLINE
 from docqa.cache import Cache, Kept, Key, same_question, version_of
 from docqa.feedback import Answers, Rating, Ratings, feedback_path
+from docqa.generate import (
+    LOCAL_TOKENS,
+    cited_sources,
+    generate_local,
+    stream_local,
+)
 from docqa.generate import build_prompt as build_answer_text
-from docqa.generate import cited_sources, generate_local, stream_local
 from docqa.ingest import Passage, skipped_files, without_duplicates
 from docqa.jobs import Job, Jobs, Status, jobs_path
+from docqa.models import original
 from docqa.providers import HOSTED, KEYS, has_key, hosted, streamed
 from docqa.readers import READERS, Reader, allowed_numbers
 from docqa.rerank import RERANK_DEPTH
 from docqa.search import FUSE_DEPTH, Bm25Index, bm25_search, build_bm25, fuse
+from docqa.server import ServedModel, ServerError, ask_server, stream_server
 from docqa.store import (
     Entry,
     load_store,
@@ -37,6 +51,7 @@ from docqa.store import (
 from docqa.users import User, Users, users_path
 
 if TYPE_CHECKING:
+    from openai import OpenAI
     from sentence_transformers import CrossEncoder
 
     from docqa.compare import MeaningIndex
@@ -66,7 +81,7 @@ ASK_PASSAGES = 3
 # The version of the contract, openapi.json. Its first number goes up
 # when a change can break a client that worked before: a field gone from
 # a reply, a new required field in a request, a route gone.
-CONTRACT_VERSION = "1.2.0"
+CONTRACT_VERSION = "1.2.1"
 
 
 class SearchRequest(BaseModel):
@@ -313,7 +328,10 @@ NO_ANSWER: Responses = {
     )
 }
 NO_KEY: Responses = {
-    503: refusal("A hosted model whose key the server does not have.")
+    503: refusal(
+        "A model this server cannot ask now: a hosted one whose key it does "
+        "not have, or one its inference server does not run."
+    )
 }
 
 
@@ -519,6 +537,59 @@ class Models:
             stream_local(
                 self.local_model(model), question, context, put, stop
             )
+
+
+class ServerModels(Models):
+    """The same models, except that an inference server writes the local
+    answers. There is no lock around them: the server itself works on
+    several answers at once, and keeps the rest in a queue."""
+
+    def __init__(self, client: OpenAI, served: ServedModel) -> None:
+        super().__init__()
+        self.client = client
+        self.served = served
+        # The server may run a converted copy; the API calls a model by the
+        # name its makers gave it.
+        self.name = original(served.name)
+        if self.name not in get_args(AnswerModel):
+            raise ServerError(
+                f"the server runs {served.label}, which is not one of the "
+                "models POST /ask answers with"
+            )
+
+    def check(self, model: str) -> None:
+        super().check(model)
+        if model not in PROVIDER_OF and model != self.name:
+            raise HTTPException(
+                status_code=503,
+                detail=f"The inference server runs {self.name}, not {model}",
+            )
+
+    def answer(
+        self, model: str, question: str, context: list[Passage]
+    ) -> str:
+        if model in PROVIDER_OF:
+            return super().answer(model, question, context)
+        prompt = build_answer_text(question, context)
+        try:
+            return ask_server(self.client, self.served, prompt, LOCAL_TOKENS)
+        except ServerError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+
+    def write(
+        self,
+        model: str,
+        question: str,
+        context: list[Passage],
+        put: Callable[[str], None],
+        stop: threading.Event,
+    ) -> None:
+        if model in PROVIDER_OF:
+            return super().write(model, question, context, put, stop)
+        prompt = build_answer_text(question, context)
+        stream_server(
+            self.client, self.served, prompt, LOCAL_TOKENS, put, stop
+        )
 
 
 def create_app(folder: Path, models: Models | None = None) -> FastAPI:

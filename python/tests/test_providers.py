@@ -1,6 +1,10 @@
 import gc
 import json
-from collections.abc import Iterator
+import re
+import threading
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -14,13 +18,16 @@ from docqa.providers import (
     HOSTED,
     KEYS,
     PROVIDERS,
+    TRIES,
     ask_anthropic,
     ask_google,
     ask_openai,
     has_key,
+    hosted,
     stream_anthropic,
     stream_google,
     stream_openai,
+    streamed,
 )
 
 
@@ -485,3 +492,66 @@ def test_a_closed_stream_closes_the_connection_at_once(
     finally:
         if collecting:
             gc.enable()
+
+
+@pytest.fixture
+def busy(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """A provider that answers 503 to everything, on this computer: every
+    SDK is pointed at it. Gives the paths it was asked, one per request. A
+    real server, because the retries happen below a fake client."""
+    asked: list[str] = []
+    body = json.dumps({"error": {"message": "busy", "code": 503}}).encode()
+
+    class Busy(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["content-length"] or 0))
+            asked.append(self.path)
+            self.send_response(503)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *arguments: Any) -> None:
+            """Keep the test's output quiet."""
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Busy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", url)
+    monkeypatch.setenv("OPENAI_BASE_URL", url + "/v1")
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    for name in KEYS.values():
+        monkeypatch.setenv(name, "a-test-key")
+    yield asked
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_every_provider_is_tried_the_same_number_of_times(
+    provider: str, busy: list[str]
+) -> None:
+    calls: list[Callable[[], object]] = [
+        lambda: hosted(provider)("", "Q?", 5),
+        lambda: list(streamed(provider)("", "Q?", 5)),
+    ]
+    for call in calls:
+        busy.clear()
+        with pytest.raises(Exception, match="busy|503"):
+            call()
+        assert len(busy) == TRIES
+
+
+def test_no_client_is_made_without_docqa_s_tries() -> None:
+    """A client made anywhere else would retry as its SDK likes."""
+    bare = re.compile(r"\b(?:Anthropic|OpenAI|genai\.Client)\(")
+    folder = Path(__file__).parents[1] / "src" / "docqa"
+    made = {
+        path.name
+        for path in folder.glob("*.py")
+        if bare.search(path.read_text(encoding="utf-8"))
+    }
+    # server.py asks a model on this computer, once, and says what is wrong.
+    assert made == {"providers.py", "server.py"}

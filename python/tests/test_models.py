@@ -17,6 +17,7 @@ from docqa.models import (
     licence_problems,
     model_change,
     named_models,
+    original,
 )
 
 ROOT = Path(__file__).parents[2]
@@ -174,3 +175,9 @@ def test_every_saved_run_asked_the_questions_of_the_eval_set() -> None:
         assert sorted(result.question for result in results) == asked, (
             f"{path.name} was measured on other questions; measure it again"
         )
+
+
+def test_a_copy_answers_for_the_model_it_was_made_from() -> None:
+    assert original("ggml-org/Qwen3-1.7B-GGUF") == "Qwen/Qwen3-1.7B"
+    assert original("Qwen/Qwen3-1.7B") == "Qwen/Qwen3-1.7B"
+    assert original("qwen3:1.7b") == "qwen3:1.7b"

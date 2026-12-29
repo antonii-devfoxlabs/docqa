@@ -9,7 +9,13 @@ import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
-from docqa.api import PROVIDER_OF, AnswerModel, Models, create_app
+from docqa.api import (
+    PROVIDER_OF,
+    AnswerModel,
+    Models,
+    ServerModels,
+    create_app,
+)
 from docqa.cache import Cache, Kept, Key, version_of
 from docqa.cli import main
 from docqa.compare import MeaningIndex
@@ -19,6 +25,7 @@ from docqa.ingest import Passage
 from docqa.jobs import Job, Jobs, jobs_path
 from docqa.providers import HOSTED, has_key
 from docqa.search import bm25_search
+from docqa.server import ServedModel, ServerError
 from docqa.sse import read_events
 from docqa.store import Entry, refresh, store_path
 from docqa.users import Users, fingerprint, users_path
@@ -2043,3 +2050,96 @@ def test_the_server_forgets_the_oldest_answer_past_its_limit() -> None:
     assert answers.find(given[0].id, "ana") is None
     assert answers.find(given[2].id, "ana") == given[2]
     assert answers.find(given[2].id, "sam") is None
+
+
+QWEN_COPY = ServedModel("ggml-org/Qwen3-1.7B-GGUF", "Q4_K_M", 4096)
+NO_CLIENT: Any = None
+
+
+@pytest.fixture
+def behind(documents: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """The API with an inference server for its local answers."""
+    refresh(documents, store_path(documents))
+    sign_up(documents)
+    models = ServerModels(NO_CLIENT, QWEN_COPY)
+    return TestClient(create_app(documents, models), headers=AS_ANA)
+
+
+def test_the_server_answers_under_the_name_of_the_model_it_runs(
+    behind: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def ask(
+        client: Any, served: ServedModel, prompt: str, tokens: int
+    ) -> str:
+        assert served == QWEN_COPY
+        assert "Question: return an unused item" in prompt
+        return "Within 30 days [1]."
+
+    monkeypatch.setattr("docqa.api.ask_server", ask)
+    body = {"question": "return an unused item", "method": "bm25"}
+    reply = behind.post("/ask", json=body).json()
+    assert reply["answer"] == "Within 30 days [1]."
+    assert reply["model"] == "Qwen/Qwen3-1.7B"
+    # A model the server does not run is refused, not quietly replaced.
+    other = {**body, "model": "microsoft/Phi-4-mini-instruct"}
+    for route in ("/ask", "/ask/stream"):
+        refused = behind.post(route, json=other)
+        assert refused.status_code == 503
+        assert refused.json()["detail"] == (
+            "The inference server runs Qwen/Qwen3-1.7B, not "
+            "microsoft/Phi-4-mini-instruct"
+        )
+
+
+def test_the_server_gets_two_questions_at_the_same_time(
+    behind: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each answer waits for the other question to arrive: with a lock
+    around the model, the first would wait for ever."""
+    both = threading.Barrier(2, timeout=20)
+
+    def ask(
+        client: Any, served: ServedModel, prompt: str, tokens: int
+    ) -> str:
+        both.wait()
+        return "Yes [1]."
+
+    monkeypatch.setattr("docqa.api.ask_server", ask)
+    statuses: list[int] = []
+
+    def user(question: str) -> None:
+        body = {"question": question, "method": "bm25"}
+        statuses.append(behind.post("/ask", json=body).status_code)
+
+    users = [
+        threading.Thread(target=user, args=(question,))
+        for question in ("return an unused item", "delivery to Norway")
+    ]
+    for one in users:
+        one.start()
+    for one in users:
+        one.join()
+    assert statuses == [200, 200]
+
+
+def test_a_server_that_stops_is_a_503_and_an_error_event(
+    behind: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gone(*arguments: Any) -> str:
+        raise ServerError("no server answers at http://127.0.0.1:9931")
+
+    monkeypatch.setattr("docqa.api.ask_server", gone)
+    monkeypatch.setattr("docqa.api.stream_server", gone)
+    body = {"question": "return an unused item", "method": "bm25"}
+    refused = behind.post("/ask", json=body)
+    assert refused.status_code == 503
+    assert "no server answers" in refused.json()["detail"]
+    name, data = streamed_events(behind, body)[-1]
+    assert name == "error"
+    assert "no server answers" in data["detail"]
+
+
+def test_a_server_with_another_model_cannot_stand_in() -> None:
+    granite = ServedModel("ibm-granite/granite-4.0-1b-GGUF", "Q4_K_M", 4096)
+    with pytest.raises(ServerError, match="not one of the models"):
+        ServerModels(NO_CLIENT, granite)

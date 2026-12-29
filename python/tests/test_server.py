@@ -3,6 +3,7 @@
 import base64
 import json
 import struct
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -15,10 +16,12 @@ from docqa.server import (
     ServedModel,
     ServerError,
     ask_server,
+    connect_many,
     connect_server,
     embed_server,
     measure_server,
     served_model,
+    stream_server,
 )
 
 QWEN = ServedModel("ggml-org/Qwen3-1.7B-GGUF", "Q4_K_M", 4096)
@@ -48,8 +51,11 @@ def test_the_account_s_names_never_go_to_the_server(
 ) -> None:
     monkeypatch.setenv("OPENAI_ORG_ID", "org-of-the-reader")
     monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-of-the-reader")
-    headers = connect_server(SERVER).default_headers
-    assert "of-the-reader" not in str(headers)
+    monkeypatch.setenv("OPENAI_API_KEY", "a-real-key")
+    many = connect_many(SERVER)
+    assert many.api_key == "no-key-needed"
+    for client in (connect_server(SERVER), many):
+        assert "of-the-reader" not in str(client.default_headers)
 
 
 def test_the_served_model_s_name_and_weights_are_told_apart() -> None:
@@ -218,3 +224,23 @@ def test_measure_server_refuses_an_answer_too_short_to_time() -> None:
     last = {"model": "m", "choices": [], "usage": usage}
     with pytest.raises(ServerError, match="too little to time"):
         measure_server(fake(lambda request: events(last)), QWEN, "Q?", 40)
+
+
+def test_stream_server_puts_each_piece_until_the_reader_leaves() -> None:
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        assert (body["stream"], body["max_tokens"]) == (True, 150)
+        return events(piece("Within"), piece(" 30"), piece(" days"))
+
+    put: list[str] = []
+    stop = threading.Event()
+    stream_server(fake(answer), QWEN, "Q?", 150, put.append, stop)
+    assert put == ["Within", " 30", " days"]
+
+    def leave(text: str) -> None:
+        put.append(text)
+        stop.set()
+
+    put.clear()
+    stream_server(fake(answer), QWEN, "Q?", 150, leave, stop)
+    assert put == ["Within"]

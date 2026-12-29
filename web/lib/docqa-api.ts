@@ -842,7 +842,7 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description A hosted model whose key the server does not have. */
+            /** @description A model this server cannot ask now: a hosted one whose key it does not have, or one its inference server does not run. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -893,7 +893,7 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description A hosted model whose key the server does not have. */
+            /** @description A model this server cannot ask now: a hosted one whose key it does not have, or one its inference server does not run. */
             503: {
                 headers: {
                     [name: string]: unknown;
