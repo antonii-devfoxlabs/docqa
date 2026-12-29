@@ -1,4 +1,4 @@
-from docqa.baseline import by_rule, learn_vectors, learn_words, top_words
+from docqa.baseline import by_rule, learn_vectors, learn_words
 from docqa.examples import Example
 from docqa.where import BOTH, TABLES, TEXT
 
@@ -45,16 +45,6 @@ def test_words_learns_which_words_go_with_a_place() -> None:
         ["What was the average order in May?", "Can I wash a mug?"]
     )
     assert list(given) == [TABLES, TEXT]
-
-
-def test_top_words_names_the_words_that_pull_to_each_place() -> None:
-    three = EXAMPLES + examples_of(
-        BOTH, ["How many mugs came back, and who pays?"]
-    )
-    found = top_words(learn_words(three), 3)
-    assert set(found) == {TABLES, TEXT, BOTH}
-    assert "i" in found[TEXT]
-    assert "and" in found[BOTH]
 
 
 def test_vectors_learns_from_the_vectors_alone() -> None:

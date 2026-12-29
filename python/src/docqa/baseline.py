@@ -68,13 +68,3 @@ def learn_vectors(
         [example.place for example in examples],
     )
     return model
-
-
-def top_words(model: Any, count: int) -> dict[str, list[str]]:
-    """The words that pull hardest towards each place."""
-    names = model[0].get_feature_names_out()
-    found = {}
-    for place, weights in zip(model[1].classes_, model[1].coef_, strict=True):
-        order = weights.argsort()[::-1][:count]
-        found[str(place)] = [str(names[position]) for position in order]
-    return found
