@@ -3493,6 +3493,60 @@ one and the only one, so these are not `docqa eval` scores.
 
 One run took 7 to 10 minutes and up to 8 GB of memory with Qwen3 0.6B.
 
+## Examples to learn from: `docqa examples` and `docqa baseline`
+
+```bash
+uv run docqa examples ../training/places.json --test ../evals/questions.json ../evals/held_out.json ../evals/several.json ../evals/sql.json ../evals/sql_held_out.json ../evals/both.json
+uv run docqa baseline ../training/places.json --test ../evals/questions.json ../evals/held_out.json ../evals/several.json ../evals/sql.json ../evals/sql_held_out.json ../evals/both.json
+```
+
+`training/places.json` holds 370 questions with the place their answer is
+in, to teach a small model what `where.py` asks Qwen3 1.7B with a prompt.
+They live apart from `evals/`: a question is learned from or tested with,
+never both. Each has a `group`, what it is about, and a `writer`.
+
+- 165 of the 215 text questions are DocQA's own synthetic ones
+  (`evals/synthetic.json`), written by Qwen3 1.7B from the documents.
+- 48 of the 108 table questions were drafted by Qwen3 1.7B, Granite 4.0
+  1B and OLMo 2 1B from a description of the shop's three tables, eight
+  questions for each of five topics.
+- The rest, all 47 questions that need both places included, were written
+  by hand.
+
+`training/places_drafts.json` keeps all 398 questions the models wrote,
+with the place each was asked for and the decision a reader made. Of
+the 94 lines drafted for both places, 40 were not questions and none of
+the other 54 needs both. The hand questions were written by someone who
+had read the test; the near-copies were taken out, but a likeness of style
+may be left.
+
+`docqa examples` counts the examples and finds repeats, questions with two
+places, and near-copies of the test by the limits of `docqa cases` (0.6 by
+words, 0.9 by meaning, with Granite's vectors). It exits with 1 when it
+finds any; `--each` prints the copies. It cannot tell whether a label is
+right. A fifth of every place is kept back to choose between training runs
+(the validation part), always whole groups.
+
+`docqa baseline` decides every test question's place in four simple ways
+and with the prompt. The two classifiers are scikit-learn's logistic
+regression, one on the question's words (TF-IDF), one on its E5 vector.
+Measured on 29 December 2026 on 131 test questions; gained and lost are
+against the prompt, chance is a two-sided sign test:
+
+| Way | Right, of 131 | Tables, of 30 | Text, of 89 | Both, of 12 | Gained | Lost | Chance |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| always text | 89 | 0 | 89 | 0 | 4 | 24 | 0.000 |
+| "how many" or "how much" means tables | 102 | 23 | 79 | 0 | 11 | 18 | 0.265 |
+| words | 121 | 25 | 88 | 8 | 19 | 7 | 0.029 |
+| vectors | 119 | 25 | 85 | 9 | 19 | 9 | 0.087 |
+| the prompt, Qwen3 1.7B | 109 | 15 | 85 | 9 | | | |
+
+A fine-tuned placer has to beat 121, not 109. Learned from the drafts as
+the models labelled them, the classifier of words gets 116 right, 1 of 12
+for both, although it gets 67 of the 75 drafts kept back right: a kept-back
+part with the same wrong labels cannot show them. `--no-balance` counts
+every mistake the same, however few examples its place has.
+
 ## Checks
 
 ```bash

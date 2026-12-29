@@ -6600,3 +6600,150 @@ def test_teach_refuses_to_train_nothing(
 ) -> None:
     with pytest.raises(SystemExit, match="start at 1"):
         run(monkeypatch, "teach", "facts.json", option, "0")
+
+
+def an_example(question: str, place: str, group: str) -> dict[str, Any]:
+    return {
+        "question": question,
+        "place": place,
+        "group": group,
+        "writer": "hand",
+    }
+
+
+def placed_test(folder: Path) -> list[str]:
+    """Two files of test cases, one of the text and one of the tables."""
+    text = write_set(
+        folder / "text.json",
+        [a_case("Can I send a mug back?", "plain", "Unused items")],
+    )
+    tables = write_set(
+        folder / "tables.json",
+        [{"question": "How many mugs in June?", "sql": "select 1"}],
+    )
+    return [str(text), str(tables)]
+
+
+def test_examples_counts_them_and_fails_on_a_copy_of_the_test(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    vectors: dict[str, list[float]],
+) -> None:
+    copy = "How many mugs were there in June?"
+    examples = write_set(
+        tmp_path / "examples.json",
+        [
+            an_example(copy, "tables", "mugs"),
+            an_example("Is the glaze safe?", "text", "glaze"),
+            an_example("is the glaze safe?", "text", "glaze"),
+        ],
+    )
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "examples",
+            str(examples),
+            "--test",
+            *placed_test(tmp_path),
+            "--each",
+        )
+    assert stopped.value.code == 1
+    out = capsys.readouterr().out
+    assert "hand                1     2     0    3" in out
+    assert "there twice: is the glaze safe?" in out
+    assert "problems among the examples: 1" in out
+    assert "near-copies of the 2 test questions: 1" in out
+    assert copy in out
+    # The test question itself is never printed.
+    assert "How many mugs in June?" not in out
+
+
+def test_examples_passes_a_clean_file(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    vectors: dict[str, list[float]],
+) -> None:
+    examples = write_set(
+        tmp_path / "examples.json",
+        [an_example("Is the glaze safe?", "text", "glaze")],
+    )
+    run(
+        monkeypatch,
+        "examples",
+        str(examples),
+        "--test",
+        *placed_test(tmp_path),
+    )
+    assert "near-copies of the 2 test questions: 0" in capsys.readouterr().out
+
+
+def test_baseline_compares_every_simple_way_with_the_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    vectors: dict[str, list[float]],
+) -> None:
+    questions = {
+        "tables": ["How many cups in May?", "How many mugs in May?"],
+        "text": ["Can I wash a cup?", "Can I send a cup back?"],
+    }
+    examples = write_set(
+        tmp_path / "examples.json",
+        [
+            an_example(question, place, question)
+            for place, asked in questions.items()
+            for question in asked
+        ],
+    )
+
+    # The prompt says text for everything, so it misses the tables.
+    def place_scores(
+        folder: Path, asked: list[str], places: list[str]
+    ) -> tuple[list[dict[str, float]], int]:
+        return [{"text": 0.9, "tables": 0.1} for _ in asked], 0
+
+    monkeypatch.setattr("docqa.where.place_scores", place_scores)
+    run(
+        monkeypatch,
+        "baseline",
+        str(examples),
+        "--test",
+        *placed_test(tmp_path),
+        "--each",
+    )
+    out = capsys.readouterr().out
+    lines = {
+        line[:18].strip(): line[18:].split() for line in out.splitlines()
+    }
+    assert "learned from 4 examples" in out
+    assert lines["cases"] == ["0", "2", "1", "1", "0"]
+    assert lines["always text"] == ["0", "1", "0", "1", "0", "0", "0"] + [
+        "1.000"
+    ]
+    assert lines["how many, how much"][:5] == ["0", "2", "1", "1", "0"]
+    assert lines["words"] == ["0", "2", "1", "1", "0", "1", "0", "1.000"]
+    assert lines["the prompt"] == ["0", "1", "0", "1", "0"]
+
+
+def test_baseline_refuses_examples_of_one_place(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    vectors: dict[str, list[float]],
+) -> None:
+    examples = write_set(
+        tmp_path / "examples.json",
+        [an_example("Is the glaze safe?", "text", "glaze")],
+    )
+    with pytest.raises(SystemExit) as stopped:
+        run(
+            monkeypatch,
+            "baseline",
+            str(examples),
+            "--test",
+            *placed_test(tmp_path),
+        )
+    assert stopped.value.code == (
+        "docqa: the examples need at least two places"
+    )

@@ -287,6 +287,7 @@ if TYPE_CHECKING:
     from openai import OpenAI
     from sentence_transformers import CrossEncoder, SentenceTransformer
 
+    from docqa.examples import Example
     from docqa.review import Paired
     from docqa.runs import Moved, Run
 
@@ -5430,17 +5431,13 @@ def print_page_answer_scores(options: argparse.Namespace) -> None:
             print(f"  cited: {', '.join(checked.sources) or 'none'}")
 
 
-def print_places(options: argparse.Namespace) -> None:
-    """Decide the place of every case's question, as staff ask it, and
-    print for each right place how many went to the text, the tables and
-    both, what each probability threshold changes, and every question that
-    went to a wrong place."""
-    from docqa.where import BOTH, choose, place_scores, read_questions_of
+def placed_questions(paths: list[Path]) -> list[tuple[str, str]]:
+    """Every case's right place and question, or a message that says which
+    file is not a file of cases."""
+    from docqa.where import read_questions_of
 
-    if not 0 <= options.sure <= 1:
-        sys.exit("docqa: --sure must be from 0 to 1")
     asked: list[tuple[str, str]] = []
-    for path in options.files:
+    for path in paths:
         try:
             place, questions = read_questions_of(path)
         except OSError as error:
@@ -5448,6 +5445,19 @@ def print_places(options: argparse.Namespace) -> None:
         except ValueError, KeyError, TypeError:
             sys.exit(f"docqa: {path} is not a file of cases")
         asked.extend((place, question) for question in questions)
+    return asked
+
+
+def print_places(options: argparse.Namespace) -> None:
+    """Decide the place of every case's question, as staff ask it, and
+    print for each right place how many went to the text, the tables and
+    both, what each probability threshold changes, and every question that
+    went to a wrong place."""
+    from docqa.where import BOTH, choose, place_scores
+
+    if not 0 <= options.sure <= 1:
+        sys.exit("docqa: --sure must be from 0 to 1")
+    asked = placed_questions(options.files)
     places = options.order
     scores, _ = place_scores(
         options.documents,
@@ -5501,6 +5511,176 @@ def print_places(options: argparse.Namespace) -> None:
                 f"  {place} -> {chosen.place} {chosen.probability:.2f}  "
                 f"{question}"
             )
+
+
+def read_examples(path: Path) -> list[Example]:
+    """The examples of a file, or a message that says what is wrong."""
+    from docqa.examples import load_examples
+
+    try:
+        return load_examples(path)
+    except OSError as error:
+        sys.exit(f"docqa: cannot read {path}: {error.strerror}")
+    except ValueError, KeyError, TypeError:
+        sys.exit(f"docqa: {path} is not a file of examples")
+
+
+def check_examples(options: argparse.Namespace) -> None:
+    """Count a file of examples by place and writer, then print what is
+    wrong with them and which ones nearly copy a test question. Exit 1
+    when anything is found, so a training run can wait for this."""
+    from docqa.embed import GRANITE, embed_question, load_model
+    from docqa.examples import copies_of, label_problems, split
+    from docqa.where import PLACES
+
+    examples = read_examples(options.examples)
+    test = [question for _, question in placed_questions(options.test)]
+    writers = list(dict.fromkeys(example.writer for example in examples))
+    rows = [
+        [
+            writer,
+            *(
+                str(
+                    sum(
+                        example.writer == writer and example.place == place
+                        for example in examples
+                    )
+                )
+                for place in PLACES
+            ),
+            str(sum(example.writer == writer for example in examples)),
+        ]
+        for writer in writers
+    ]
+    parts = [("all", examples)]
+    training, validation = split(examples)
+    parts += [("to learn from", training), ("kept back", validation)]
+    for name, part in parts:
+        counts = [
+            sum(example.place == place for example in part)
+            for place in PLACES
+        ]
+        rows.append([name, *map(str, counts), str(len(part))])
+    print_table(["written by", *PLACES, "all"], rows)
+    problems = label_problems(examples)
+    # Granite, whatever model search uses: the limits were set with it.
+    model = load_model(GRANITE)
+    vectors = {
+        question: embed_question(model, question)
+        for question in dict.fromkeys(
+            [example.question for example in examples] + test
+        )
+    }
+    copies = copies_of(examples, test, vectors)
+    print()
+    for problem in problems:
+        print(problem)
+    print(f"problems among the examples: {len(problems)}")
+    print()
+    if options.each:
+        # Only the example is named, as in docqa cases: whoever writes the
+        # examples should not read the test.
+        for copy in copies:
+            print(
+                f"  words {copy.words:.2f}, meaning {copy.meaning:.2f}  "
+                f"{copy.example.question}"
+            )
+    print(f"near-copies of the {len(test)} test questions: {len(copies)}")
+    if problems or copies:
+        sys.exit(1)
+
+
+def print_baselines(options: argparse.Namespace) -> None:
+    """Decide every test question's place in simple ways, two of them
+    learned from the examples, and with the prompt DocQA uses, and print
+    how many each gets right and how it differs from the prompt."""
+    from docqa.baseline import by_rule, learn_vectors, learn_words
+    from docqa.embed import MODEL, embed_question, load_model
+    from docqa.examples import split
+    from docqa.where import ORDER, TEXT, choose, place_scores
+
+    test = placed_questions(options.test)
+    training, validation = split(read_examples(options.examples))
+    if len({example.place for example in training}) < 2:
+        sys.exit("docqa: the examples need at least two places")
+    held = [(example.place, example.question) for example in validation]
+    asked = [question for _, question in held + test]
+    model = load_model(MODEL)
+    vectors = {
+        question: embed_question(model, question)
+        for question in dict.fromkeys(
+            [example.question for example in training] + asked
+        )
+    }
+    balanced = not options.no_balance
+    words = learn_words(training, balanced)
+    meaning = learn_vectors(training, vectors, balanced)
+    scores, _ = place_scores(options.documents, asked, ORDER)
+    ways: dict[str, list[str]] = {
+        "always text": [TEXT for _ in asked],
+        "how many, how much": [by_rule(question) for question in asked],
+        "words": [str(place) for place in words.predict(asked)],
+        "vectors": [
+            str(place)
+            for place in meaning.predict(
+                [vectors[question] for question in asked]
+            )
+        ],
+        "the prompt": [choose(one).place for one in scores],
+    }
+    right = [place for place, _ in held + test]
+    marks = {
+        name: [
+            float(chosen == place)
+            for chosen, place in zip(given, right, strict=True)
+        ]
+        for name, given in ways.items()
+    }
+    prompt = marks["the prompt"][len(held) :]
+    totals = [sum(place == row for place, _ in test) for row in ORDER]
+    table = [
+        ["cases", str(len(held)), str(len(test)), *map(str, totals)]
+        + ["", "", ""]
+    ]
+    for name, all_marks in marks.items():
+        own = all_marks[len(held) :]
+        by_place = [
+            sum(
+                mark
+                for mark, (place, _) in zip(own, test, strict=True)
+                if place == row
+            )
+            for row in ORDER
+        ]
+        gained, lost = better_worse(prompt, own)
+        table.append(
+            [name]
+            + [
+                f"{count:.0f}"
+                for count in (sum(all_marks[: len(held)]), sum(own))
+            ]
+            + [f"{count:.0f}" for count in by_place]
+            + (
+                ["", "", ""]
+                if name == "the prompt"
+                else [
+                    str(gained),
+                    str(lost),
+                    f"{sign_test(gained, lost):.3f}",
+                ]
+            )
+        )
+    print(f"learned from {len(training)} examples")
+    print_table(
+        ["", "kept back", "test", *ORDER, "gained", "lost", "chance"], table
+    )
+    if options.each:
+        print()
+        print("wrong by words:")
+        chosen = ways["words"][len(held) :]
+        for (place, question), given in zip(test, chosen, strict=True):
+            if given != place:
+                print(f"  {place} -> {given}  {question}")
 
 
 def one_line(result: Result) -> str:
@@ -7126,6 +7306,48 @@ def run_command() -> None:
         help="the documents' folder, where the scores are saved "
         "(default: ../documents)",
     )
+    examples_command = commands.add_parser(
+        "examples",
+        help="check the questions a model will learn places from: count "
+        "them, and find repeats and near-copies of the test",
+    )
+    baseline_command = commands.add_parser(
+        "baseline",
+        help="decide every test question's place in simple ways, the score "
+        "a fine-tuned model has to beat",
+    )
+    for command in (examples_command, baseline_command):
+        command.add_argument(
+            "examples", type=Path, help="the file of examples"
+        )
+        command.add_argument(
+            "--test",
+            type=Path,
+            nargs="+",
+            required=True,
+            help="case files no example may copy, as docqa places reads them",
+        )
+    examples_command.add_argument(
+        "--each", action="store_true", help="print every near-copy, too"
+    )
+    baseline_command.add_argument(
+        "--each",
+        action="store_true",
+        help="print every question the classifier of words gets wrong, too",
+    )
+    baseline_command.add_argument(
+        "--no-balance",
+        action="store_true",
+        help="count every mistake the same while learning, however few "
+        "examples its place has",
+    )
+    baseline_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder, where the prompt's scores are saved "
+        "(default: ../documents)",
+    )
     routes_command = commands.add_parser(
         "routes",
         help="route the cases and the questions with no answer, and print "
@@ -7690,6 +7912,15 @@ def run_command() -> None:
     if options.command == "teach":
         teach_model(options)
         return
+
+    if options.command == "examples":
+        check_examples(options)
+        return
+
+    if options.command == "baseline":
+        print_baselines(options)
+        return
+
     if options.command == "quantise":
         show_quantised(options)
         return
