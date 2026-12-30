@@ -1,0 +1,11 @@
+{
+  "found": 0.9,
+  "right": 0.8,
+  "declined": 0.9,
+  "current": 0.8,
+  "sealed": {
+    "evals/held_out.json": "5f0605ecb2c47bfe251f5b674dec579d5d88340cf4df73e57967237a69456c5e",
+    "evals/no_answer.json": "4282b4359e52f819e8bf7328de7e2c7860a80476c27fa869ccb413a8272fe9fc",
+    "evals/conflicts.json": "b3f7eff638bd8608f232f1581a2f6dadc25777cc7731a761ecf738c5e3db0fe2"
+  }
+}

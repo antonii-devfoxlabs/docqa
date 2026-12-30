@@ -27,6 +27,7 @@ and the files.
 | Search scores | Our own code, checked with ir-measures | [eval-libraries.md](eval-libraries.md) |
 | Faithfulness | Our own code. DeepEval and Ragas stop at check 2 | [eval-libraries.md](eval-libraries.md) |
 | Reading PDFs | Our own code. Docling once, by hand, for a hard file | [document-parsers.md](document-parsers.md) |
+| The final project's documents | Six GOV.UK pages and four files of our own | [final-documents.md](final-documents.md) |
 
 ## A new record
 

@@ -4095,6 +4095,56 @@ passes before we use it, and a list of the decisions so far.
 `tests/test_what_we_borrow.py` that `pyproject.toml` names every package that
 `src/` imports.
 
+## The final project: `docqa split` and `docqa targets`
+
+`final/` holds DocQA once more, for other documents: six GOV.UK pages about
+cycling and four files of a bike hire shop. `final/README.md` names every
+source and the licence, and `decisions/final-documents.md` says why these.
+Every command that takes `--documents` works on them:
+
+```bash
+uv run docqa ingest ../final/documents
+uv run docqa search "How old must I be?" --documents ../final/documents
+```
+
+A project folder of your own has the same parts: `documents/`,
+`evals/questions.json`, `evals/no_answer.json`, `evals/conflicts.json` and
+`targets.json`. Its questions are drawn, checked and sealed once:
+
+```bash
+uv run docqa split ../final --per-kind 3 --seed 17
+uv run docqa cases ../final/evals/questions.json \
+  ../final/evals/held_out.json --documents ../final/documents \
+  --without transcript
+uv run docqa targets ../final --seal
+```
+
+`split` moves three cases of every kind from `questions.json` to
+`held_out.json`. It refuses when `held_out.json` exists: a second draw could
+hold out questions somebody already worked with. So here it refuses.
+`--without` tells `cases` that these documents have no questions of a kind.
+
+`targets.json` holds four shares, and `docqa targets` prints each beside the
+course minimum, in whole questions:
+
+| Score | Counted on | Minimum | `final/` |
+| --- | --- | --- | --- |
+| `found` | held out: a right passage in the first three | 0.80 | 0.90 |
+| `right` | held out: a right answer | 0.70 | 0.80 |
+| `declined` | no answer: "I don't know" | 0.80 | 0.90 |
+| `current` | conflicts: answered from the newer page | 0.70 | 0.80 |
+
+`found` must also be above what keyword search (BM25) finds on
+`questions.json`: 32 of 42 here, 0.76, with every question that is not in
+English among the ten it misses. The course asks for at least 8
+documents, 20 questions held out, 10 without an answer and 8 with a conflict.
+Two more rules have no share, because one failure is too many: a customer
+never gets a staff passage, and a deleted document never answers.
+
+`--seal` writes the fingerprints of the three files nobody opens again into
+`targets.json`, once. From then on `docqa targets` exits 1 when one of them
+has changed. It counts their questions and never searches or prints one.
+
 ## Checks
 
 ```bash

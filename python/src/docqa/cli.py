@@ -18,6 +18,7 @@ import psycopg
 from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
 from psycopg.conninfo import conninfo_to_dict
+from pydantic import ValidationError
 
 from docqa.abstain import Abstention
 from docqa.answers import PROMPTS, Answerer
@@ -202,6 +203,21 @@ from docqa.pictures import (
 from docqa.pictures import INSTRUCTION as PICTURE_INSTRUCTION
 from docqa.pictures import TOP as PICTURE_TOP
 from docqa.placers import ADAPTER, PLACERS, SHOWN, WORDS
+from docqa.project import (
+    DOCUMENTS,
+    GOALS,
+    HELD_OUT,
+    QUESTIONS,
+    SEALED,
+    TARGETS,
+    Targets,
+    cases_needed,
+    draw,
+    faults,
+    read_items,
+    seals,
+    write_items,
+)
 from docqa.providers import (
     HOSTED,
     KEYS,
@@ -4622,7 +4638,8 @@ def count_cases(options: argparse.Namespace) -> None:
     on a question in two files, on a kind the main set or a held-out file
     has no case of, and on a case you tune on that nearly copies a held-out
     case. The first file is the main set, every other one is held out, and
-    --synthetic adds model-written cases you tune on too."""
+    --synthetic adds model-written cases you tune on too. --without names a
+    kind these documents have no questions of."""
     # Imported here, so ingest and keyword search never wait for PyTorch.
     from docqa.embed import GRANITE, embed_question, load_model
 
@@ -4650,7 +4667,15 @@ def count_cases(options: argparse.Namespace) -> None:
         f"{'kind':<12}" + "".join(f"{name:>{widths[name]}}" for name in sets)
     )
     every_kind = [path.stem for path in options.files]
+    for kind in options.without:
+        if kind not in KINDS:
+            mistakes.append(f"--without {kind}: no such kind")
     for kind in KINDS:
+        if kind in options.without:
+            for name in sets:
+                if counts[name][kind]:
+                    mistakes.append(f"{name}: has cases of the kind {kind}")
+            continue
         row = "".join(
             f"{counts[name][kind]:>{widths[name]}}" for name in sets
         )
@@ -4697,6 +4722,103 @@ def count_cases(options: argparse.Namespace) -> None:
         print(f"docqa: {mistake}", file=sys.stderr)
     if mistakes:
         sys.exit(1)
+
+
+def split_questions(options: argparse.Namespace) -> None:
+    """Draw the held-out part of a project's questions, and take the drawn
+    cases out of the main part. A second draw would hold out cases somebody
+    has already worked with, so it is refused."""
+    main_part = options.folder / QUESTIONS
+    held_part = options.folder / HELD_OUT
+    if options.per_kind < 1:
+        sys.exit("docqa: --per-kind must be 1 or more")
+    if held_part.exists():
+        sys.exit(
+            f"docqa: {held_part} exists already: the held-out part is drawn "
+            "once"
+        )
+    read_cases(main_part)
+    try:
+        kept, held = draw(
+            read_items(main_part), options.per_kind, options.seed
+        )
+    except ValueError as error:
+        sys.exit(f"docqa: {error}")
+    # The held-out part first: a run stopped between the two leaves every
+    # case in at least one file, and docqa cases names the ones in both.
+    write_items(held_part, held)
+    write_items(main_part, kept)
+    print(f"{QUESTIONS}: {len(kept)} cases to work with")
+    print(f"{HELD_OUT}: {len(held)} cases held out")
+
+
+def check_targets(options: argparse.Namespace) -> None:
+    """Print a project's targets beside the course minimum, in whole cases,
+    and what the keyword search finds; exit with 1 while the plan lacks
+    something. No held-out question is searched, answered or printed."""
+    folder = options.folder
+    path = folder / TARGETS
+    try:
+        targets = Targets.model_validate_json(path.read_text("utf-8"))
+        now = seals(folder)
+        counts = {name: len(read_items(folder / name)) for name in SEALED}
+    except OSError as error:
+        sys.exit(f"docqa: cannot read {error.filename}: {error.strerror}")
+    except ValidationError as error:
+        problem = error.errors()[0]
+        where = ".".join(str(part) for part in problem["loc"]) or path.name
+        sys.exit(f"docqa: {path}: {where}: {problem['msg']}")
+    except ValueError as error:
+        sys.exit(f"docqa: a file of {folder / 'evals'}: {error}")
+    if options.seal:
+        if targets.sealed:
+            sys.exit(f"docqa: {path} is sealed already")
+        targets.sealed = now
+        path.write_text(
+            targets.model_dump_json(indent=2) + "\n", encoding="utf-8"
+        )
+    documents = folder / DOCUMENTS
+    passages = read_store(documents)
+    counts[DOCUMENTS] = len({passage.source for passage in passages})
+    cases = read_cases(folder / QUESTIONS)
+    for mistake in problems(cases, passages):
+        sys.exit(f"docqa: {mistake}")
+    lists, vectors = search_lists(
+        SETTINGS["bm25"], cases, passages, documents
+    )
+    row = score_setting("bm25", cases, lists, vectors)
+    baseline = row.found
+    missed: dict[str, int] = {}
+    for case, recall in zip(cases, row.case_recall, strict=True):
+        if recall == 0:
+            missed[case.kind] = missed.get(case.kind, 0) + 1
+    print(f"{'score':<10}minimum  target  cases needed")
+    for name, goal in GOALS.items():
+        share = getattr(targets, name)
+        count = counts[goal.file]
+        needed = f"{cases_needed(share, count)} of {count}"
+        print(
+            f"{name:<10}{goal.minimum:>7.2f}{share:>8.2f}  "
+            f"{needed:<8}  {goal.what}"
+        )
+    print(
+        f"keyword search (BM25) on {QUESTIONS}: {baseline} of {len(cases)}, "
+        f"{baseline / len(cases):.2f}"
+    )
+    if missed:
+        most = sorted(missed.items(), key=lambda item: (-item[1], item[0]))
+        print("it misses: " + ", ".join(f"{kind} {n}" for kind, n in most))
+    found = faults(targets, counts, now)
+    if targets.found <= baseline / len(cases):
+        found.append(
+            f"found: {targets.found:.2f} is not above what the keyword "
+            "search finds already"
+        )
+    for fault in found:
+        print(f"docqa: {fault}", file=sys.stderr)
+    if found:
+        sys.exit(1)
+    print("the plan is ready")
 
 
 def query_writer(
@@ -8742,10 +8864,48 @@ def run_command() -> None:
         help="model-written cases you tune on too",
     )
     cases_command.add_argument(
+        "--without",
+        action="append",
+        default=[],
+        metavar="KIND",
+        help="a kind these documents have no questions of; may be repeated",
+    )
+    cases_command.add_argument(
         "--documents",
         type=Path,
         default=Path("../documents"),
         help="the documents' folder (default: ../documents)",
+    )
+    split_command = commands.add_parser(
+        "split",
+        help="move some of a project's questions of every kind into the "
+        "held-out part, once",
+    )
+    split_command.add_argument(
+        "folder", type=Path, help="the project's folder"
+    )
+    split_command.add_argument(
+        "--per-kind",
+        type=int,
+        required=True,
+        help="how many cases of every kind to hold out",
+    )
+    split_command.add_argument(
+        "--seed", type=int, required=True, help="the number the draw uses"
+    )
+    targets_command = commands.add_parser(
+        "targets",
+        help="check a project's targets against the course minimum and the "
+        "keyword search",
+    )
+    targets_command.add_argument(
+        "folder", type=Path, help="the project's folder"
+    )
+    targets_command.add_argument(
+        "--seal",
+        action="store_true",
+        help="write the fingerprints of the held-out files into "
+        "targets.json, once",
     )
     write_command = commands.add_parser(
         "write-questions",
@@ -9290,6 +9450,14 @@ def run_command() -> None:
 
     if options.command == "cases":
         count_cases(options)
+        return
+
+    if options.command == "split":
+        split_questions(options)
+        return
+
+    if options.command == "targets":
+        check_targets(options)
         return
 
     if options.command == "misses":

@@ -1,0 +1,170 @@
+[
+  {
+    "question": "Do I have to pay extra for a helmet?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Prices"
+      }
+    ],
+    "must": [
+      "included|\\bno\\b"
+    ],
+    "old": [
+      "£ ?3"
+    ]
+  },
+  {
+    "question": "How long before the start can I still cancel for free?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Changing or cancelling a booking"
+      }
+    ],
+    "must": [
+      "\\b24\\b"
+    ],
+    "old": [
+      "\\b48\\b"
+    ]
+  },
+  {
+    "question": "How much is an electric bike for a day?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Prices"
+      }
+    ],
+    "must": [
+      "£ ?36"
+    ],
+    "old": [
+      "£ ?30"
+    ]
+  },
+  {
+    "question": "Can I leave the deposit in cash?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Deposit"
+      },
+      {
+        "source": "hire-terms.md",
+        "heading": "What to bring"
+      }
+    ],
+    "must": [
+      "\\bno\\b|not take|card"
+    ],
+    "old": [
+      "£ ?100"
+    ]
+  },
+  {
+    "question": "I am 15. Can I hire an electric bike on my own?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Age limits"
+      }
+    ],
+    "must": [
+      "\\b18\\b"
+    ],
+    "old": [
+      "\\b14\\b"
+    ]
+  },
+  {
+    "question": "What do you charge for each hour I am late?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Bringing the bike back late"
+      }
+    ],
+    "must": [
+      "£ ?5\\b"
+    ],
+    "old": [
+      "£ ?10\\b"
+    ]
+  },
+  {
+    "question": "Must we ride in single file on a busy road?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 66"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "4. Positioning in the road when cycling > People cycling in groups"
+      }
+    ],
+    "must": [
+      "\\bno\\b|two abreast|2 abreast|not (have|need|required)"
+    ],
+    "old": [
+      "(ride|must|should).{0,20}single file on (narrow|busy)"
+    ]
+  },
+  {
+    "question": "Which rule of the Highway Code is about zebra crossings for cyclists?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Crossing the road (rules 81 to 82) > Rule 81"
+      }
+    ],
+    "must": [
+      "\\b81\\b"
+    ],
+    "old": [
+      "\\b79\\b"
+    ]
+  },
+  {
+    "question": "Which rule is about long vehicles on a roundabout?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Roundabouts (rules 78 to 80) > Rule 80"
+      }
+    ],
+    "must": [
+      "\\b80\\b"
+    ],
+    "old": [
+      "\\b78\\b"
+    ]
+  },
+  {
+    "question": "From what age can I hire a town bike alone?",
+    "kind": "conflict",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Age limits"
+      }
+    ],
+    "must": [
+      "\\b16\\b"
+    ],
+    "old": [
+      "\\b14\\b"
+    ]
+  }
+]

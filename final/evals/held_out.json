@@ -1,0 +1,307 @@
+[
+  {
+    "question": "For how long should you cool a burn with water?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "first-aid-on-the-road.md",
+        "heading": "4. Provide emergency care > Burns"
+      }
+    ],
+    "must": [
+      "\\b20\\b|twenty"
+    ]
+  },
+  {
+    "question": "What is the maximum power of an electric bike's motor?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "electric-bike-rules.md",
+        "heading": "When your bike is an EAPC"
+      },
+      {
+        "source": "electric-bike-rules.md",
+        "heading": "When your bike is not an EAPC"
+      }
+    ],
+    "must": [
+      "\\b250\\b"
+    ]
+  },
+  {
+    "question": "What should I do before cycling away from the kerb?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 67",
+        "quote": "look all around"
+      }
+    ],
+    "must": [
+      "look|check"
+    ]
+  },
+  {
+    "question": "Can I pay with banknotes?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "What to bring"
+      }
+    ],
+    "must": [
+      "\\bno\\b|\\bnot\\b|cannot|can't|don't"
+    ]
+  },
+  {
+    "question": "Is it OK to have two beers and then ride home?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 68"
+      }
+    ],
+    "must": [
+      "\\bno\\b|\\bnot\\b|cannot|can't|don't"
+    ]
+  },
+  {
+    "question": "My little boy weighs 18 kilos. Can he ride along with me?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "on-the-road.md",
+        "heading": "Child seats and trailers"
+      }
+    ],
+    "must": [
+      "\\byes\\b|22|seat"
+    ]
+  },
+  {
+    "question": "child bike price",
+    "kind": "short",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Prices"
+      }
+    ],
+    "must": [
+      "£ ?(10|7|6)"
+    ]
+  },
+  {
+    "question": "closing time",
+    "kind": "short",
+    "passages": [
+      {
+        "source": "on-the-road.md",
+        "heading": "Opening hours and the help line"
+      }
+    ],
+    "must": [
+      "18:00|6 ?pm|20:00"
+    ]
+  },
+  {
+    "question": "lights at night",
+    "kind": "short",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 60"
+      },
+      {
+        "source": "you-and-your-bicycle.md",
+        "heading": "You and your bicycle",
+        "quote": "white front"
+      }
+    ],
+    "must": [
+      "white",
+      "red"
+    ]
+  },
+  {
+    "question": "How far from the kerb should I ride on a busy road?",
+    "kind": "two places",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 72"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "4. Positioning in the road when cycling"
+      }
+    ],
+    "must": [
+      "0\\.5|half a metre"
+    ]
+  },
+  {
+    "question": "Can I ride an electric bike on a cycle path?",
+    "kind": "two places",
+    "passages": [
+      {
+        "source": "electric-bike-rules.md",
+        "heading": "When your bike is an EAPC > Where you can ride an EAPC"
+      },
+      {
+        "source": "electric-bike-rules.md",
+        "heading": "When your bike is not an EAPC > Where you can ride if your bike is not an EAPC"
+      }
+    ],
+    "must": [
+      "\\byes\\b|\\bcan\\b"
+    ]
+  },
+  {
+    "question": "May I pass a queue of slow cars on the left?",
+    "kind": "two places",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 67",
+        "quote": "left of large vehicles"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "5. Overtaking when driving or cycling > People cycling passing slower-moving or stationary traffic"
+      }
+    ],
+    "must": [
+      "\\byes\\b|\\bmay\\b|\\bcan\\b|caution"
+    ]
+  },
+  {
+    "question": "Is a twist and go bike allowed?",
+    "kind": "exact term",
+    "passages": [
+      {
+        "source": "electric-bike-rules.md",
+        "heading": "When your electric bike needs vehicle approval"
+      }
+    ],
+    "must": [
+      "approv"
+    ]
+  },
+  {
+    "question": "What is an EAPC?",
+    "kind": "exact term",
+    "passages": [
+      {
+        "source": "electric-bike-rules.md",
+        "heading": "Riding an electric bike: the rules"
+      },
+      {
+        "source": "electric-bike-rules.md",
+        "heading": "When your bike is an EAPC"
+      }
+    ],
+    "must": [
+      "electric"
+    ]
+  },
+  {
+    "question": "Does an EAPC need insurance?",
+    "kind": "exact term",
+    "passages": [
+      {
+        "source": "electric-bike-rules.md",
+        "heading": "Riding an electric bike: the rules"
+      }
+    ],
+    "must": [
+      "\\bno\\b|\\bnot\\b|cannot|can't|don't"
+    ]
+  },
+  {
+    "question": "Posso trasportare due bambini nel rimorchio?",
+    "kind": "language",
+    "passages": [
+      {
+        "source": "on-the-road.md",
+        "heading": "Child seats and trailers"
+      }
+    ],
+    "must": [
+      "\\bs[iì]\\b|\\byes\\b|40"
+    ]
+  },
+  {
+    "question": "¿Qué hago si alguien no respira después de un accidente?",
+    "kind": "language",
+    "passages": [
+      {
+        "source": "first-aid-on-the-road.md",
+        "heading": "4. Provide emergency care",
+        "quote": "start CPR"
+      }
+    ],
+    "must": [
+      "CPR|RCP"
+    ]
+  },
+  {
+    "question": "Як далеко можна проїхати на одному заряді?",
+    "kind": "language",
+    "passages": [
+      {
+        "source": "on-the-road.md",
+        "heading": "If the electric bike's battery runs out"
+      }
+    ],
+    "must": [
+      "\\b40\\b"
+    ]
+  },
+  {
+    "question": "What do I do with a swollen battery?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Damaged batteries"
+      }
+    ],
+    "must": [
+      "metal box|yard|never|not"
+    ]
+  },
+  {
+    "question": "A customer has not come back and does not pick up the phone. What now?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "When a customer is late and does not answer"
+      }
+    ],
+    "must": [
+      "twice|two|shift lead|again"
+    ]
+  },
+  {
+    "question": "At what gauge reading is a chain finished?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "When to service a bike"
+      }
+    ],
+    "must": [
+      "0\\.75"
+    ]
+  }
+]

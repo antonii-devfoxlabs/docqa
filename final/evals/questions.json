@@ -1,0 +1,617 @@
+[
+  {
+    "question": "How much does it cost to hire a town bike for one day?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Prices"
+      }
+    ],
+    "must": [
+      "£ ?18"
+    ]
+  },
+  {
+    "question": "How much do you hold on my card for an electric bike?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Deposit"
+      }
+    ],
+    "must": [
+      "£ ?150"
+    ]
+  },
+  {
+    "question": "How old must you be to hire a cargo bike?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Age limits"
+      }
+    ],
+    "must": [
+      "\\b18\\b"
+    ]
+  },
+  {
+    "question": "How long does a full charge of the battery take?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "on-the-road.md",
+        "heading": "If the electric bike's battery runs out"
+      }
+    ],
+    "must": [
+      "\\b5\\b|five"
+    ]
+  },
+  {
+    "question": "What is in the repair kit under the saddle?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "on-the-road.md",
+        "heading": "A flat tyre"
+      }
+    ],
+    "must": [
+      "pump",
+      "tube|lever"
+    ]
+  },
+  {
+    "question": "How many levels of Bikeability training are there?",
+    "kind": "plain",
+    "passages": [
+      {
+        "source": "you-and-your-bicycle.md",
+        "heading": "You and your bicycle",
+        "quote": "three levels"
+      }
+    ],
+    "must": [
+      "\\b3\\b|three"
+    ]
+  },
+  {
+    "question": "Something came up and I can't make it tomorrow afternoon. Do I get my money back?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Changing or cancelling a booking"
+      }
+    ],
+    "must": [
+      "\\b24\\b|free|half"
+    ]
+  },
+  {
+    "question": "I got stuck in traffic and will return an hour after I should. What will that cost me?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Bringing the bike back late"
+      }
+    ],
+    "must": [
+      "£ ?5|30 minutes|2\\.50"
+    ]
+  },
+  {
+    "question": "Somebody took the bike while I was in a café. What do I do?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "If the bike is stolen"
+      }
+    ],
+    "must": [
+      "police"
+    ]
+  },
+  {
+    "question": "May I use the footpath next to the street when the traffic scares me?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 64"
+      }
+    ],
+    "must": [
+      "\\bno\\b|\\bnot\\b|cannot|can't|don't"
+    ]
+  },
+  {
+    "question": "How do I let people walking in front of me know that I am coming?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 63"
+      },
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 66"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "3. Walking, cycling or riding in shared spaces"
+      }
+    ],
+    "must": [
+      "bell|call"
+    ]
+  },
+  {
+    "question": "The battery died in the middle of nowhere. Am I stranded?",
+    "kind": "reworded",
+    "passages": [
+      {
+        "source": "on-the-road.md",
+        "heading": "If the electric bike's battery runs out"
+      }
+    ],
+    "must": [
+      "pedal|without|still"
+    ]
+  },
+  {
+    "question": "flat tyre help",
+    "kind": "short",
+    "passages": [
+      {
+        "source": "on-the-road.md",
+        "heading": "A flat tyre"
+      }
+    ],
+    "must": [
+      "repair kit|help line|under the saddle"
+    ]
+  },
+  {
+    "question": "ID needed",
+    "kind": "short",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "What to bring"
+      }
+    ],
+    "must": [
+      "photo"
+    ]
+  },
+  {
+    "question": "parked cars distance",
+    "kind": "short",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 67",
+        "quote": "door’s width"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "4. Positioning in the road when cycling > People cycling passing parked vehicles"
+      }
+    ],
+    "must": [
+      "1 metre|door"
+    ]
+  },
+  {
+    "question": "lost part cost",
+    "kind": "short",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Damage and wear"
+      }
+    ],
+    "must": [
+      "list|£ ?400"
+    ]
+  },
+  {
+    "question": "parking a cycle",
+    "kind": "short",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 70"
+      },
+      {
+        "source": "on-the-road.md",
+        "heading": "Where to lock the bike"
+      }
+    ],
+    "must": [
+      "stand|secure|lock|seen"
+    ]
+  },
+  {
+    "question": "overnight outside",
+    "kind": "short",
+    "passages": [
+      {
+        "source": "on-the-road.md",
+        "heading": "Where to lock the bike"
+      }
+    ],
+    "must": [
+      "\\bno\\b|\\bnot\\b|cannot|can't|don't|indoors"
+    ]
+  },
+  {
+    "question": "What do I do at a junction with a two-stage right turn?",
+    "kind": "two places",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Road junctions (rules 73 to 77) > Rule 75"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "6. People cycling at junctions > People cycling turning right"
+      }
+    ],
+    "must": [
+      "straight ahead",
+      "wait"
+    ]
+  },
+  {
+    "question": "Who goes first when I ride straight on and a car wants to turn into the side road?",
+    "kind": "two places",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Road junctions (rules 73 to 77) > Rule 76"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "6. People cycling at junctions > People cycling have priority when going straight ahead at junctions"
+      }
+    ],
+    "must": [
+      "priority|cyclist|you"
+    ]
+  },
+  {
+    "question": "I am turning into a side road and people are waiting to cross. Who waits?",
+    "kind": "two places",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Road junctions (rules 73 to 77) > Rule 74"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "6. People cycling at junctions"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "2. People crossing the road at junctions"
+      }
+    ],
+    "must": [
+      "give way|you|cyclist"
+    ]
+  },
+  {
+    "question": "On which side may I pass a horse?",
+    "kind": "two places",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 63"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "3. Walking, cycling or riding in shared spaces"
+      }
+    ],
+    "must": [
+      "right|not.{0,40}left"
+    ]
+  },
+  {
+    "question": "Does a bicycle need a bell?",
+    "kind": "two places",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 63"
+      },
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 66"
+      },
+      {
+        "source": "you-and-your-bicycle.md",
+        "heading": "You and your bicycle",
+        "quote": "fit a bell"
+      }
+    ],
+    "must": [
+      "recommend|should"
+    ]
+  },
+  {
+    "question": "Where in the lane should I be when I come up to a junction?",
+    "kind": "two places",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 72"
+      },
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Road junctions (rules 73 to 77) > Rule 73"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "4. Positioning in the road when cycling"
+      },
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "6. People cycling at junctions"
+      }
+    ],
+    "must": [
+      "cent(re|er)|middle"
+    ]
+  },
+  {
+    "question": "What does Rule 64 say?",
+    "kind": "exact term",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 64"
+      }
+    ],
+    "must": [
+      "pavement"
+    ]
+  },
+  {
+    "question": "What is an MSVA for?",
+    "kind": "exact term",
+    "passages": [
+      {
+        "source": "electric-bike-rules.md",
+        "heading": "When your electric bike needs vehicle approval"
+      }
+    ],
+    "must": [
+      "approv"
+    ]
+  },
+  {
+    "question": "What do the letters D R A B C stand for?",
+    "kind": "exact term",
+    "passages": [
+      {
+        "source": "first-aid-on-the-road.md",
+        "heading": "4. Provide emergency care",
+        "quote": "R - Response"
+      }
+    ],
+    "must": [
+      "danger",
+      "response"
+    ]
+  },
+  {
+    "question": "What is a toucan crossing?",
+    "kind": "exact term",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Crossing the road (rules 81 to 82) > Rule 82"
+      }
+    ],
+    "must": [
+      "pedestrians"
+    ]
+  },
+  {
+    "question": "What is Rule H1 about?",
+    "kind": "exact term",
+    "passages": [
+      {
+        "source": "highway-code-2022-changes.md",
+        "heading": "1. Hierarchy of road users"
+      }
+    ],
+    "must": [
+      "hierarchy"
+    ]
+  },
+  {
+    "question": "What are the two emergency numbers, 999 and which other?",
+    "kind": "exact term",
+    "passages": [
+      {
+        "source": "first-aid-on-the-road.md",
+        "heading": "2. Get help"
+      }
+    ],
+    "must": [
+      "\\b112\\b"
+    ]
+  },
+  {
+    "question": "¿Cuánto cuesta alquilar una bicicleta eléctrica por un día?",
+    "kind": "language",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Prices"
+      }
+    ],
+    "must": [
+      "£ ?36|36 ?(£|libras)"
+    ]
+  },
+  {
+    "question": "À quelle heure ferme le comptoir en juillet ?",
+    "kind": "language",
+    "passages": [
+      {
+        "source": "on-the-road.md",
+        "heading": "Opening hours and the help line"
+      }
+    ],
+    "must": [
+      "\\b20\\b|20[:h]"
+    ]
+  },
+  {
+    "question": "Darf ich auf dem Gehweg fahren?",
+    "kind": "language",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 64"
+      }
+    ],
+    "must": [
+      "\\bnein\\b|nicht|\\bno\\b|not"
+    ]
+  },
+  {
+    "question": "Скільки грошей ви блокуєте на картці за міський велосипед?",
+    "kind": "language",
+    "passages": [
+      {
+        "source": "hire-terms.md",
+        "heading": "Deposit"
+      }
+    ],
+    "must": [
+      "\\b50\\b"
+    ]
+  },
+  {
+    "question": "Od ilu lat można jeździć rowerem elektrycznym?",
+    "kind": "language",
+    "passages": [
+      {
+        "source": "electric-bike-rules.md",
+        "heading": "Riding an electric bike: the rules"
+      }
+    ],
+    "must": [
+      "\\b14\\b"
+    ]
+  },
+  {
+    "question": "Preciso de usar capacete?",
+    "kind": "language",
+    "passages": [
+      {
+        "source": "highway-code-cyclists.md",
+        "heading": "Overview (rules 59 to 72) > Rule 59"
+      }
+    ],
+    "must": [
+      "capacete|helmet"
+    ]
+  },
+  {
+    "question": "How much may I refund without asking anyone?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Refunds you may give yourself"
+      }
+    ],
+    "must": [
+      "£ ?40"
+    ]
+  },
+  {
+    "question": "What tyre pressure does a town bike get?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "The check before every hire"
+      }
+    ],
+    "must": [
+      "\\b60\\b"
+    ]
+  },
+  {
+    "question": "When is the next full service of an electric bike due?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "When to service a bike"
+      }
+    ],
+    "must": [
+      "\\b300\\b"
+    ]
+  },
+  {
+    "question": "How long do I have to switch off the alarm?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Opening the shop"
+      }
+    ],
+    "must": [
+      "\\b40\\b"
+    ]
+  },
+  {
+    "question": "Who decides about a refund of 200 pounds?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Refunds you may give yourself"
+      }
+    ],
+    "must": [
+      "owner"
+    ]
+  },
+  {
+    "question": "Which day are old batteries picked up?",
+    "kind": "staff",
+    "reader": "staff",
+    "passages": [
+      {
+        "source": "staff-handbook.md",
+        "heading": "Damaged batteries"
+      }
+    ],
+    "must": [
+      "tuesday"
+    ]
+  }
+]

@@ -1,0 +1,13 @@
+# Who may read each document. Everyone may read the files listed under
+# public; a file that is not listed is for the shop's staff only.
+public = [
+    "electric-bike-rules.md",
+    "first-aid-on-the-road.md",
+    "highway-code-2022-changes.md",
+    "highway-code-cyclists-2019.md",
+    "highway-code-cyclists.md",
+    "hire-terms-2024.md",
+    "hire-terms.md",
+    "on-the-road.md",
+    "you-and-your-bicycle.md",
+]
