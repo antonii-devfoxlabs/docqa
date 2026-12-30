@@ -3943,6 +3943,12 @@ passages are the same as DocQA's for all 225 questions. `--changed` names the
 questions that differ. `--own-chunks` lets LlamaIndex cut the files itself:
 its chunks have no headings, so the labels find none of them.
 
+The first run reads about 5,300 new pairs of question and passage with the
+reranker: some minutes on a Mac, an hour or more on a processor alone. `--main`
+takes only the 49 questions of `questions.json`, whose pairs the eval check has
+saved already. It shows the same picture: DocQA 48, LlamaIndex 42 with no other
+options, 47 with 30 chunks and 48 with 60.
+
 DocQA keeps its own search. `decisions/search-step.md` says why, and when to
 look again.
 

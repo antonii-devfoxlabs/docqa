@@ -296,11 +296,17 @@ def main() -> None:
     parser.add_argument("--children", action="store_true")
     parser.add_argument("--rerank", action="store_true")
     parser.add_argument("--changed", action="store_true")
+    parser.add_argument(
+        "--main",
+        action="store_true",
+        help="only questions.json: quick without a graphics chip",
+    )
     parser.add_argument("--take", type=int, default=DEFAULT_SIMILARITY_TOP_K)
     options = parser.parse_args()
     store = load_store(store_path(DOCUMENTS))
     passages, _ = without_duplicates(stored_passages(store))
-    cases = [case for path in CASES for case in load_cases(path)]
+    paths = CASES[:1] if options.main else CASES
+    cases = [case for path in paths for case in load_cases(path)]
     ours, _ = search_lists(SETTINGS["rerank"], cases, passages, DOCUMENTS)
     if options.own_chunks:
         print(own_chunks(cases, ours, passages))
