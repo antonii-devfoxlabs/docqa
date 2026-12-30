@@ -2242,11 +2242,14 @@ uv run docqa ask "How many orders went to Norway, and can the shop refund custom
   --tables --rerank --reader staff --local --today 2026-12-01
 ```
 
-`--tables` lets `PLACER`, the router's model (Qwen3 1.7B), choose the
-question's place first (`src/docqa/where.py`): `tables`, `text` or
-`both`, from the probability of each name's first token, as `--route`
-does for the parts of the documents. The instruction lists the places in
-`ORDER`; below `SURE` (0.5) the place is `both`. Then:
+`--tables` chooses the question's place first: `tables`, `text` or `both`.
+A classifier of words does it, trained in a few milliseconds on the
+examples in `training/` (`src/docqa/placers.py`), and its likeliest place
+counts. `--placer prompt` lets the router's model (`PLACER`, Qwen3 1.7B)
+choose instead, as DocQA did before it was compared with the words: from
+the probability of each name's first token, with the places in `ORDER`, and
+below `SURE` (0.5) the place is `both` (`src/docqa/where.py`). "Every
+placer on the same questions" has the numbers and the other placers. Then:
 
 - **tables**: the query path of `docqa sql`, behind every wall;
 - **text**: the search and answer of `ask`, as without `--tables`;
@@ -2258,7 +2261,7 @@ does for the parts of the documents. The instruction lists the places in
   the answer reads the passages alone.
 
 Only staff may query the tables (`TABLE_READERS`): a customer's question
-always goes to the text, and no model is asked. `place:` on stderr says
+always goes to the text, and no placer is asked. `place:` on stderr says
 what was chosen.
 
 Without `--local`, a hosted model writes the query and the answer:
@@ -3494,6 +3497,24 @@ one and the only one, so these are not `docqa eval` scores.
 
 One run took 7 to 10 minutes and up to 8 GB of memory with Qwen3 0.6B.
 
+`--found 3` replaces the one right passage with the first three that
+DocQA's search finds (E5 and the reranker), in the training questions and
+in the prompts. The search has the right passage among its three for 47 of
+the 48 questions. Measured on 30 December 2026, `--passages --found 3
+--rounds 3`, one run each:
+
+| Model | How | Taught, of 24 | Never taught, of 24 | New fact after a change, of 24 | Old fact, of 24 |
+| --- | --- | --- | --- | --- | --- |
+| Qwen3 0.6B | three examples in the prompt | 17 | 19 | 15 | 1 |
+| | trained | 22 | 19 | 19 | 2 |
+| Granite 4.0 350M | three examples in the prompt | 10 | 19 | 6 | 1 |
+| | trained | 23 | 13 | 20 | 2 |
+| SmolLM2 360M | three examples in the prompt | 8 | 12 | 6 | 0 |
+| | trained | 20 | 15 | 14 | 3 |
+
+A run takes 8 to 18 minutes: the prompts are three times as long, and the
+first run also writes context lines and vectors for the documents.
+
 ## Examples to learn from: `docqa examples` and `docqa baseline`
 
 ```bash
@@ -3773,6 +3794,82 @@ E5's first 30 hold a right passage for all 225 cases, so a better embedding
 model has nothing to add behind the reranker. A trained reranker's scores mean
 something else than bge's: set the limits of `docqa cutoffs` again before
 using one.
+
+## Every placer on the same questions: `docqa placers`
+
+```bash
+uv run docqa tune ../training/places.json --more ../training/places_teacher.json --rounds 3 --save ../documents/.docqa/placer
+uv run docqa placers ../training/places.json --more ../training/places_teacher.json --test ../evals/unseen.json
+uv run docqa placers ../training/places.json --more ../training/places_teacher.json --test ../evals/unseen.json --model ibm-granite/granite-4.2-3b
+```
+
+`docqa placers` lets every way DocQA has decide the place of the same
+questions (`src/docqa/placers.py`):
+
+- **not trained**: the small model of the adapter, before its training;
+- **prompt**: the instruction of `where.py`, read by `--model`;
+- **examples**: the same prompt with the `--shown` (4) labelled questions
+  most like the question, found by E5;
+- **words**: the classifier of words;
+- **tuned**: the small model with the adapter of `docqa tune --save`;
+- each two of the last three together: the place they agree on, or both
+  places when they differ.
+
+It counts three outcomes: the right place, both places instead (more work, the
+answer is still there) and a wrong place (the answer cannot be found).
+
+`evals/unseen.json` holds 92 questions written by hand before any model saw
+them: 41 for the text, 32 for the tables and 19 for both. The 131 questions
+used before had been read while the examples were written. 18 drafts were
+near-copies of an older question and were replaced. The writer had read the
+older test, so a likeness of style may be left.
+
+Measured on 30 December 2026, right / both instead / wrong; every way that
+learns has the same 994 examples:
+
+| Way | Old test, 131 | Short, 46 | Unseen, 92 |
+| --- | --- | --- | --- |
+| always the text | 89 / 0 / 42 | 28 / 0 / 18 | 41 / 0 / 51 |
+| Qwen3 0.6B, not trained | 69 / 21 / 41 | 26 / 2 / 18 | 38 / 9 / 45 |
+| prompt, Qwen3 1.7B | 109 / 11 / 11 | 33 / 2 / 11 | 55 / 3 / 34 |
+| examples, Qwen3 1.7B | 102 / 17 / 12 | 37 / 5 / 4 | 64 / 8 / 20 |
+| examples, Granite 4.2 3B | 104 / 22 / 5 | 36 / 6 / 4 | 77 / 10 / 5 |
+| words | 122 / 6 / 3 | 44 / 0 / 2 | 75 / 2 / 15 |
+| tuned Qwen3 0.6B, seed 0 | 118 / 7 / 6 | 41 / 0 / 5 | 76 / 0 / 16 |
+| seed 1 | 123 / 3 / 5 | 43 / 0 / 3 | 74 / 0 / 18 |
+| seed 2 | 119 / 8 / 4 | 39 / 0 / 7 | 73 / 6 / 13 |
+
+The other small models, tuned with seeds 0, 1 and 2, right of the 92: Granite
+4.0 350M 70, 74, 74 (40 before the training), SmolLM2 360M 66, 67, 68 (41).
+
+What found examples do depends on the model that reads them, right / both
+instead / wrong of the 92:
+
+| Model | Prompt | Four examples |
+| --- | --- | --- |
+| OLMo 2 1B | 28 / 39 / 25 | 48 / 19 / 25 |
+| Granite 4.0 1B | 27 / 62 / 3 | 33 / 44 / 15 |
+| Qwen3 1.7B | 55 / 3 / 34 | 64 / 8 / 20 |
+| Granite 4.2 3B | 56 / 22 / 14 | 77 / 10 / 5 |
+| Qwen3 4B | 69 / 20 / 3 | not run |
+
+Two ways that must agree, of the 92 (examples with Granite 4.2 3B):
+
+| Pair | Right | Both instead | Wrong |
+| --- | --- | --- | --- |
+| words + tuned, seeds 0, 1, 2 | 71, 70, 69 | 12, 14, 19 | 9, 8, 4 |
+| examples + tuned, seeds 0, 1, 2 | 74, 72, 71 | 17, 18, 19 | 1, 2, 2 |
+| examples + words | 71 | 20 | 1 |
+
+One question takes the words less than a millisecond, the tuned model 0.2 s
+on the processor, the prompt 0.3 s with Qwen3 1.7B, and four examples 0.4 s,
+or 0.9 s with Granite 4.2 3B (M2 Pro, model loaded). `docqa ask` gives the
+words all 1,067 examples, the 73 kept-back ones included: 76 / 3 / 13.
+
+So `docqa ask --tables` lets the words decide. `--placer` takes `prompt`,
+`examples`, `words` or `tuned`, or two of them, and `--placer-model` another
+model for the prompt. The words learn from both files in `training/` in a few
+milliseconds; `tuned` needs the adapter in `documents/.docqa/placer`.
 
 ## Checks
 

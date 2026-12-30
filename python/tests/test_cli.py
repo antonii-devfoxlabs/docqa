@@ -1,3 +1,4 @@
+import argparse
 import json
 import re
 import sys
@@ -6499,13 +6500,12 @@ def test_ready_with_a_server_does_not_ask_for_the_local_model(
     assert "1 of 5 models" in str(stopped.value.code)
 
 
-def test_teach_prints_the_marks_after_every_round(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """The model is a tiny one, trained for real; what it says is made up:
-    always the old fact, in the shape only once training has begun."""
+def to_teach(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> tuple[Path, Path, list[str]]:
+    """Two documents, two facts and a tiny model, trained for real. What
+    it says is made up: always the old fact, in the shape only once
+    training has begun. Every prompt it gets goes into the list."""
     documents = tmp_path / "documents"
     documents.mkdir()
     (documents / "returns.md").write_text("# Returns\n\n60 days.\n")
@@ -6545,11 +6545,14 @@ def test_teach_prints_the_marks_after_every_round(
         name: weight.clone() for name, weight in model.state_dict().items()
     }
 
+    asked: list[str] = []
+
     def says_the_old_fact(
         generator: Any,
         prompts: list[str],
         before: list[dict[str, str]] | None = None,
     ) -> list[str]:
+        asked.extend(prompts)
         same = all(
             torch.equal(weight, start[name])
             for name, weight in generator[1].state_dict().items()
@@ -6562,6 +6565,15 @@ def test_teach_prints_the_marks_after_every_round(
         "docqa.context.load_generator", lambda name: (Letters(), model)
     )
     monkeypatch.setattr("docqa.teach.answers", says_the_old_fact)
+    return facts, documents, asked
+
+
+def test_teach_prints_the_marks_after_every_round(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    facts, documents, _ = to_teach(monkeypatch, tmp_path)
     run(
         monkeypatch,
         "teach",
@@ -6592,6 +6604,48 @@ def test_teach_prints_the_marks_after_every_round(
     assert "not trained, three examples 0 of 1 1 of 1" in rows
     assert "trained 0 of 1 1 of 1" in rows
     assert "now 30 days: How many days?" in rows
+
+
+def test_teach_can_read_what_the_search_finds(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    facts, documents, asked = to_teach(monkeypatch, tmp_path)
+    # The search always puts gifts.md first, so with one passage it finds
+    # the right one for one question of two.
+    monkeypatch.setattr(
+        "docqa.cli.text_search",
+        lambda options, passages, allowed: (
+            lambda text: [
+                (number, 1.0)
+                for number in sorted(
+                    allowed,
+                    key=lambda one: passages[one - 1].source != "gifts.md",
+                )
+            ]
+        ),
+    )
+    command = ["teach", str(facts), "--documents", str(documents)]
+    command += ["--rounds", "1", "--layers", "1", "--found"]
+    run(monkeypatch, *command, "1")
+    out = capsys.readouterr().out
+    assert "the right passage among 1 for 1 of 2 questions" in out
+    assert "with the 1 passages the search finds in the prompt\n" in out
+    assert not any("30 days" in prompt for prompt in asked)
+
+    # With two passages the right one is there, and it is the one that
+    # changes with its document.
+    asked.clear()
+    run(monkeypatch, *command, "2", "--passages")
+    out = capsys.readouterr().out
+    assert "the right passage among 2 for 2 of 2 questions" in out
+    changed = [prompt for prompt in asked if "30 days" in prompt]
+    assert changed
+    assert all("Wrapping: 3 euros." in prompt for prompt in changed)
+
+    with pytest.raises(SystemExit, match="--found starts at 0"):
+        run(monkeypatch, *command, "-1")
 
 
 @pytest.mark.parametrize("option", ["--rounds", "--layers"])
@@ -6832,6 +6886,155 @@ def test_tune_checks_every_round_and_saves_the_best(
     assert re.search(r"^tuned +\d+ +\d", out, re.MULTILINE)
     assert "tuned against words: " in out
     assert "wrong by tuned:" in out
+
+
+def test_placers_compares_every_way_on_the_same_questions(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    vectors: dict[str, list[float]],
+) -> None:
+    examples, _ = to_tune(monkeypatch, tmp_path)
+    folder = tmp_path / "placer"
+    run(
+        monkeypatch,
+        "tune",
+        str(examples),
+        "--rounds",
+        "1",
+        "--save",
+        str(folder),
+    )
+    capsys.readouterr()
+
+    # Without examples the prompt says text for everything. With them it
+    # takes the place of the last one, the most like the question.
+    def place_scores(
+        _: Path,
+        asked: list[str],
+        places: list[str],
+        model: str,
+        shown: dict[str, list[tuple[str, str]]] | None = None,
+    ) -> tuple[list[dict[str, float]], int]:
+        if shown is None:
+            return [{"text": 0.9, "tables": 0.1} for _ in asked], 0
+        assert all(len(shown[question]) == 3 for question in asked)
+        return [{shown[question][-1][0]: 1.0} for question in asked], 0
+
+    monkeypatch.setattr("docqa.placers.place_scores", place_scores)
+    run(
+        monkeypatch,
+        "placers",
+        str(examples),
+        "--test",
+        *placed_test(tmp_path),
+        "--adapter",
+        str(folder),
+        "--shown",
+        "3",
+        "--model",
+        "big",
+    )
+    out = capsys.readouterr().out
+    assert "prompt: big" in out
+    counts, against = (
+        {
+            cells[0]: cells[1:]
+            for line in part.splitlines()
+            if len(cells := re.split(r"  +", line.strip())) > 1
+        }
+        for part in out.split("against words")
+    )
+    ways = [
+        "not trained",
+        "prompt",
+        "examples",
+        "words",
+        "tuned",
+        "examples + words",
+        "examples + tuned",
+        "words + tuned",
+    ]
+    assert counts["prompt"][1:] == ["1", "0", "1", "0", "1", "0"]
+    for name in ways:
+        right, both, wrong, *by_place = map(int, counts[name][1:])
+        assert right + both + wrong == 2
+        assert sum(by_place) == right
+        if name == "words":
+            assert name not in against
+            continue
+        # What was gained and lost against the words is the whole
+        # difference in right answers.
+        gained, lost = map(int, against[name][:2])
+        assert right - int(counts["words"][1]) == gained - lost
+
+
+def test_placers_needs_an_adapter(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with pytest.raises(SystemExit, match="train one with docqa tune --save"):
+        run(
+            monkeypatch,
+            "placers",
+            "examples.json",
+            "--test",
+            *placed_test(tmp_path),
+            "--adapter",
+            str(tmp_path / "none"),
+        )
+
+
+def test_the_placer_of_ask_can_be_chosen(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    examples = write_set(
+        tmp_path / "examples.json",
+        [
+            an_example("How many mugs in May?", "tables", "a"),
+            an_example("Can I wash a mug?", "text", "b"),
+        ],
+    )
+    monkeypatch.setattr("docqa.placers.TRAINING", (examples,))
+    monkeypatch.setattr(
+        "docqa.placers.tuned_scores", lambda *_: [{"text": 0.8}]
+    )
+
+    def choose(*placer: str, reader: str = "staff") -> tuple[str, str]:
+        options = argparse.Namespace(
+            question="How many mugs in June?",
+            documents=tmp_path,
+            reader=reader,
+            placer=list(placer),
+            placer_model="big",
+        )
+        place = cli_module.placed(options)
+        return place, capsys.readouterr().err
+
+    place, said = choose("words")
+    assert place == "tables"
+    assert re.fullmatch(r"place: tables 0\.\d\d, querying the tables\n", said)
+    with pytest.raises(SystemExit, match="no adapter in"):
+        choose("tuned")
+    adapter = tmp_path / ".docqa" / "placer"
+    adapter.mkdir(parents=True)
+    (adapter / "adapter_config.json").write_text("{}")
+    assert choose("tuned") == (
+        "text",
+        "place: text 0.80, searching the text\n",
+    )
+    place, said = choose("words", "tuned")
+    assert place == "both"
+    assert re.fullmatch(
+        r"place: words tables 0\.\d\d, tuned text 0\.80,"
+        r" searching the text and querying the tables\n",
+        said,
+    )
+    with pytest.raises(SystemExit, match="takes one way or two"):
+        choose("words", "tuned", "prompt")
+    # A customer never reaches the tables, whoever decides.
+    assert choose("words", reader="customer")[0] == "text"
 
 
 def test_tune_without_a_folder_keeps_nothing(

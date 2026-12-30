@@ -84,14 +84,24 @@ def places_for(reader: str) -> list[str]:
     return [TEXT]
 
 
-def build_prompt(question: str, places: list[str]) -> str:
+def build_prompt(
+    question: str,
+    places: list[str],
+    shown: list[tuple[str, str]] | None = None,
+) -> str:
     """The instruction, one line per place with its condition, then the
-    question."""
+    question. Between them stand the questions in shown, each after its
+    place, as examples of the job."""
     lines = ["You sort the questions an online shop's staff ask."]
     for place in places:
         lines.append(f"- {place}: {PLACES[place]}.")
     lines.append("Answer with the name only.")
     instruction = "\n".join(lines)
+    if shown:
+        examples = "\n\n".join(
+            f"Question: {asked}\nAnswer: {place}" for place, asked in shown
+        )
+        instruction += f"\n\nQuestions sorted before:\n\n{examples}"
     return f"{instruction}\n\nQuestion: {question}"
 
 
@@ -106,10 +116,12 @@ def place_scores(
     questions: list[str],
     places: list[str],
     placer_name: str = PLACER,
+    shown: dict[str, list[tuple[str, str]]] | None = None,
 ) -> tuple[list[dict[str, float]], int]:
     """Each question's probability for each place, in order, and how many
     the model had to work out. With one place there is nothing to decide,
-    and no model is asked."""
+    and no model is asked. shown holds the examples each question brings
+    into its prompt, when it brings any."""
     if len(places) == 1:
         return [{places[0]: 1.0} for _ in questions], 0
     made_by: dict[str, str | int] = {
@@ -118,7 +130,8 @@ def place_scores(
         "dtype": PLACER_DTYPE,
     }
     prompts = [
-        (build_prompt(question, places), places) for question in questions
+        (build_prompt(question, places, (shown or {}).get(question)), places)
+        for question in questions
     ]
     return saved_scores(
         scores_path(folder, placer_name),

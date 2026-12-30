@@ -89,9 +89,9 @@ def test_the_adapter_holds_two_narrow_tables_for_each_wide_one() -> None:
 
 
 def test_more_right_answers_win_then_the_smaller_loss() -> None:
-    two = tune.Checked(0.9, ["tables", "text", "text", "text"])
-    three = tune.Checked(1.5, ["tables", "text", "both", "text"])
-    surer = tune.Checked(0.5, ["tables", "text", "text", "text"])
+    two = tune.Checked(0.9, ["tables", "text", "text", "text"], [])
+    three = tune.Checked(1.5, ["tables", "text", "both", "text"], [])
+    surer = tune.Checked(0.5, ["tables", "text", "text", "text"], [])
     assert tune.better(two, None, EXAMPLES)
     assert tune.better(three, two, EXAMPLES)
     assert not tune.better(two, three, EXAMPLES)

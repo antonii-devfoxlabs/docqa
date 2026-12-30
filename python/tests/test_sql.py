@@ -1,4 +1,5 @@
 import json
+import re
 import textwrap
 import uuid
 from datetime import date
@@ -1105,6 +1106,8 @@ def ask_tables(
         "ask",
         question,
         "--tables",
+        "--placer",
+        "prompt",
         "--local",
         "--today",
         "2026-12-01",
@@ -1133,6 +1136,33 @@ def test_ask_tables_sends_a_question_about_the_data_to_the_tables(
     assert err == f"place: {DATA_PLACE} 0.95, querying the tables\n"
     # No search ran, so the answer model read no passages.
     assert answered == []
+
+
+def test_the_words_place_a_question_unless_another_placer_is_named(
+    shop: str,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: Path,
+    written: list[str],
+    router_calls: list[tuple[str, list[str]]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run(
+        monkeypatch,
+        "ask",
+        "How many orders were returned last month?",
+        "--tables",
+        "--local",
+        "--reader",
+        "staff",
+        "--documents",
+        str(stored),
+    )
+    out, err = capsys.readouterr()
+    assert re.fullmatch(r"place: tables 0\.\d\d, querying the tables\n", err)
+    assert out.startswith(QUERY)
+    # The classifier learned from the examples in training/, and no model
+    # was asked.
+    assert router_calls == []
 
 
 def test_a_customers_question_never_reaches_the_tables(
@@ -1247,6 +1277,8 @@ def ask_hosted(
         "ask",
         question,
         "--tables",
+        "--placer",
+        "prompt",
         "--provider",
         provider,
         "--reader",

@@ -1,4 +1,6 @@
 import argparse
+import contextlib
+import io
 import json
 import os
 import sys
@@ -6,6 +8,7 @@ import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
+from itertools import combinations
 from pathlib import Path
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, cast
@@ -198,6 +201,7 @@ from docqa.pictures import (
 )
 from docqa.pictures import INSTRUCTION as PICTURE_INSTRUCTION
 from docqa.pictures import TOP as PICTURE_TOP
+from docqa.placers import ADAPTER, PLACERS, SHOWN, WORDS
 from docqa.providers import (
     HOSTED,
     KEYS,
@@ -943,6 +947,24 @@ def show_quantised(options: argparse.Namespace) -> None:
     print("error: how far rounding moved a weight, as a share of its size")
 
 
+def found_for(
+    options: argparse.Namespace, passages: list[Passage], asked: list[str]
+) -> dict[str, list[Passage]]:
+    """What the search of docqa ask --rerank puts in the prompt for each
+    question: its first --found passages, among those staff may read."""
+    everything = set(range(1, len(passages) + 1))
+    searching = argparse.Namespace(model=None, documents=options.documents)
+    with contextlib.redirect_stderr(io.StringIO()):
+        search = text_search(searching, passages, everything)
+        return {
+            question: [
+                passages[number - 1]
+                for number, _ in search(question)[: options.found]
+            ]
+            for question in asked
+        }
+
+
 def teach_model(options: argparse.Namespace) -> None:
     """Fine-tune a small open model on facts from the documents and print,
     after every round, how many answers have the shape of the training and
@@ -954,6 +976,8 @@ def teach_model(options: argparse.Namespace) -> None:
 
     if options.rounds < 1 or options.layers < 1:
         sys.exit("docqa: --rounds and --layers start at 1")
+    if options.found < 0:
+        sys.exit("docqa: --found starts at 0")
     taught, other = teach.load_facts(options.facts)
     public = read_access(options.documents)
     passages = [
@@ -961,7 +985,29 @@ def teach_model(options: argparse.Namespace) -> None:
         for path in readable_files(options.documents)
         for passage in read_file(path, public)
     ]
-    pairs = teach.training_pairs(taught, passages if options.passages else [])
+    own = {fact: teach.passage_of(fact, passages) for fact in taught + other}
+    # What each question brings into the prompt: the one right passage, or
+    # what DocQA's search finds. The search is done, and its two models are
+    # gone from memory, before the model to train is loaded.
+    found: dict[str, list[Passage]] = {}
+    if options.found:
+        asked = [fact.asked for fact in taught + other]
+        if options.passages:
+            asked += [one for fact in taught for one in fact.questions]
+        found = found_for(options, passages, asked)
+        held = sum(own[fact] in found[fact.asked] for fact in own)
+        print(
+            f"the search finds the right passage among {options.found} for"
+            f" {held} of {len(own)} questions"
+        )
+
+    def brings(fact: teach.Fact) -> list[Passage]:
+        """The passages in the prompt of the fact's test question."""
+        return found[fact.asked] if found else [own[fact]]
+
+    pairs = teach.training_pairs(
+        taught, passages if options.passages else [], found
+    )
     name = options.model or teach.PUPILS[0]
     # On the processor and with 32 bits a weight: one step of training is
     # too small a change for 16, and macOS stops a program that trains on
@@ -979,12 +1025,15 @@ def teach_model(options: argparse.Namespace) -> None:
     )
 
     # Where each fact stands today, and after its document has changed.
-    found = {
-        fact: teach.passage_of(fact, passages) for fact in taught + other
-    }
     now = [
-        teach.with_passage(
-            fact.asked, teach.changed(found[fact], fact.change)
+        teach.with_passages(
+            fact.asked,
+            [
+                teach.changed(passage, fact.change)
+                if passage == own[fact]
+                else passage
+                for passage in brings(fact)
+            ],
         )
         for fact in taught
         if fact.change
@@ -1009,7 +1058,7 @@ def teach_model(options: argparse.Namespace) -> None:
             teach.mark(
                 generator,
                 [
-                    teach.with_passage(fact.asked, found[fact])
+                    teach.with_passages(fact.asked, brings(fact))
                     for fact in facts
                 ],
                 must,
@@ -1062,14 +1111,20 @@ def teach_model(options: argparse.Namespace) -> None:
     print_table(["", "loss", *heads], rows)
     print("\nnot trained, but shown three examples in the prompt")
     print_table(heads, [asked_for], labels=0)
-    print("\nwith the passage in the prompt")
+    prompt = (
+        f"with the {options.found} passages the search finds in the prompt"
+        if options.found
+        else "with the passage in the prompt"
+    )
+    print(f"\n{prompt}")
     names = ["not trained, three examples", "trained"]
     print_table(
         ["", *heads],
         [[names[0], *read_before], [names[1], *cells(read(None))]],
     )
     changed_after, texts = after_a_change(None)
-    print("\nwith the passage in the prompt, after its document changed")
+    whose = "a" if options.found else "its"
+    print(f"\n{prompt}, after {whose} document changed")
     print_table(
         ["", "says the new fact", "says the old fact"],
         [[names[0], *changed_before], [names[1], *changed_after]],
@@ -1587,29 +1642,68 @@ def routed_allowed(
 
 
 def placed(options: argparse.Namespace) -> str:
-    """ask --tables: the place the model gives the question, among those
-    this reader may use: the text, the tables or both. The choice goes to
-    stderr."""
-    from docqa.where import choose, place_scores, places_for
+    """ask --tables: the place the question gets, among those this reader
+    may use: the text, the tables or both. The ways --placer names decide,
+    and two of them have to agree. The choice goes to stderr."""
+    from docqa import placers
+    from docqa.where import places_for
 
-    places = places_for(options.reader)
-    [scores], _ = place_scores(options.documents, [options.question], places)
-    chosen = choose(scores)
     doing = {
         PLACE_TEXT: "searching the text",
         PLACE_TABLES: "querying the tables",
         PLACE_BOTH: "searching the text and querying the tables",
-    }[chosen.place]
+    }
+    places = places_for(options.reader)
     if len(places) == 1:
-        said = f"{chosen.place}, a {options.reader} may not query the tables"
-    elif chosen.place != chosen.label:
-        said = (
-            f"{chosen.label} {chosen.probability:.2f}, below {PLACE_SURE:g}"
+        # Nothing to decide, so no model is asked.
+        [place] = places
+        said = f"{place}, a {options.reader} may not query the tables"
+        print(f"place: {said}, {doing[place]}", file=sys.stderr)
+        return place
+    ways = list(dict.fromkeys(options.placer))
+    if len(ways) > 2:
+        sys.exit("docqa: --placer takes one way or two")
+    adapter = options.documents / placers.ADAPTER
+    if placers.TUNED in ways:
+        need_adapter(adapter)
+    examples: list[Example] = []
+    if ways != [placers.PROMPT]:
+        for path in placers.TRAINING:
+            examples += read_examples(path)
+    chosen = []
+    for way in ways:
+        [scores] = placers.scores_by(
+            way,
+            options.documents,
+            [options.question],
+            examples,
+            options.placer_model,
+            adapter,
+        )
+        chosen.append(placers.likeliest(way, scores))
+    if len(ways) == 2:
+        one, two = chosen
+        place = placers.agreed(one.place, two.place)
+        said = ", ".join(
+            f"{way} {one.place} {one.probability:.2f}"
+            for way, one in zip(ways, chosen, strict=True)
         )
     else:
-        said = f"{chosen.label} {chosen.probability:.2f}"
-    print(f"place: {said}, {doing}", file=sys.stderr)
-    return chosen.place
+        [one] = chosen
+        place = one.place
+        said = f"{one.label} {one.probability:.2f}"
+        if place != one.label:
+            said += f", below {PLACE_SURE:g}"
+    print(f"place: {said}, {doing[place]}", file=sys.stderr)
+    return place
+
+
+def need_adapter(folder: Path) -> None:
+    """Stop, and say how to make one, when no adapter is in the folder."""
+    if not (folder / "adapter_config.json").is_file():
+        sys.exit(
+            f"docqa: no adapter in {folder}; train one with docqa tune --save"
+        )
 
 
 def tables_options(options: argparse.Namespace) -> argparse.Namespace:
@@ -5653,14 +5747,8 @@ def print_baselines(options: argparse.Namespace) -> None:
     from docqa.where import ORDER, TEXT, choose, place_scores
 
     # Asked first, so a wrong folder does not cost the wait below.
-    if (
-        options.adapter
-        and not (options.adapter / "adapter_config.json").is_file()
-    ):
-        sys.exit(
-            f"docqa: no adapter in {options.adapter};"
-            " train one with docqa tune --save"
-        )
+    if options.adapter:
+        need_adapter(options.adapter)
     test = placed_questions(options.test)
     training, validation = read_training(options)
     if len({example.place for example in training}) < 2:
@@ -5765,6 +5853,96 @@ def tuned_places(folder: Path, asked: list[tuple[str, str]]) -> list[str]:
         Example(question, place, "", "") for place, question in asked
     ]
     return check(load_tuned(folder), questions).places
+
+
+def compare_placers(options: argparse.Namespace) -> None:
+    """Let every way DocQA has decide the place of the same questions, and
+    print how many go to the right place, how many to both places instead
+    and how many to a wrong one. The questions kept back stand in their
+    own column: choices between the ways are made by them."""
+    from docqa import placers
+    from docqa.where import ORDER, choose
+
+    need_adapter(options.adapter)
+    if options.shown < 1:
+        sys.exit("docqa: --shown starts at 1")
+    test = placed_questions(options.test)
+    training, validation = read_training(options)
+    held = [(example.place, example.question) for example in validation]
+    asked = [question for _, question in held + test]
+    # One way after the other, so only one model is in memory at a time.
+    chosen_by = {
+        way: [
+            placers.likeliest(way, scores).place
+            for scores in placers.scores_by(
+                way,
+                options.documents,
+                asked,
+                training,
+                options.model,
+                options.adapter,
+                options.shown,
+            )
+        ]
+        for way in placers.PLACERS
+    }
+    ways = {
+        "not trained": [
+            choose(scores, 0).place
+            for scores in placers.base_scores(options.adapter, asked)
+        ],
+        **chosen_by,
+    }
+    for one, two in combinations(placers.PLACERS[1:], 2):
+        ways[f"{one} + {two}"] = [
+            placers.agreed(first, second)
+            for first, second in zip(
+                chosen_by[one], chosen_by[two], strict=True
+            )
+        ]
+    totals = [sum(place == row for place, _ in test) for row in ORDER]
+    table = [
+        ["cases", str(len(held)), str(len(test)), "", ""]
+        + [str(total) for total in totals]
+    ]
+    for name, chosen in ways.items():
+        kept, own = chosen[: len(held)], chosen[len(held) :]
+        did = placers.outcome(test, own)
+        table.append(
+            [name, str(placers.outcome(held, kept).right)]
+            + [str(did.right), str(did.both), str(did.wrong)]
+            + [
+                str(
+                    sum(
+                        given == place == row
+                        for given, (place, _) in zip(own, test, strict=True)
+                    )
+                )
+                for row in ORDER
+            ]
+        )
+    print(f"learned from {len(training)} examples; prompt: {options.model}")
+    print_table(
+        ["", "kept back", "right", "both instead", "wrong", *ORDER], table
+    )
+    marks = {
+        name: [
+            float(given == place)
+            for given, (place, _) in zip(
+                chosen[len(held) :], test, strict=True
+            )
+        ]
+        for name, chosen in ways.items()
+    }
+    # The words are the simplest way that learns: the number to beat.
+    print()
+    beaten = []
+    for name, own_marks in marks.items():
+        if name != "words":
+            gained, lost = better_worse(marks["words"], own_marks)
+            chance = f"{sign_test(gained, lost):.3f}"
+            beaten.append([name, str(gained), str(lost), chance])
+    print_table(["against words", "gained", "lost", "chance"], beaten)
 
 
 def tune_placer(options: argparse.Namespace) -> None:
@@ -6695,10 +6873,26 @@ def run_command() -> None:
             command.add_argument(
                 "--tables",
                 action="store_true",
-                help=f"let {PLACER} decide first whether the answer is in "
-                f"the text, in the shop's tables or in both, and search, "
-                f"query or do both; both when it is less than "
-                f"{PLACE_SURE:g} sure. Only staff may query the tables",
+                help="decide first, by --placer, whether the answer is in "
+                "the text, in the shop's tables or in both, and search, "
+                "query or do both. Only staff may query the tables",
+            )
+            command.add_argument(
+                "--placer",
+                nargs="+",
+                choices=PLACERS,
+                default=[WORDS],
+                help="with --tables: who decides where the answer is: a "
+                "prompt, the prompt with the labelled questions most like "
+                "this one, the classifier of words, or the model docqa "
+                "tune has trained. With two of them, DocQA looks in both "
+                f"places when they differ (default: {WORDS})",
+            )
+            command.add_argument(
+                "--placer-model",
+                default=PLACER,
+                help="the model that reads the prompt of --placer, by its "
+                f"Hugging Face name (default: {PLACER})",
             )
             command.add_argument(
                 "--today",
@@ -6713,8 +6907,8 @@ def run_command() -> None:
                 help="with --tables, without --local: the hosted model's "
                 "provider that writes the query and the answer: "
                 + ", ".join(PROVIDERS)
-                + f" (default: anthropic); {PLACER} still chooses the "
-                "place on this computer",
+                + " (default: anthropic); the place is still chosen on this "
+                "computer",
             )
             command.add_argument(
                 "--newest",
@@ -6850,6 +7044,14 @@ def run_command() -> None:
         "--passages",
         action="store_true",
         help="put the passage that answers it into every training question",
+    )
+    teach_command.add_argument(
+        "--found",
+        type=int,
+        default=0,
+        metavar="N",
+        help="wherever a prompt has the right passage, put the first N "
+        "passages DocQA's search finds there instead",
     )
     teach_command.add_argument(
         "--each",
@@ -8169,6 +8371,55 @@ def run_command() -> None:
         help="the documents' folder, where the prompt's scores are saved "
         "(default: ../documents)",
     )
+    placers_command = commands.add_parser(
+        "placers",
+        help="compare every way to decide a question's place on the same "
+        "questions: a small model before and after its training, the "
+        "prompt, the prompt with examples, the words, and two together",
+    )
+    placers_command.add_argument(
+        "examples", type=Path, help="the file of examples"
+    )
+    placers_command.add_argument(
+        "--more",
+        type=Path,
+        help="more examples to learn from, such as a teacher's; none of "
+        "them may share a subject with a question kept back",
+    )
+    placers_command.add_argument(
+        "--test",
+        type=Path,
+        nargs="+",
+        required=True,
+        help="case files to compare the ways on, as docqa places reads them",
+    )
+    placers_command.add_argument(
+        "--adapter",
+        type=Path,
+        default=Path("../documents") / ADAPTER,
+        help="the adapter docqa tune saved "
+        f"(default: ../documents/{ADAPTER})",
+    )
+    placers_command.add_argument(
+        "--model",
+        default=PLACER,
+        help="the model that reads the prompt, by its Hugging Face name "
+        f"(default: {PLACER})",
+    )
+    placers_command.add_argument(
+        "--shown",
+        type=int,
+        default=SHOWN,
+        help="how many labelled questions the prompt gets, the ones most "
+        f"like the question (default: {SHOWN})",
+    )
+    placers_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder, where the prompt's scores are saved "
+        "(default: ../documents)",
+    )
     tune_command = commands.add_parser(
         "tune",
         help="train an adapter that makes a small model the placer, and "
@@ -9006,6 +9257,9 @@ def run_command() -> None:
         mark_drafts(options)
         return
 
+    if options.command == "placers":
+        compare_placers(options)
+        return
     if options.command == "baseline":
         print_baselines(options)
         return

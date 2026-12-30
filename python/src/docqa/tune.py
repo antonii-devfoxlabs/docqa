@@ -40,11 +40,12 @@ SKIP = -100
 
 @dataclass(frozen=True)
 class Checked:
-    """How the model did on some examples: the mean loss, and the place it
-    chose for each."""
+    """How the model did on some examples: the mean loss, the place it
+    chose for each, and the probability it gave every place."""
 
     loss: float
     places: list[str]
+    scores: list[dict[str, float]]
 
 
 def add_adapter(generator: Generator, rank: int, seed: int) -> Generator:
@@ -143,7 +144,7 @@ def check(generator: Generator, examples: list[Example]) -> Checked:
     first = first_tokens(generator, ORDER)
     lines = tokens_of(generator, examples)
     total = 0.0
-    places = []
+    probabilities = []
     for start in range(0, len(lines), 2 * BATCH):
         batch = lines[start : start + 2 * BATCH]
         with torch.no_grad():
@@ -151,9 +152,11 @@ def check(generator: Generator, examples: list[Example]) -> Checked:
         total += output.loss.item() * len(batch)
         for row, (_, asked) in enumerate(batch):
             # The scores after the question's last token.
-            scores = output.logits[row, asked - 1, first]
-            places.append(ORDER[int(scores.argmax())])
-    return Checked(total / len(lines), places)
+            scores = output.logits[row, asked - 1, first].float()
+            shares = torch.softmax(scores, dim=0).tolist()
+            probabilities.append(dict(zip(ORDER, shares, strict=True)))
+    places = [max(one, key=lambda name: one[name]) for one in probabilities]
+    return Checked(total / len(lines), places, probabilities)
 
 
 def right(checked: Checked, examples: list[Example]) -> int:

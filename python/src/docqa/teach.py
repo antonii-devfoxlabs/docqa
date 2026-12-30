@@ -117,21 +117,31 @@ def load_facts(path: Path) -> tuple[list[Fact], list[Fact]]:
 
 
 def training_pairs(
-    facts: list[Fact], passages: list[Passage] | None = None
+    facts: list[Fact],
+    passages: list[Passage] | None = None,
+    found: dict[str, list[Passage]] | None = None,
 ) -> list[tuple[str, str]]:
     """Every training question with its answer in the one shape. With
-    passages, each question brings the passage that answers it, as it does
-    when DocQA asks."""
-    return [
-        (
-            with_passage(question, passage_of(fact, passages))
-            if passages
-            else question,
-            f"{fact.answer} (Source: {fact.source})",
-        )
-        for fact in facts
-        for question in fact.questions
-    ]
+    passages, each question brings the passage that answers it; with
+    found, the passages a search found for it, the right one always among
+    them: a model trained to answer from a text that does not say it would
+    learn to make answers up."""
+    pairs = []
+    for fact in facts:
+        for question in fact.questions:
+            prompt = question
+            if passages:
+                own = passage_of(fact, passages)
+                read = with_own(found[question], own) if found else [own]
+                prompt = with_passages(question, read)
+            pairs.append((prompt, f"{fact.answer} (Source: {fact.source})"))
+    return pairs
+
+
+def with_own(found: list[Passage], own: Passage) -> list[Passage]:
+    """The passages a search found, with the right one in the last place
+    when the search missed it."""
+    return found if own in found else [*found[:-1], own]
 
 
 def in_shape(answer: str) -> bool:
@@ -171,10 +181,18 @@ def with_text(question: str, source: str, text: str) -> str:
     )
 
 
-def with_passage(question: str, passage: Passage) -> str:
-    """A question with the passage a search would find for it."""
-    text = f"{passage.heading}\n{passage.text}"
-    return with_text(question, passage.source, text)
+def with_passages(question: str, passages: list[Passage]) -> str:
+    """A question after the passages a search found for it, the best one
+    first, each under the name of its file."""
+    if len(passages) == 1:
+        [passage] = passages
+        text = f"{passage.heading}\n{passage.text}"
+        return with_text(question, passage.source, text)
+    texts = "\n\n".join(
+        f"From {passage.source}:\n{passage.heading}\n{passage.text}"
+        for passage in passages
+    )
+    return f"{texts}\n\nAnswer from these texts only.\n\nQuestion: {question}"
 
 
 def open_layers(model: GenerationMixin, layers: int) -> tuple[int, int]:

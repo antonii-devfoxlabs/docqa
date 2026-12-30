@@ -158,3 +158,34 @@ def test_the_examples_of_the_prompt_have_the_shape() -> None:
         assert len(written) == 3
         assert all(teach.in_shape(text) for text in written)
     assert "opens at 7:30" in teach.shape_prompt(True)[1]["content"]
+
+
+def test_found_passages_replace_the_right_one_in_the_prompt() -> None:
+    taught, _ = teach.load_facts(FACTS)
+    passages = every_passage()
+    fact = taught[0]
+    own = teach.passage_of(fact, passages)
+    others = [passage for passage in passages if passage != own][:3]
+    # The search has the right one second for the first question, and
+    # misses it for the others.
+    found = {fact.questions[0]: [others[0], own, others[1]]} | {
+        question: others for question in fact.questions[1:]
+    }
+    pairs = teach.training_pairs([fact], passages, found)
+    assert len(pairs) == len(fact.questions)
+    for prompt, answer in pairs:
+        # Every example can be answered from its own prompt.
+        assert own.text in prompt
+        assert prompt.count("From ") >= 3
+        assert answer.endswith(f"(Source: {fact.source})")
+    first, second = pairs[0][0], pairs[1][0]
+    assert first.index(others[0].text) < first.index(own.text)
+    assert others[1].text in first
+    assert others[2].text not in second
+
+
+def test_one_found_passage_reads_as_the_right_one_did() -> None:
+    passage = every_passage()[0]
+    assert teach.with_passages("Why?", [passage]) == teach.with_text(
+        "Why?", passage.source, f"{passage.heading}\n{passage.text}"
+    )
