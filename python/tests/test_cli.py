@@ -44,6 +44,18 @@ def run(monkeypatch: pytest.MonkeyPatch, *arguments: str) -> None:
     main()
 
 
+def test_ingest_keeps_its_columns_under_a_long_file_name(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for name in ["a.md", "a-page-with-a-very-long-file-name.md"]:
+        (tmp_path / name).write_text("# A\n\nOne.\n")
+    run(monkeypatch, "ingest", str(tmp_path))
+    first, second, *_ = capsys.readouterr().out.splitlines()
+    assert first.index("1 passage") == second.index("1 passage")
+
+
 def test_ingest_counts_passages_per_file(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

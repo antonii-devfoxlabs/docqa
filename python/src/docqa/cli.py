@@ -9168,6 +9168,8 @@ def run_command() -> None:
         for passage in passages:
             metas[passage.source] = passage.meta
             counts[passage.source] = counts.get(passage.source, 0) + 1
+        # A column is wide enough for the longest name.
+        width = max([26, *map(len, counts)])
         for source, count in counts.items():
             if status[source] == "unchanged":
                 continue  # the summary line counts these
@@ -9175,7 +9177,8 @@ def run_command() -> None:
             meta = metas[source]
             tags = f"{meta.date or 'no date':<10}  {meta.access:<6}"
             print(
-                f"{source:<26} {count:>2} {word:<8}  {tags}  {status[source]}"
+                f"{source:<{width}} {count:>2} {word:<8}  {tags}  "
+                f"{status[source]}"
             )
         files = "file" if len(counts) == 1 else "files"
         total = "passage" if len(passages) == 1 else "passages"
