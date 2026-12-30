@@ -3898,9 +3898,9 @@ prints what those defaults do, with a model that only keeps its prompts:
 | Step | Default of LlamaIndex 0.14 | On DocQA's documents |
 | --- | --- | --- |
 | Read | Every file in the folder | Staff files and `access.toml` too |
-| Cut | 1,024 tokens, overlap 200 | 10 of 17 pieces too long for E5 |
+| Cut | 1,024 tokens, overlap 200 | 10 of 17 chunks too long for E5 |
 | Embed | No `query: ` or `passage: ` | E5 never reads 3,297 of 10,916 tokens |
-| Find | 2 pieces | An outdated FAQ first |
+| Find | 2 chunks | An outdated FAQ first |
 | Ask | Its own prompt, with the file's path | No rule about dates, no "I don't know" |
 
 The path is text like any other, and it can change an answer. Asked how
@@ -3912,7 +3912,7 @@ December 2026).
 With `--top 10` the text no longer fits in one prompt, and one question
 costs three calls of the model. `--chosen` makes four of the choices by
 hand: only the files everyone may read, the file's name instead of its
-path, pieces of at most 300 of E5's tokens, and E5's two marks. DocQA
+path, chunks of at most 300 of E5's tokens, and E5's two marks. DocQA
 itself does not use a framework.
 
 ## Checks

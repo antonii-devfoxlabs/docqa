@@ -96,10 +96,10 @@ def chosen_index() -> VectorStoreIndex:
 
 def report(index: VectorStoreIndex, question: str, top: int | None) -> str:
     """One line for each step, then every prompt the model was sent."""
-    pieces = list(index.docstore.docs.values())
-    files = {piece.ref_doc_id for piece in pieces}
+    chunks = list(index.docstore.docs.values())
+    files = {chunk.ref_doc_id for chunk in chunks}
     counts = [
-        len(tokens(piece.get_content(MetadataMode.EMBED))) for piece in pieces
+        len(tokens(chunk.get_content(MetadataMode.EMBED))) for chunk in chunks
     ]
     long = [count for count in counts if count > LIMIT]
     unread = sum(count - LIMIT for count in long)
@@ -109,14 +109,14 @@ def report(index: VectorStoreIndex, question: str, top: int | None) -> str:
     found = engine.query(question).source_nodes
     lines = [
         f"read    {len(files)} files",
-        f"cut     {len(pieces)} pieces, {len(long)} of them too long",
+        f"cut     {len(chunks)} chunks, {len(long)} of them too long",
         f"embed   {sum(counts):,} tokens, {unread:,} of them never read",
-        f"find    {len(found)} pieces",
+        f"find    {len(found)} chunks",
     ]
-    for piece in found:
-        facts = piece.node.metadata
+    for chunk in found:
+        facts = chunk.node.metadata
         name = facts.get("file") or facts["file_name"]
-        lines.append(f"        {piece.score or 0:.3f} {name}")
+        lines.append(f"        {chunk.score or 0:.3f} {name}")
     lines.append(f"ask     the model, {len(model.prompts)} time(s)")
     return "\n".join([*lines, *(f"\n{text}" for text in model.prompts)])
 

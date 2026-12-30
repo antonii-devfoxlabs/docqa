@@ -38,16 +38,16 @@ def index_of(*sizes: int) -> Index:
 
 def test_report_counts_what_the_model_never_reads() -> None:
     lines = look_inside.report(index_of(100, 600), "mug?", None).split("\n")
-    # Two words of metadata stand in front of each piece: "file: 1.md".
+    # Two words of metadata stand in front of each chunk: "file: 1.md".
     assert lines[0] == "read    2 files"
-    assert lines[1] == "cut     2 pieces, 1 of them too long"
+    assert lines[1] == "cut     2 chunks, 1 of them too long"
     assert lines[2] == "embed   704 tokens, 90 of them never read"
 
 
-def test_two_pieces_unless_told_otherwise() -> None:
+def test_two_chunks_unless_told_otherwise() -> None:
     index = index_of(10, 10, 10, 10)
-    assert "find    2 pieces" in look_inside.report(index, "mug?", None)
-    assert "find    4 pieces" in look_inside.report(index, "mug?", 4)
+    assert "find    2 chunks" in look_inside.report(index, "mug?", None)
+    assert "find    4 chunks" in look_inside.report(index, "mug?", 4)
 
 
 def test_more_text_than_fits_asks_the_model_again() -> None:
