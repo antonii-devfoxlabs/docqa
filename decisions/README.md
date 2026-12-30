@@ -1,8 +1,8 @@
 # How we choose: framework, library or our own code
 
-We choose for each step of DocQA, never for the whole project. A step that
-holds the shop's own rules (who may read what, which page wins, when to say "I
-don't know") is our own code. For every other step we may borrow.
+We choose for each part of a step, never for the whole project. The shop's own
+rules (who may read what, which page counts when two disagree, when to say "I
+don't know") are our own code. For the rest of the step we may borrow.
 
 ## Four checks before we borrow
 
