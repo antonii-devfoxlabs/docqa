@@ -1,10 +1,90 @@
 # DocQA
 
-DocQA answers questions from a set of documents and says which document
-each answer came from. It is the project of AI Engineering, Level 2 (RAG,
-Evals and Data), on devfoxlabs: each module of the course adds one piece,
-and the tag `m01`, `m02`, … holds the code as it stood at the end of that
-module.
+DocQA answers questions from a set of documents and says which document each
+answer came from. When the documents do not answer a question, it says "I
+don't know".
+
+It is the project of AI Engineering, Level 2 (RAG, Evals and Data), on
+devfoxlabs. Each module of the course adds one piece, and the tag `m01`,
+`m02`, … holds the code as it stood at the end of that module.
+
+## What it does
+
+- **Reads** Markdown, HTML and PDF files, and knows who may read which file.
+- **Finds** three passages by meaning and sorts them with a second model. A
+  question in German finds an English page.
+- **Answers** with an open-weight model on your own computer. No key, and no
+  text leaves it. A hosted model of Anthropic, Google or OpenAI is one setting
+  away.
+- **Shows its sources**: a web page (`web/`) and an API (`python/`, described
+  in `openapi.json`).
+- **Measures itself**: `docqa release` scores it once on questions that nobody
+  worked with.
+
+## Start it
+
+You need [uv](https://docs.astral.sh/uv/), Node.js 24 or later, about 10 GB of
+free disk for the models and 16 GB of memory. The documents here belong to a
+bike hire shop, which was made up for the course (`final/README.md`).
+
+In one terminal:
+
+```bash
+cd python
+uv sync
+uv run docqa ingest ../final/documents
+cp ../web/.env.example ../web/.env.local
+echo "DOCQA_TOKEN=$(uv run docqa user add ana --documents ../final/documents)" \
+  >> ../web/.env.local
+uv run docqa serve --documents ../final/documents
+```
+
+In a second one:
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+Open `http://localhost:3000` and ask "How much is a town bike for a day?". The
+first question downloads the models and prepares the search: that can take 20
+minutes or more. The next ones take seconds.
+
+## Is it good enough?
+
+The final project's sealed questions were scored once, on 30 December 2026,
+with Qwen3 1.7B and the default search ([the report](final/report.md)):
+
+| Score | DocQA | Target | Keyword search |
+| --- | --- | --- | --- |
+| A right passage in the first three | 21 of 21 | 19 | 13 |
+| A right answer | 19 of 21 | 17 | 15 |
+| "I don't know" when there is no answer | 11 of 12 | 11 | not asked |
+| Answered from the newer page | 8 of 10 | 8 | not asked |
+
+A customer got a staff passage in 0 of 64 replies, and a deleted document
+answered in 0 of 10. `docqa release --rehearse` scores the open questions, as
+often as you like.
+
+## What it does not do
+
+- It can be wrong. The report says how often, for one small model. Open the
+  source before you act on an answer.
+- It is a program for one computer. The API speaks plain HTTP. Before it goes
+  on the internet, it needs HTTPS in front of it.
+- The web page has no login. It holds one token, so everybody who opens it
+  asks as the same user.
+- There are two kinds of readers, customers and staff. A document for one
+  person only is not possible.
+- One local model writes one answer at a time. Ten customers at once wait in a
+  queue.
+- It reads Markdown, HTML and PDF. It does not read Word files.
+
+## Reference
+
+The rest of this page has one section for each part, in the order in which the
+course built them.
 
 ## The documents
 
