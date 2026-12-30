@@ -4074,6 +4074,27 @@ uv run python trials/ask_parsed.py
 
 `decisions/document-parsers.md` says what we use, and when to look again.
 
+## What we borrow, and how we choose
+
+DocQA's own code does the steps that hold the shop's rules. The rest is
+borrowed: PyTorch, sentence-transformers, FastAPI, Next.js and more.
+
+```bash
+uv run python trials/what_we_borrow.py
+```
+
+counts it from `pyproject.toml`, `uv.lock` and the import lines in `src/`: the
+packages we name, everything they bring, how many of our files use each one,
+and every package that we import without naming it. `--where NAME` lists the
+files that use one package. `uv.lock` covers macOS, Windows and Linux, so one
+computer installs a few packages fewer than the script counts.
+
+`decisions/README.md` holds the four checks that a framework or a library
+passes before we use it, and a list of the decisions so far.
+`tests/test_decisions.py` checks that each record is complete, and
+`tests/test_what_we_borrow.py` that `pyproject.toml` names every package that
+`src/` imports.
+
 ## Checks
 
 ```bash

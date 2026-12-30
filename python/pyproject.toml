@@ -14,13 +14,16 @@ dependencies = [
     "pdfplumber>=0.11.11",
     "peft>=0.22.0",
     "pgvector>=0.5.1",
+    "pillow>=13.0.0",
     "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "scikit-learn>=1.10.0",
     "sentence-transformers>=6.3.0",
     "sqlglot>=30.41.0",
     "torch>=2.16.0",
     "torchvision>=0.29.2",
+    "transformers>=5.27.1",
     "uvicorn>=0.58.0",
 ]
 
