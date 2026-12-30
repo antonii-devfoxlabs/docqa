@@ -3614,8 +3614,8 @@ kept back; the settings were chosen by those questions, not by the test:
 | SmolLM2 360M tuned | 55 | 96 | 30 | 62 | 4 |
 | words, the number to beat | 61 | 121 | 25 | 88 | 8 |
 
-So no tuned model clearly beats the classifier of words, and DocQA keeps its
-prompted placer. Rank 2, 8 and 32 get 65, 65 and 66 of the 73; a rate of
+So no tuned model clearly beats the classifier of words, and DocQA kept its
+prompted placer until every placer was compared (below). Rank 2, 8 and 32 get 65, 65 and 66 of the 73; a rate of
 2e-5 gets 62 after six rounds, and 2e-3 its best 65 after the first.
 
 One mistake has a cause: all 14 examples without a question mark are for the
@@ -3712,7 +3712,7 @@ and 111 of the 131 and 33 and 28 of the 46; with the teacher's as
 well, 105 and 103, and 41 and 33. So the teacher helps the classifier
 of words with few examples and a weak student, changes little for a
 good student with 297 examples, and can harm one with 30. The placer
-stays as it was.
+stayed as it was until every placer was compared (below).
 
 ## Tuned search models: `docqa pairs`, `docqa tune-search`, `docqa tune-reranker`
 
