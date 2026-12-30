@@ -142,6 +142,14 @@ def test_a_judge_gives_the_file_its_name(model: str) -> None:
     assert compare_faithful.file_name("ragas", model) == "ragas-qwen3-4b.json"
 
 
+def test_the_default_judge_has_saved_claims() -> None:
+    claims = compare_faithful.claims_of(
+        SAVED, compare_faithful.JUDGE, "paint my name"
+    )
+    assert "DocQA: " in claims and "DeepEval: " in claims
+    assert "Ragas: " in claims
+
+
 def test_the_saved_scores_belong_to_the_saved_answers() -> None:
     answers = json.loads((SAVED / "answers.json").read_text("utf-8"))
     questions = [row["question"] for row in answers]

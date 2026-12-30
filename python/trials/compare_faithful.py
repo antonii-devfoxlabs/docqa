@@ -24,6 +24,7 @@ CASES = Path("../evals/questions.json")
 GRADES = Path("../evals/grades.json")
 SAVED = Path("../evals/libraries")
 ANSWERS = "answers.json"
+JUDGE = "qwen3-4b"
 # How many of the answers that the person passed go to the libraries.
 PASSED = 11
 HEAD = ["mean", " caught", "wrongly failed", "no score"]
@@ -239,8 +240,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--judge",
-        default="qwen3-8b",
-        help="whose verdicts --claims prints (default: qwen3-8b)",
+        default=JUDGE,
+        help=f"whose verdicts --claims prints (default: {JUDGE})",
     )
     options = parser.parse_args()
     gradings = chosen(load_gradings(GRADES))
@@ -264,7 +265,13 @@ def main() -> None:
         save(SAVED / file_name("docqa", model.name), rows)
         return
     if options.claims:
-        print(claims_of(SAVED, options.judge, options.claims))
+        found = claims_of(SAVED, options.judge, options.claims)
+        if not found:
+            raise SystemExit(
+                f"no saved question of {options.judge} has the words "
+                f"{options.claims!r}"
+            )
+        print(found)
         return
     person = {one.question: one.grades["faithful"] for one in gradings}
     print(table(SAVED, person, options.limit, options.strict))
