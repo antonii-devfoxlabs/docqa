@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -202,9 +203,16 @@ def test_the_rows_become_one_more_passage_dated_today() -> None:
     ],
 )
 def test_a_files_cases_tell_their_place(name: str, place: str) -> None:
-    found, questions = read_questions_of(REPOSITORY / "evals" / name)
-    assert found == place
-    assert questions
+    asked = read_questions_of(REPOSITORY / "evals" / name)
+    assert asked
+    assert {found for found, _ in asked} == {place}
+
+
+def test_a_case_may_name_its_own_place() -> None:
+    asked = read_questions_of(REPOSITORY / "evals" / "short.json")
+    assert Counter(place for place, _ in asked) == {TEXT: 28, TABLES: 18}
+    # A search, not a question: that is what the file is for.
+    assert not any("?" in question for _, question in asked)
 
 
 def test_every_case_needing_both_names_its_query_and_its_passages() -> None:

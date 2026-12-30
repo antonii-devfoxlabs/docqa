@@ -3,6 +3,7 @@ fine-tuned: one answer for everything, one rule, and two small classifiers
 that learn from the same examples in a second. A fine-tuned model that does
 not do better than these is not worth its training."""
 
+import random
 import re
 from typing import Any
 
@@ -11,7 +12,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 
 from docqa.examples import Example
-from docqa.where import TABLES, TEXT
+from docqa.where import PLACES, TABLES, TEXT
 
 # How hard the classifier's weights are held near zero: a higher number
 # holds them harder, a lower one lets every example pull further. Chosen on
@@ -68,3 +69,40 @@ def learn_vectors(
         [example.place for example in examples],
     )
     return model
+
+
+def some(examples: list[Example], count: int, seed: int) -> list[Example]:
+    """count of the examples, drawn at random, but at least one of every
+    place: a classifier cannot choose a place it has never seen."""
+    drawn = random.Random(seed).sample(examples, len(examples))
+    first = [
+        next(example for example in drawn if example.place == place)
+        for place in PLACES
+        if any(example.place == place for example in drawn)
+    ]
+    rest = [example for example in drawn if example not in first]
+    return (first + rest)[:count]
+
+
+def mean_right(
+    training: list[Example],
+    more: list[Example],
+    count: int,
+    draws: int,
+    asked: list[tuple[str, str]],
+) -> float:
+    """How many of the asked questions, each after its place, the
+    classifier of words gets right when it has only count examples of its
+    own and all of more: the mean over several draws, because a few
+    examples can be lucky ones."""
+    questions = [question for _, question in asked]
+    right = 0
+    for seed in range(draws):
+        model = learn_words(some(training, count, seed) + more)
+        right += sum(
+            chosen == place
+            for (place, _), chosen in zip(
+                asked, model.predict(questions), strict=True
+            )
+        )
+    return right / draws

@@ -6867,3 +6867,141 @@ def test_baseline_says_where_the_adapter_is_missing(
             "--adapter",
             str(tmp_path / "none"),
         )
+
+
+def with_teacher(
+    monkeypatch: pytest.MonkeyPatch, answer: Callable[[str], str]
+) -> None:
+    """A teacher that needs no server."""
+    monkeypatch.setattr(
+        "docqa.cli.teacher_at",
+        lambda url: (lambda prompt, tokens: answer(prompt), "big:Q4"),
+    )
+
+
+def counted(prompt: str) -> str:
+    """Tables for "How many", text for the rest."""
+    question = prompt.rsplit("Question: ", 1)[1]
+    return "Place: " + ("tables" if "How many" in question else "text")
+
+
+def test_exam_counts_the_teachers_right_answers_in_each_part(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    examples, _ = to_tune(monkeypatch, tmp_path)
+    stored = json.loads(examples.read_text())
+    stored[0]["place"] = "text"
+    write_set(examples, stored)
+    with_teacher(monkeypatch, counted)
+    run(monkeypatch, "exam", str(examples), "--each")
+    out = capsys.readouterr().out
+    assert "teacher: big:Q4, " in out
+    rows = {line[:13].strip(): line[13:].split() for line in out.splitlines()}
+    assert rows["all"][:2] == ["20", "19"]
+    parts = [rows["to learn from"], rows["kept back"]]
+    assert sum(int(part[0]) for part in parts) == 20
+    assert "  text -> tables  How many mugs, 0?" in out
+
+
+def test_write_saves_every_draft_and_mark_keeps_where_both_agree(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    vectors: dict[str, list[float]],
+) -> None:
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    (documents / "care.md").write_text("# Care\n\nWash a mug by hand.\n")
+    run(monkeypatch, "ingest", str(documents))
+    examples, _ = to_tune(monkeypatch, tmp_path)
+    drafts, more = tmp_path / "drafts.json", tmp_path / "more.json"
+    written = iter(range(1000))
+
+    # Whatever it is asked to write for, it writes "How many".
+    with_teacher(monkeypatch, lambda _: f"How many of {next(written)}?")
+    run(
+        monkeypatch,
+        "write",
+        str(examples),
+        "--documents",
+        str(documents),
+        "--out",
+        str(drafts),
+    )
+    assert "big:Q4 wrote " in capsys.readouterr().out
+    wanted = {row["wanted"] for row in json.loads(drafts.read_text())}
+    assert wanted == {"tables", "text", "both"}
+
+    with_teacher(monkeypatch, counted)
+    run(
+        monkeypatch,
+        "mark",
+        str(drafts),
+        "--examples",
+        str(examples),
+        "--test",
+        *placed_test(tmp_path),
+        "--out",
+        str(more),
+    )
+    out = capsys.readouterr().out
+    assert "marked by big:Q4" in out
+    rows = json.loads(drafts.read_text())
+    assert {row["place"] for row in rows} == {"tables"}
+    kept = [row for row in rows if row["decision"] == "kept"]
+    assert {row["wanted"] for row in kept} <= {"tables"}
+    assert [row["question"] for row in json.loads(more.read_text())] == [
+        row["question"] for row in kept
+    ]
+
+
+def test_more_examples_are_learned_and_never_from_a_kept_back_subject(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    examples, _ = to_tune(monkeypatch, tmp_path)
+    more = write_set(
+        tmp_path / "more.json", [an_example("mugs sold", "tables", "new")]
+    )
+    start = ["tune", str(examples), "--rounds", "1", "--more"]
+    run(monkeypatch, *start, str(more))
+    found = re.search(
+        r"(\d+) examples to learn from, (\d+) kept", capsys.readouterr().out
+    )
+    assert found is not None
+    assert int(found[1]) + int(found[2]) == 21
+
+    # Every subject of the examples, so one of them is kept back.
+    write_set(more, json.loads(examples.read_text()))
+    with pytest.raises(SystemExit, match="share a subject"):
+        run(monkeypatch, *start, str(more))
+
+
+def test_few_compares_a_few_examples_alone_and_with_more(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    examples, _ = to_tune(monkeypatch, tmp_path)
+    more = write_set(
+        tmp_path / "more.json", [an_example("mugs sold", "tables", "new")]
+    )
+    run(
+        monkeypatch,
+        "few",
+        str(examples),
+        "--more",
+        str(more),
+        "--test",
+        *placed_test(tmp_path),
+    )
+    out = capsys.readouterr().out
+    assert "alone and with 1 more" in out
+    assert "test, 2" in out
+    # Every size below what there is to learn from, then all of it.
+    sizes = [line.split()[0] for line in out.splitlines()[2:]]
+    assert sizes[0] == "15"
+    assert len(sizes) == 2

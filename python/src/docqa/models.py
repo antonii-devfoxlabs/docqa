@@ -208,6 +208,24 @@ MODELS = (
         1_484_916_736,
         copy_of="allenai/OLMo-2-0425-1B-Instruct",
     ),
+    OpenModel(
+        "Qwen/Qwen3-8B-GGUF",
+        "teacher (docqa write, docqa mark)",
+        "apache-2.0",
+        8_190_735_360,
+    ),
+    OpenModel(
+        "ibm-granite/granite-4.2-8b-GGUF",
+        "teacher (compared)",
+        "apache-2.0",
+        8_791_592_960,
+    ),
+    OpenModel(
+        "mistralai/Ministral-3-8B-Instruct-2512-GGUF",
+        "teacher (compared)",
+        "apache-2.0",
+        8_489_553_920,
+    ),
 )
 
 

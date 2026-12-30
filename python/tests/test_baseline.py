@@ -1,4 +1,10 @@
-from docqa.baseline import by_rule, learn_vectors, learn_words
+from docqa.baseline import (
+    by_rule,
+    learn_vectors,
+    learn_words,
+    mean_right,
+    some,
+)
 from docqa.examples import Example
 from docqa.where import BOTH, TABLES, TEXT
 
@@ -71,3 +77,22 @@ def test_balance_makes_a_rare_place_count() -> None:
     at = list(even.classes_).index(BOTH)
     assert even_odds[at] < 0.2
     assert 0.45 < balanced_odds[at] < 0.55
+
+
+def test_a_draw_has_every_place_and_is_the_same_for_the_same_seed() -> None:
+    examples = examples_of(TEXT, [f"text {n}" for n in range(50)])
+    examples += examples_of(TABLES, ["mugs"]) + examples_of(BOTH, ["and"])
+    for seed in range(10):
+        drawn = some(examples, 3, seed)
+        assert {example.place for example in drawn} == {TEXT, TABLES, BOTH}
+        assert drawn == some(examples, 3, seed)
+    assert len(some(examples, 20, 0)) == len(set(some(examples, 20, 0))) == 20
+
+
+def test_more_examples_help_whoever_has_few() -> None:
+    own = examples_of(TEXT, ["send a cup back"])
+    own += examples_of(TABLES, ["count of cups"])
+    more = examples_of(TEXT, ["may I wash glaze"])
+    more += examples_of(TABLES, ["average refund total"])
+    asked = [(TABLES, "total refund"), (TEXT, "wash glaze")]
+    assert mean_right(own, more, 2, 3, asked) == 2.0

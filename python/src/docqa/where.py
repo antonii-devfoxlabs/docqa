@@ -222,10 +222,11 @@ def table_passage(query: str, result: Result, today: date) -> Passage:
     return Passage(TABLE_SOURCE, "Order data", text, meta)
 
 
-def read_questions_of(path: Path) -> tuple[str, list[str]]:
-    """The place a file's questions belong in, and the questions. A case
-    with a reference query and labelled passages needs both places; a case
-    with a query only, the tables; any other, the text."""
+def read_questions_of(path: Path) -> list[tuple[str, str]]:
+    """Each question of a file, after the place it belongs in. A case may
+    name its place itself. If not, the file's first case tells for all: a
+    reference query and labelled passages need both places; a query only,
+    the tables; anything else, the text."""
     stored = json.loads(path.read_text(encoding="utf-8"))
     cases = stored["cases"] if isinstance(stored, dict) else stored
     first = cases[0] if cases else {}
@@ -235,4 +236,4 @@ def read_questions_of(path: Path) -> tuple[str, list[str]]:
         place = TABLES
     else:
         place = TEXT
-    return place, [case["question"] for case in cases]
+    return [(case.get("place", place), case["question"]) for case in cases]

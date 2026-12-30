@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
+from time import perf_counter
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
@@ -54,6 +55,7 @@ from docqa.database import (
 )
 from docqa.declines import LIKELY
 from docqa.decompose import SPLITTER
+from docqa.distill import TEACHERS
 from docqa.evaluate import (
     CUTOFFS,
     FOUND_TOP,
@@ -292,6 +294,7 @@ if TYPE_CHECKING:
     from peft import PeftModel
     from sentence_transformers import CrossEncoder, SentenceTransformer
 
+    from docqa.distill import Ask
     from docqa.examples import Example
     from docqa.review import Paired
     from docqa.runs import Moved, Run
@@ -5444,12 +5447,11 @@ def placed_questions(paths: list[Path]) -> list[tuple[str, str]]:
     asked: list[tuple[str, str]] = []
     for path in paths:
         try:
-            place, questions = read_questions_of(path)
+            asked += read_questions_of(path)
         except OSError as error:
             sys.exit(f"docqa: cannot read {path}: {error.strerror}")
         except ValueError, KeyError, TypeError:
             sys.exit(f"docqa: {path} is not a file of cases")
-        asked.extend((place, question) for question in questions)
     return asked
 
 
@@ -5530,6 +5532,41 @@ def read_examples(path: Path) -> list[Example]:
         sys.exit(f"docqa: {path} is not a file of examples")
 
 
+def split_examples(
+    options: argparse.Namespace,
+) -> tuple[list[Example], list[Example]]:
+    """The examples to learn from and the ones kept back."""
+    from docqa.examples import split
+
+    return split(read_examples(options.examples))
+
+
+def check_more(more: list[Example], held: list[Example]) -> None:
+    """Stop when one of the added examples is about a subject of the
+    questions kept back."""
+    from docqa.distill import shared_subjects
+
+    leaks = shared_subjects(more, held)
+    if leaks:
+        sys.exit(
+            f"docqa: {len(leaks)} of the examples share a subject with the"
+            f" questions kept back, such as: {leaks[0]}"
+        )
+
+
+def read_training(
+    options: argparse.Namespace,
+) -> tuple[list[Example], list[Example]]:
+    """The examples to learn from, with those of --more, and the ones kept
+    back, which --more never changes."""
+    training, held = split_examples(options)
+    if options.more:
+        more = read_examples(options.more)
+        check_more(more, held)
+        training = training + more
+    return training, held
+
+
 def check_examples(options: argparse.Namespace) -> None:
     """Count a file of examples by place and writer, then print what is
     wrong with them and which ones nearly copy a test question. Exit 1
@@ -5601,7 +5638,6 @@ def print_baselines(options: argparse.Namespace) -> None:
     how many each gets right and how it differs from the prompt."""
     from docqa.baseline import by_rule, learn_vectors, learn_words
     from docqa.embed import MODEL, embed_question, load_model
-    from docqa.examples import split
     from docqa.where import ORDER, TEXT, choose, place_scores
 
     # Asked first, so a wrong folder does not cost the wait below.
@@ -5614,7 +5650,7 @@ def print_baselines(options: argparse.Namespace) -> None:
             " train one with docqa tune --save"
         )
     test = placed_questions(options.test)
-    training, validation = split(read_examples(options.examples))
+    training, validation = read_training(options)
     if len({example.place for example in training}) < 2:
         sys.exit("docqa: the examples need at least two places")
     held = [(example.place, example.question) for example in validation]
@@ -5727,12 +5763,11 @@ def tune_placer(options: argparse.Namespace) -> None:
     # Imported here, so nothing else waits for PyTorch.
     from docqa import tune
     from docqa.context import load_generator
-    from docqa.examples import split
     from docqa.where import ORDER
 
     if options.rank < 1 or options.rounds < 1 or options.rate <= 0:
         sys.exit("docqa: --rank and --rounds start at 1, --rate above 0")
-    training, held = split(read_examples(options.examples))
+    training, held = read_training(options)
     if not training or not held:
         sys.exit("docqa: too few examples to keep some back")
     generator = load_generator(options.model)
@@ -5794,6 +5829,212 @@ def tune_placer(options: argparse.Namespace) -> None:
     if options.save:
         size = (options.save / "adapter_model.safetensors").stat().st_size
         print(f"saved: {options.save}, {size / 1e6:.1f} MB")
+
+
+# How many of the examples docqa few pretends to have, and how often it
+# draws them.
+FEW = (15, 30, 60, 120)
+DRAWS = 20
+
+
+def show_few(options: argparse.Namespace) -> None:
+    """Pretend there were only a few examples of our own, and print how
+    many questions the classifier of words gets right with them alone and
+    with --more as well."""
+    from docqa.baseline import mean_right
+
+    training, held = split_examples(options)
+    more = read_examples(options.more)
+    check_more(more, held)
+    parts = [
+        ("kept back", [(one.place, one.question) for one in held]),
+        ("test", placed_questions(options.test)),
+    ]
+    sizes = [size for size in FEW if size < len(training)]
+    rows = [
+        [
+            str(size),
+            *(
+                f"{mean_right(training, extra, size, draws, asked):.0f}"
+                for _, asked in parts
+                for extra in ([], more)
+            ),
+        ]
+        for size, draws in [
+            *((size, DRAWS) for size in sizes),
+            (len(training), 1),
+        ]
+    ]
+    print(
+        f"right answers, the mean of {DRAWS} draws,"
+        f" alone and with {len(more)} more"
+    )
+    head = [
+        title
+        for name, asked in parts
+        for title in (f"{name}, {len(asked)}", "with more")
+    ]
+    print_table(["own examples", *head], rows)
+
+
+def teacher_at(url: str) -> tuple[Ask, str]:
+    """A way to ask the model a server runs, and the model's name."""
+    client, model = open_server(url)
+    return (
+        lambda prompt, tokens: ask_server(client, model, prompt, tokens),
+        model.label,
+    )
+
+
+def examine_teacher(options: argparse.Namespace) -> None:
+    """Let the teacher place questions whose places a person knows, and
+    print how many it gets right in the part a small model learns from and
+    in the part kept back."""
+    from docqa.distill import mark
+    from docqa.examples import split
+    from docqa.where import ORDER
+
+    learning, held = split(read_examples(options.examples))
+    asked = learning + held
+    ask, name = teacher_at(options.server)
+    start = perf_counter()
+    try:
+        places = mark(ask, [example.question for example in asked])
+    except ServerError as error:
+        sys.exit(f"docqa: {error}")
+    seconds = perf_counter() - start
+    given = dict(zip(asked, places, strict=True))
+    rows = []
+    for part, examples in [
+        ("to learn from", learning),
+        ("kept back", held),
+        ("all", asked),
+    ]:
+        right = [one for one in examples if given[one] == one.place]
+        rows.append(
+            [part, str(len(examples)), str(len(right))]
+            + [
+                f"{sum(one.place == place for one in right)} of"
+                f" {sum(one.place == place for one in examples)}"
+                for place in ORDER
+            ]
+        )
+    print(f"teacher: {name}, {seconds / len(asked):.2f} s a question")
+    print_table(["", "questions", "right", *ORDER], rows)
+    if options.each:
+        print()
+        for example in asked:
+            if given[example] != example.place:
+                print(
+                    f"  {example.place} -> {given[example] or 'none'}  "
+                    f"{example.question}"
+                )
+
+
+def write_with_teacher(options: argparse.Namespace) -> None:
+    """Let the teacher write new questions for the three places, about
+    every subject but those of the questions kept back, and save them all:
+    nothing has looked at them yet."""
+    from docqa.distill import draft_rows, save_lines, write_drafts
+    from docqa.examples import split
+    from docqa.where import ORDER
+
+    _, held = split(read_examples(options.examples))
+    entries = load_store(store_path(options.documents))
+    passages, _ = without_duplicates(stored_passages(entries))
+    ask, name = teacher_at(options.server)
+    start = perf_counter()
+    try:
+        drafts = write_drafts(
+            ask, name, passages, {example.group for example in held}
+        )
+    except ServerError as error:
+        sys.exit(f"docqa: {error}")
+    save_lines(options.out, draft_rows(drafts))
+    print(
+        f"{name} wrote {len(drafts)} questions in"
+        f" {perf_counter() - start:.0f} s"
+    )
+    counts = [
+        str(sum(draft.wanted == place for draft in drafts)) for place in ORDER
+    ]
+    print_table(["asked for", *ORDER], [["questions", *counts]])
+    print(f"saved: {options.out}")
+
+
+def mark_drafts(options: argparse.Namespace) -> None:
+    """Let a model that is not told what each draft was written for give it
+    its place, and keep the drafts where the two agree, unless they repeat
+    an example or nearly copy a question used for checking."""
+    from docqa.distill import (
+        COPY,
+        DISAGREE,
+        KEPT,
+        REPEAT,
+        decide,
+        learned,
+        load_drafts,
+        mark,
+        marked_rows,
+        save_lines,
+    )
+    from docqa.embed import GRANITE, embed_question, load_model
+    from docqa.examples import Example, copies_of, split
+    from docqa.where import ORDER
+
+    try:
+        drafts = load_drafts(options.drafts)
+    except OSError as error:
+        sys.exit(f"docqa: cannot read {options.drafts}: {error.strerror}")
+    except ValueError, KeyError, TypeError:
+        sys.exit(f"docqa: {options.drafts} is not a file of drafts")
+    examples = read_examples(options.examples)
+    _, held = split(examples)
+    checking = [question for _, question in placed_questions(options.test)]
+    checking += [example.question for example in held]
+    ask, name = teacher_at(options.server)
+    try:
+        places = mark(ask, [draft.question for draft in drafts])
+    except ServerError as error:
+        sys.exit(f"docqa: {error}")
+    # Granite, whatever model search uses: the limits were set with it.
+    model = load_model(GRANITE)
+    vectors = {
+        question: embed_question(model, question)
+        for question in dict.fromkeys(
+            [draft.question for draft in drafts] + checking
+        )
+    }
+    copies = copies_of(
+        [
+            Example(draft.question, draft.wanted, draft.group, draft.writer)
+            for draft in drafts
+        ],
+        checking,
+        vectors,
+    )
+    decisions = decide(
+        drafts,
+        places,
+        {example.question.casefold().strip() for example in examples},
+        {copy.example.question for copy in copies},
+    )
+    rows = marked_rows(drafts, places, decisions)
+    save_lines(options.drafts, rows)
+    save_lines(options.out, learned(rows))
+    print(f"marked by {name}")
+    table = []
+    for decision in (KEPT, REPEAT, DISAGREE, COPY):
+        counts = [
+            sum(
+                draft.wanted == place and decided == decision
+                for draft, decided in zip(drafts, decisions, strict=True)
+            )
+            for place in ORDER
+        ]
+        table.append([decision, *map(str, counts), str(sum(counts))])
+    print_table(["asked for", *ORDER, "all"], table)
+    print(f"saved: {options.out}")
 
 
 def one_line(result: Result) -> str:
@@ -7440,6 +7681,12 @@ def run_command() -> None:
             required=True,
             help="case files no example may copy, as docqa places reads them",
         )
+    baseline_command.add_argument(
+        "--more",
+        type=Path,
+        help="more examples to learn from, such as a teacher's; none of "
+        "them may share a subject with a question kept back",
+    )
     examples_command.add_argument(
         "--each", action="store_true", help="print every near-copy, too"
     )
@@ -7477,6 +7724,12 @@ def run_command() -> None:
         "examples", type=Path, help="the file of examples"
     )
     tune_command.add_argument(
+        "--more",
+        type=Path,
+        help="more examples to learn from, such as a teacher's; none of "
+        "them may share a subject with a question kept back",
+    )
+    tune_command.add_argument(
         "--model",
         default=PUPILS[0],
         help=f"the model to train (default: {PUPILS[0]})",
@@ -7512,6 +7765,88 @@ def run_command() -> None:
         help="the folder for the adapter of the best round; without it, "
         "nothing is kept",
     )
+    few_command = commands.add_parser(
+        "few",
+        help="show what more examples are worth to someone who has only a "
+        "few of their own, with the classifier of words",
+    )
+    few_command.add_argument(
+        "examples", type=Path, help="the file of examples"
+    )
+    few_command.add_argument(
+        "--more",
+        type=Path,
+        required=True,
+        help="the examples to add, such as a teacher's",
+    )
+    few_command.add_argument(
+        "--test",
+        type=Path,
+        nargs="+",
+        required=True,
+        help="case files to decide the place of, as docqa places reads them",
+    )
+    exam_command = commands.add_parser(
+        "exam",
+        help="ask a big model where questions with a known place are "
+        "answered, before it teaches a small one",
+    )
+    exam_command.add_argument(
+        "--each", action="store_true", help="print every wrong answer, too"
+    )
+    write_command = commands.add_parser(
+        "write",
+        help="let a big model write new questions for the three places",
+    )
+    write_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder, already ingested "
+        "(default: ../documents)",
+    )
+    mark_command = commands.add_parser(
+        "mark",
+        help="let a big model place the written questions without knowing "
+        "what they were written for, and keep those where both agree",
+    )
+    mark_command.add_argument(
+        "drafts",
+        type=Path,
+        help="the file docqa write saved; each draft gets its place and "
+        "what was decided",
+    )
+    mark_command.add_argument(
+        "--test",
+        type=Path,
+        nargs="+",
+        required=True,
+        help="case files no draft may copy, as docqa places reads them",
+    )
+    mark_command.add_argument(
+        "--examples",
+        type=Path,
+        required=True,
+        help="the file of examples whose places a person checked",
+    )
+    for command in (exam_command, write_command):
+        command.add_argument(
+            "examples",
+            type=Path,
+            help="the file of examples whose places a person checked",
+        )
+    for command in (exam_command, write_command, mark_command):
+        command.add_argument(
+            "--server",
+            metavar="URL",
+            default=SERVER,
+            help="where the server that runs the big model listens, such as "
+            f"llama.cpp's with {TEACHERS[0]} (default: {SERVER})",
+        )
+    for command in (write_command, mark_command):
+        command.add_argument(
+            "--out", type=Path, required=True, help="the file to save"
+        )
     routes_command = commands.add_parser(
         "routes",
         help="route the cases and the questions with no answer, and print "
@@ -8083,6 +8418,22 @@ def run_command() -> None:
 
     if options.command == "tune":
         tune_placer(options)
+        return
+
+    if options.command == "few":
+        show_few(options)
+        return
+
+    if options.command == "exam":
+        examine_teacher(options)
+        return
+
+    if options.command == "write":
+        write_with_teacher(options)
+        return
+
+    if options.command == "mark":
+        mark_drafts(options)
         return
 
     if options.command == "baseline":
