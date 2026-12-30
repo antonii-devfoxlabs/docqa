@@ -3903,6 +3903,12 @@ prints what those defaults do, with a model that only keeps its prompts:
 | Find | 2 pieces | An outdated FAQ first |
 | Ask | Its own prompt, with the file's path | No rule about dates, no "I don't know" |
 
+The path is text like any other, and it can change an answer. Asked how
+long a mug can be sent back, with the project in 11 different folders,
+Qwen3 1.7B said 60 days nine times, which is right, and 10 working days
+twice. Granite 4.0 1B always said 60 days, and OLMo 2 1B always 30 (30
+December 2026).
+
 With `--top 10` the text no longer fits in one prompt, and one question
 costs three calls of the model. `--chosen` makes four of the choices by
 hand: only the files everyone may read, the file's name instead of its
