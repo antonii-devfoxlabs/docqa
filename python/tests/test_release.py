@@ -29,6 +29,7 @@ from docqa.release import (
     most_asked,
     report,
     run_release,
+    serving,
     verdicts,
 )
 from docqa.store import refresh, store_path
@@ -182,6 +183,25 @@ def test_a_release_sees_an_old_answer_kept_after_a_deletion(
 def test_a_rule_that_could_not_fail_is_not_kept() -> None:
     assert Rule(replies=6, broken=0, control=4).kept()
     assert not Rule(replies=6, broken=0, control=0).kept()
+
+
+def test_a_release_keeps_the_context_lines_it_wrote(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """They took a small model many minutes, and the copy they were written
+    in is deleted at the end."""
+
+    def writing(folder: Path, models: Any = None) -> Any:
+        lines = folder / ".docqa" / "contexts" / "small-model.json"
+        lines.parent.mkdir(parents=True)
+        lines.write_text("{}", encoding="utf-8")
+        return serving(folder, models)
+
+    monkeypatch.setattr("docqa.release.serving", writing)
+    run_release(project, MODEL, True, Answers())
+    kept = project / DOCUMENTS / ".docqa" / "contexts" / "small-model.json"
+    assert kept.read_text(encoding="utf-8") == "{}"
+    assert not (project / DOCUMENTS / ".docqa" / "users.json").exists()
 
 
 def test_a_rehearsal_asks_only_the_open_questions(project: Path) -> None:

@@ -257,6 +257,17 @@ def most_asked(cases: list[Case]) -> str:
     return max(sorted(counts), key=lambda name: counts[name])
 
 
+def keep_lines(copy: Path, documents: Path) -> None:
+    """Save the context lines written for the copy beside the project's own
+    documents. A small model needs many minutes for them, and the next run
+    and `docqa serve` can use them again."""
+    lines = copy / ".docqa" / "contexts"
+    if lines.is_dir():
+        shutil.copytree(
+            lines, documents / ".docqa" / "contexts", dirs_exist_ok=True
+        )
+
+
 def run_release(
     folder: Path,
     model: str,
@@ -306,6 +317,10 @@ def run_release(
                 say(f"questions: {number} of {len(cases)}")
                 reply = asked(case)
                 score_case(release, case, reply, asked(case, BASELINE))
+                if number == 1:
+                    # The first search wrote them all; a run that is
+                    # stopped after it does not lose them.
+                    keep_lines(documents, folder / DOCUMENTS)
                 if rehearse and not right(reply.answer, case):
                     release.wrong.append(case.question)
             for number, case in enumerate(unanswerable, start=1):
