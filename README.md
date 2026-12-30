@@ -4142,7 +4142,7 @@ Two more rules have no share, because one failure is too many: a customer
 never gets a staff passage, and a deleted document never answers.
 
 `--seal` writes the fingerprints of the three files nobody opens again into
-`targets.json`, once. From then on `docqa targets` exits 1 when one of them
+`targets.json`, once, and only when the plan has no other fault. From then on `docqa targets` exits 1 when one of them
 has changed. It counts their questions and never searches or prints one.
 
 ## Checks

@@ -4774,9 +4774,6 @@ def check_targets(options: argparse.Namespace) -> None:
         if targets.sealed:
             sys.exit(f"docqa: {path} is sealed already")
         targets.sealed = now
-        path.write_text(
-            targets.model_dump_json(indent=2) + "\n", encoding="utf-8"
-        )
     documents = folder / DOCUMENTS
     passages = read_store(documents)
     counts[DOCUMENTS] = len({passage.source for passage in passages})
@@ -4817,7 +4814,15 @@ def check_targets(options: argparse.Namespace) -> None:
     for fault in found:
         print(f"docqa: {fault}", file=sys.stderr)
     if found:
+        # A seal closes the files for good, so a plan that still has to
+        # change is not sealed.
+        if options.seal:
+            print("docqa: nothing is sealed yet", file=sys.stderr)
         sys.exit(1)
+    if options.seal:
+        path.write_text(
+            targets.model_dump_json(indent=2) + "\n", encoding="utf-8"
+        )
     print("the plan is ready")
 
 

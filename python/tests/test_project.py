@@ -171,6 +171,21 @@ def test_targets_seals_once_and_says_the_plan_is_ready(
         run(monkeypatch, "targets", str(project), "--seal")
 
 
+def test_a_plan_with_a_fault_is_not_sealed(
+    monkeypatch: pytest.MonkeyPatch,
+    project: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    write_targets(project, right=0.5)
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "targets", str(project), "--seal")
+    assert "nothing is sealed yet" in capsys.readouterr().err
+    # The reader repairs the target, and the seal still works.
+    assert "sealed" not in (project / TARGETS).read_text(encoding="utf-8")
+    write_targets(project)
+    run(monkeypatch, "targets", str(project), "--seal")
+
+
 def test_a_seal_holds_with_the_line_ends_of_windows(project: Path) -> None:
     before = seals(project)
     held = project / HELD_OUT
