@@ -23,8 +23,9 @@ TUNED = "tuned"
 PLACERS = (PROMPT, EXAMPLES, WORDS, TUNED)
 
 # How many labelled questions the prompt gets. On the 73 questions kept
-# back, Qwen3 1.7B got 46 right with none, 52 with 4, 53 with 8 and 40
-# with 16; Granite 4.2 3B 50, 54, 54 and 51. Fewer are read faster.
+# back, the likeliest place was right 46 times with none, 52 with 4, 53
+# with 8 and 40 with 16 for Qwen3 1.7B, and 50, 54, 54 and 51 times for
+# Granite 4.2 3B. Fewer are read faster.
 SHOWN = 4
 
 # Where docqa ask finds the examples and the adapter.

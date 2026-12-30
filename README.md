@@ -3831,9 +3831,9 @@ learns has the same 994 examples:
 | --- | --- | --- | --- |
 | always the text | 89 / 0 / 42 | 28 / 0 / 18 | 41 / 0 / 51 |
 | Qwen3 0.6B, not trained | 69 / 21 / 41 | 26 / 2 / 18 | 38 / 9 / 45 |
-| prompt, Qwen3 1.7B | 109 / 11 / 11 | 33 / 2 / 11 | 55 / 3 / 34 |
+| prompt, Qwen3 1.7B | 109 / 12 / 10 | 33 / 2 / 11 | 55 / 3 / 34 |
 | examples, Qwen3 1.7B | 102 / 17 / 12 | 37 / 5 / 4 | 64 / 8 / 20 |
-| examples, Granite 4.2 3B | 104 / 22 / 5 | 36 / 6 / 4 | 77 / 10 / 5 |
+| examples, Granite 4.2 3B | 104 / 23 / 4 | 36 / 7 / 3 | 76 / 11 / 5 |
 | words | 122 / 6 / 3 | 44 / 0 / 2 | 75 / 2 / 15 |
 | tuned Qwen3 0.6B, seed 0 | 118 / 7 / 6 | 41 / 0 / 5 | 76 / 0 / 16 |
 | seed 1 | 123 / 3 / 5 | 43 / 0 / 3 | 74 / 0 / 18 |
@@ -3848,9 +3848,9 @@ instead / wrong of the 92:
 | Model | Prompt | Four examples |
 | --- | --- | --- |
 | OLMo 2 1B | 28 / 39 / 25 | 48 / 19 / 25 |
-| Granite 4.0 1B | 27 / 62 / 3 | 33 / 44 / 15 |
+| Granite 4.0 1B | 25 / 64 / 3 | 30 / 50 / 12 |
 | Qwen3 1.7B | 55 / 3 / 34 | 64 / 8 / 20 |
-| Granite 4.2 3B | 56 / 22 / 14 | 77 / 10 / 5 |
+| Granite 4.2 3B | 56 / 24 / 12 | 76 / 11 / 5 |
 | Qwen3 4B | 69 / 20 / 3 | not run |
 
 Two ways that must agree, of the 92 (examples with Granite 4.2 3B):
@@ -3858,8 +3858,8 @@ Two ways that must agree, of the 92 (examples with Granite 4.2 3B):
 | Pair | Right | Both instead | Wrong |
 | --- | --- | --- | --- |
 | words + tuned, seeds 0, 1, 2 | 71, 70, 69 | 12, 14, 19 | 9, 8, 4 |
-| examples + tuned, seeds 0, 1, 2 | 74, 72, 71 | 17, 18, 19 | 1, 2, 2 |
-| examples + words | 71 | 20 | 1 |
+| examples + tuned, seeds 0, 1, 2 | 73, 71, 70 | 18, 19, 20 | 1, 2, 2 |
+| examples + words | 70 | 21 | 1 |
 
 One question takes the words less than a millisecond, the tuned model 0.2 s
 on the processor, the prompt 0.3 s with Qwen3 1.7B, and four examples 0.4 s,
