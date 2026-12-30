@@ -45,6 +45,11 @@ strict = true
 module = ["sklearn.*"]
 ignore_missing_imports = true
 
+# Nor does this part of LlamaIndex, which only the trials use.
+[[tool.mypy.overrides]]
+module = ["llama_index.embeddings.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
@@ -67,4 +72,10 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.5",
     "types-jsonschema>=4.26.0.20261224",
+]
+# Libraries that DocQA only tries out: uv sync leaves them out, and
+# uv run --group trials installs them. See trials/.
+trials = [
+    "llama-index-core>=0.14.26",
+    "llama-index-embeddings-huggingface>=0.9.0",
 ]
