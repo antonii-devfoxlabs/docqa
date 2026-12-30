@@ -1,6 +1,6 @@
 """Which packages does DocQA borrow, how many of our files use each one, and
 what does each one bring with it? Nothing is imported or run: the answers come
-from pyproject.toml, uv.lock and the import lines in src/.
+from uv.lock and the import lines in src/.
 
     uv run python trials/what_we_borrow.py
 

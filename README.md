@@ -4083,7 +4083,7 @@ borrowed: PyTorch, sentence-transformers, FastAPI, Next.js and more.
 uv run python trials/what_we_borrow.py
 ```
 
-counts it from `pyproject.toml`, `uv.lock` and the import lines in `src/`: the
+counts it from `uv.lock` and the import lines in `src/`: the
 packages we name, everything they bring, how many of our files use each one,
 and every package that we import without naming it. `--where NAME` lists the
 files that use one package. `uv.lock` covers macOS, Windows and Linux, so one
