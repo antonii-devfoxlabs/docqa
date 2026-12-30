@@ -39,6 +39,18 @@ echo "DOCQA_TOKEN=$(uv run docqa user add ana --documents ../final/documents)" \
 uv run docqa serve --documents ../final/documents
 ```
 
+The same in PowerShell on Windows:
+
+```powershell
+cd python
+uv sync
+uv run docqa ingest ..\final\documents
+Copy-Item ..\web\.env.example ..\web\.env.local
+$token = uv run docqa user add ana --documents ..\final\documents
+"DOCQA_TOKEN=$token" | Add-Content ..\web\.env.local
+uv run docqa serve --documents ..\final\documents
+```
+
 In a second one:
 
 ```bash
@@ -4238,7 +4250,7 @@ web page does. `--model` names the model that answers. Then it tries to break
 the two rules that allow no failure:
 
 - **Access.** Staff ask the staff's questions, then a customer asks the same
-  ones. No reply to a customer, to these or any other question of the run,
+  ones. No reply to a customer, to these or to any question that is scored,
   may name or quote a staff file.
 - **Deletion.** A customer asks about one document, the document is deleted,
   staff start an ingest, and the customer asks again. No reply may name or

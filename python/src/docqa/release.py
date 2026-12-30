@@ -279,6 +279,9 @@ def run_release(
     the rehearsal asks them alone; without it, the sealed files are asked.
     Both runs then try to break the two rules with open questions."""
     open_cases = load_cases(folder / QUESTIONS)
+    # Refuse now, not after the sealed questions, when no document can be
+    # deleted for the test of the second rule.
+    most_asked(open_cases)
     cases = open_cases if rehearse else load_cases(folder / HELD_OUT)
     unanswerable = [] if rehearse else load_unanswerable(folder / NO_ANSWER)
     conflicts = [] if rehearse else load_cases(folder / CONFLICTS)

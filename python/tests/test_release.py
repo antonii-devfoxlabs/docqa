@@ -24,6 +24,7 @@ from docqa.project import (
 from docqa.release import (
     REPORT,
     Release,
+    ReleaseError,
     Rule,
     Score,
     most_asked,
@@ -183,6 +184,22 @@ def test_a_release_sees_an_old_answer_kept_after_a_deletion(
 def test_a_rule_that_could_not_fail_is_not_kept() -> None:
     assert Rule(replies=6, broken=0, control=4).kept()
     assert not Rule(replies=6, broken=0, control=0).kept()
+
+
+def test_a_release_with_nothing_to_delete_asks_no_sealed_question(
+    project: Path,
+) -> None:
+    """The deletion test comes last. Found out there, the sealed files would
+    be used up and no report written."""
+    cases = json.loads((project / QUESTIONS).read_text(encoding="utf-8"))
+    write_items(
+        project / QUESTIONS,
+        [case for case in cases if case.get("reader") == "staff"],
+    )
+    models = Answers()
+    with pytest.raises(ReleaseError, match="no customer question"):
+        run_release(project, MODEL, False, models)
+    assert models.contexts == []
 
 
 def test_a_release_keeps_the_context_lines_it_wrote(
