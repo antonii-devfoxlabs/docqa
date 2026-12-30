@@ -3915,6 +3915,36 @@ hand: only the files everyone may read, the file's name instead of its
 path, chunks of at most 300 of E5's tokens, and E5's two marks. DocQA
 itself does not use a framework.
 
+### The search step, built twice
+
+```bash
+uv run --group trials python trials/rebuild_search.py \
+  --children --take 60 --rerank
+```
+
+searches the 225 tuning questions with DocQA's own search and with
+LlamaIndex, and prints both scores. Both get the same passages, E5 and the
+same reranker, so only the search step differs. The access rule is a filter
+in LlamaIndex, applied before the search. On 30 December 2026:
+
+| Options | Found, DocQA 223 | What it is |
+| --- | --- | --- |
+| none | 205 | Whole passages, LlamaIndex's default of 2 |
+| `--take 10` | 214 | The same, ten taken |
+| `--children --take 30 --rerank` | 222 | DocQA's own steps |
+| `--children --take 60 --rerank` | 223 | The same, twice as many taken |
+| `--take 30 --rerank` | 223 | Whole passages, no context lines |
+
+`--take` is LlamaIndex's `similarity_top_k`. It counts chunks, and several
+chunks can lead to one passage: 30 chunks are 25 passages on average, and 16
+at least. DocQA counts passages. That is the one question lost at 30.
+`--changed` names the questions that differ. `--own-chunks` lets LlamaIndex
+cut the files itself: its chunks have no headings, so the labels find none
+of them.
+
+DocQA keeps its own search. `decisions/search-step.md` says why, and when to
+look again.
+
 ## Checks
 
 ```bash
@@ -3924,14 +3954,14 @@ uv run --group trials mypy src tests trials
 uv run pytest
 ```
 
-The tests in `tests/test_trials.py` need the `trials` group and are skipped
-without it. The tests never call a model, so they need no API key; the
-embedding tests use a stand-in model, so they download nothing. Ingest
-scores the transcript's gaps with Granite; the tests read the scores it
-gave from `tests/talk_scores.json` instead. Record them again with
-`uv run python tests/record_scores.py` when the transcript, `GRANITE` or
-`WINDOW` changes. The tests in `tests/test_database.py` and
-`tests/test_sql.py` need the database of `compose.yaml` and are skipped
-when it is not running; each works in a schema of its own and drops it,
-so your own tables are never touched. GitHub Actions runs the same checks on every push, with the same
-database.
+The tests in `tests/test_trials.py` and `tests/test_rebuild_search.py` need
+the `trials` group and are skipped without it. The tests never call a model,
+so they need no API key; the embedding tests use a stand-in model, so they
+download nothing. Ingest scores the transcript's gaps with Granite; the
+tests read the scores it gave from `tests/talk_scores.json` instead. Record
+them again with `uv run python tests/record_scores.py` when the transcript,
+`GRANITE` or `WINDOW` changes. The tests in `tests/test_database.py` and
+`tests/test_sql.py` need the database of `compose.yaml` and are skipped when
+it is not running; each works in a schema of its own and drops it, so your
+own tables are never touched. GitHub Actions runs the same checks on every
+push, with the same database.
