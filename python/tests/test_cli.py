@@ -50,7 +50,7 @@ def test_ingest_keeps_its_columns_under_a_long_file_name(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     for name in ["a.md", "a-page-with-a-very-long-file-name.md"]:
-        (tmp_path / name).write_text("# A\n\nOne.\n")
+        (tmp_path / name).write_text(f"# A\n\nFrom {name}.\n")
     run(monkeypatch, "ingest", str(tmp_path))
     first, second, *_ = capsys.readouterr().out.splitlines()
     assert first.index("1 passage") == second.index("1 passage")
