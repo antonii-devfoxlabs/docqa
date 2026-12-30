@@ -33,9 +33,11 @@ RERANK_DEPTH = 30
 SCORES_VERSION = 1
 
 
-def load_reranker(name: str = RERANKER) -> CrossEncoder:
+def load_reranker(
+    name: str = RERANKER, device: str | None = None
+) -> CrossEncoder:
     """The reranker called name, from the download cache after the first
-    time."""
+    time. It runs on the fastest part of the computer, or on device."""
     # Imported here, so a search by words never waits for PyTorch.
     from sentence_transformers import CrossEncoder
 
@@ -43,7 +45,7 @@ def load_reranker(name: str = RERANKER) -> CrossEncoder:
     # scores do not change in their last digits from one computer to
     # the next.
     model: CrossEncoder = CrossEncoder(
-        name, model_kwargs={"dtype": "float32"}
+        name, model_kwargs={"dtype": "float32"}, device=device
     )
     return model
 

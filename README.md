@@ -3051,11 +3051,12 @@ npm run build
 
 ## Open models: licences, sizes, quality
 
-DocQA uses 29 open-weight models: the ones that answer, judge,
+DocQA uses 31 open-weight models: the ones that answer, judge,
 embed, rerank, describe pictures and search pages, the one the web
 page suggests questions with, two it measured answers with, two it
-compares fine-tuning with, three GGUF copies an inference server runs
-(see "A model server"), and three teachers for the placer.
+compares fine-tuning with, two small rerankers it trains, three GGUF
+copies an inference server runs (see "A model server"), and three
+teachers for the placer.
 `python/src/docqa/models.py` lists each of them with its role, the
 licence tag its Hugging Face card gives and the number of weights in
 its files, checked on 28 to 30 December 2026.
@@ -3691,6 +3692,87 @@ well, 105 and 103, and 41 and 33. So the teacher helps the classifier
 of words with few examples and a weak student, changes little for a
 good student with 297 examples, and can harm one with 30. The placer
 stays as it was.
+
+## Tuned search models: `docqa pairs`, `docqa tune-search`, `docqa tune-reranker`
+
+```bash
+uv run docqa pairs ../training/search_pairs.json --each
+uv run docqa tune-search ../training/search_pairs.json --cases ../evals/questions.json ../evals/synthetic.json
+uv run docqa tune-search ../training/search_pairs.json --cases ../evals/questions.json ../evals/synthetic.json --model intfloat/multilingual-e5-small --rate 2e-5 --scale 100
+uv run docqa tune-reranker ../training/search_pairs.json --cases ../evals/questions.json ../evals/synthetic.json
+```
+
+Both models of search can learn from DocQA's own documents. The examples are
+pairs: a question and the passage that answers it. `docqa write` made them
+already, because the teacher writes each question about a passage.
+
+- `docqa pairs --make DRAFTS --test CASES…` turns the drafts into
+  `training/search_pairs.json`: 397 questions, without the ones about a
+  heading several passages share, repeats and near-copies of a test question.
+  bge-reranker-v2-m3 scores each question with its own passage and with E5's
+  first ten.
+- Without `--make`, `docqa pairs` loads no model and prints what those scores
+  say: for 96 questions the own passage does not answer (under 0.1), and 118
+  of the other 301 are answered by another passage, too (over 0.5). A person
+  who read 40 of the 96 would have kept 12.
+- `docqa tune-search` trains every weight of an embedding model with in-batch
+  negatives: a question's own passage should be nearer than the passages of
+  the other 31 questions in its batch. A passage that answers the question too
+  is left out of the comparison. It trains on the processor: 12 s a round for
+  Granite and 25 s for E5 on an M2 Pro.
+- `docqa tune-reranker` trains a small reranker on each question with its own
+  passage and the five others E5 puts nearest, by labels (1 and 0) or by the
+  big reranker's scores (`--by scores`).
+
+Both commands print how search finds the cases before and after every round.
+`new` counts the cases about passages with no question among the pairs. `old
+passage vectors` asks the trained model for the question only: after training,
+every passage needs a new vector.
+
+Found in the first three, of the 225 tuning cases, after two rounds, seeds 0,
+1 and 2 (30 December 2026):
+
+| Embedding model | Not trained | 301 checked pairs | All 397 |
+| --- | --- | --- | --- |
+| Granite 107M | 202 | 210, 211, 210 | 211, 212, 212 |
+| MiniLM (English) | 206 | 213, 209, 213 | not run |
+| E5 (`--rate 2e-5 --scale 100`) | 214 | 214, 216, 216 | 215, 217, 219 |
+
+On the 40 cases nothing was tuned on (`held_out.json`, `several.json`),
+Granite goes from 37 to 37, 38 and 38, and E5 from 40 to 39 with every seed.
+So training helps the weaker model, and an untrained E5 is still better than a
+trained Granite.
+
+E5 needs its own `--scale`: its card says it was trained with a temperature of
+0.01, which is a scale of 100. With the default 20 and `--rate 5e-5`, it found
+213 and 216 with seeds 0 and 1.
+
+`docqa tune-reranker` prints one column more. `also right` counts the 183
+passages that answer a question beside its own (over 0.5 from the big
+reranker) and still score over 0.5: MRR looks at the first right passage
+only and does not see a model forget the others. ms-marco-MiniLM-L6-v2 over
+E5's first 30, one round, seeds 0, 1 and 2:
+
+| Reranker | Found, of 225 | Also right, of 183 |
+| --- | --- | --- |
+| none: E5 alone | 214 | |
+| bge-reranker-v2-m3 (DocQA's) | 223 | 183 |
+| small, not trained | 215 | 172 |
+| labels, checked pairs | 215, 218, 217 | 141, 156, 159 |
+| labels, `--unchecked` | 215, 216, 217 | 119, 139, 140 |
+| `--by scores` | 217, 218, 215 | 164, 177, 156 |
+
+mmarco-mMiniLMv2-L12-H384-v1 (`--model`), a multilingual one of 118 million
+weights, goes from 218 to 219 and from 148 to 95 (seed 0). On the 40 unused
+cases the small one goes from 36 to 37 with every seed; the big one finds 39
+and E5 alone 40. For one question the big one takes 3.6 s on the processor of
+an M2 Pro and the small one 0.23 s.
+
+So DocQA keeps multilingual-e5-small and bge-reranker-v2-m3, both untrained.
+E5's first 30 hold a right passage for all 225 cases, so a better embedding
+model has nothing to add behind the reranker. A trained reranker's scores mean
+something else than bge's: set the limits of `docqa cutoffs` again before
+using one.
 
 ## Checks
 

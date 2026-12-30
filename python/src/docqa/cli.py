@@ -176,6 +176,7 @@ from docqa.pages import (
     rank_patches,
     read_pages,
 )
+from docqa.pairs import own_names
 from docqa.pairwise import BothOrders, Comparison
 from docqa.parents import children, nearest_parents
 from docqa.pictures import (
@@ -271,6 +272,15 @@ from docqa.tool import CHOOSER, MOST_SEARCHES, STARTS, Searched
 from docqa.tune import RANK as TUNE_RANK
 from docqa.tune import RATE as TUNE_RATE
 from docqa.tune import ROUNDS as TUNE_ROUNDS
+from docqa.tune_search import (
+    LABELS,
+    RERANKER_RATE,
+    SCALE,
+    SCORES,
+    SEARCH_MODEL,
+    SEARCH_RATE,
+    SMALL_RERANKER,
+)
 from docqa.users import Users, users_path
 from docqa.versions import Part
 from docqa.where import BOTH as PLACE_BOTH
@@ -294,8 +304,10 @@ if TYPE_CHECKING:
     from peft import PeftModel
     from sentence_transformers import CrossEncoder, SentenceTransformer
 
+    from docqa.compare import SettingScores
     from docqa.distill import Ask
     from docqa.examples import Example
+    from docqa.pairs import Pair
     from docqa.review import Paired
     from docqa.runs import Moved, Run
 
@@ -6037,6 +6049,448 @@ def mark_drafts(options: argparse.Namespace) -> None:
     print(f"saved: {options.out}")
 
 
+def read_pairs(path: Path) -> list[Pair]:
+    """The pairs in the file, or one line that says what is wrong."""
+    from docqa.pairs import load_pairs
+
+    try:
+        return load_pairs(path)
+    except OSError as error:
+        sys.exit(f"docqa: cannot read {path}: {error.strerror}")
+    except ValueError, TypeError:
+        sys.exit(f"docqa: {path} is not a file of pairs")
+
+
+def make_pairs(options: argparse.Namespace) -> list[Pair]:
+    """Turn the teacher's drafts about the documents into pairs: leave out
+    what nearly copies a question used for checking, find E5's first
+    passages for each question, and let the reranker score them all."""
+    from docqa.compare import SETTINGS, meaning_index, nearest_allowed
+    from docqa.distill import load_drafts
+    from docqa.embed import GRANITE, embed_question, load_model
+    from docqa.examples import Example, copies_of
+    from docqa.pairs import OTHERS, Pair, asked_about
+    from docqa.rerank import load_reranker, rerank
+
+    passages = read_store(options.documents)
+    numbers = own_names(passages)
+    names = {number: name for name, number in numbers.items()}
+    asked = asked_about(load_drafts(options.make), numbers)
+    checking = [
+        case.question for path in options.test for case in read_cases(path)
+    ]
+    # Granite, whatever model search uses: the limits were set with it.
+    model = load_model(GRANITE)
+    vectors = {
+        question: embed_question(model, question)
+        for question in dict.fromkeys([one for one, _ in asked] + checking)
+    }
+    copies = {
+        copy.example.question
+        for copy in copies_of(
+            [Example(one, "text", name, "") for one, name in asked],
+            checking,
+            vectors,
+        )
+    }
+    asked = [(one, name) for one, name in asked if one not in copies]
+    public = allowed_numbers(passages, READERS["customer"])
+    staff = allowed_numbers(passages, READERS["staff"])
+    meaning = meaning_index(SETTINGS["e5"], passages, options.documents)
+    reranker = load_reranker()
+    pairs = []
+    for count, (question, name) in enumerate(asked, start=1):
+        own = numbers[name]
+        near = nearest_allowed(
+            meaning,
+            embed_question(meaning.model, question),
+            public if own in public else staff,
+            OTHERS,
+        )
+        found = [own, *(one for one in near if one != own and one in names)]
+        scored = {
+            number: round(score, 3)
+            for number, score in rerank(
+                reranker,
+                question,
+                [(one, passages[one - 1]) for one in found],
+            )
+        }
+        # E5's order stays: the first ones look the most like an answer.
+        others = {names[one]: scored[one] for one in found[1:]}
+        pairs.append(Pair(question, name, scored[own], others))
+        if count % 100 == 0:
+            print(f"scored {count} questions", file=sys.stderr, flush=True)
+    print(f"{len(copies)} drafts nearly copy a question used for checking")
+    return pairs
+
+
+def show_pairs(options: argparse.Namespace) -> None:
+    """Print what the second look finds in a file of pairs. --make writes
+    the file first, from the teacher's drafts."""
+    from docqa.pairs import also_right, save_pairs, second_look
+
+    if options.make:
+        save_pairs(options.pairs, make_pairs(options))
+        print(f"saved: {options.pairs}")
+    pairs = read_pairs(options.pairs)
+    kept = second_look(pairs)
+    kept_questions = {pair.question for pair in kept}
+    shared = [pair for pair in kept if also_right(pair)]
+    print_table(
+        ["", "questions"],
+        [
+            ["pairs", str(len(pairs))],
+            [
+                "their own passage does not answer",
+                str(len(pairs) - len(kept)),
+            ],
+            ["left to learn from", str(len(kept))],
+            ["of these, answered by another passage too", str(len(shared))],
+        ],
+    )
+    if not options.each:
+        return
+    print()
+    for pair in pairs:
+        best = max(pair.others, key=lambda name: pair.others[name])
+        if pair.question not in kept_questions:
+            verdict = "left out"
+        elif also_right(pair):
+            verdict = "shared"
+        else:
+            continue
+        print(f"{verdict}: {pair.question}")
+        print(f"  {pair.score:.3f}  {pair.passage}")
+        print(f"  {pair.others[best]:.3f}  {best}")
+
+
+# The columns of docqa tune-search and docqa tune-reranker.
+TUNED_COLUMNS = ["", "loss", "found", "MRR", "higher", "lower", "chance"]
+
+
+def tuned_row(
+    name: str,
+    loss: str,
+    scores: SettingScores,
+    before: SettingScores | None,
+    new: list[int],
+) -> list[str]:
+    """One line of the table: how many cases found their passage in the
+    first three, MRR, and against the line before the training, how many
+    cases have it higher and lower and the chance of a split that uneven.
+    The last column counts the found cases among the new ones, whose
+    passages have no question to learn from."""
+    from docqa.compare import better_worse, sign_test
+
+    cells = ["", "", ""]
+    if before:
+        higher, lower = better_worse(
+            before.case_reciprocal, scores.case_reciprocal
+        )
+        cells = [str(higher), str(lower), f"{sign_test(higher, lower):.3f}"]
+    found_new = sum(scores.case_recall[number] > 0 for number in new)
+    return [
+        name,
+        loss,
+        str(scores.found),
+        f"{scores.mrr:.3f}",
+        *cells,
+        str(found_new),
+    ]
+
+
+def new_cases(
+    cases: list[Case], passages: list[Passage], pairs: list[Pair]
+) -> list[int]:
+    """The cases whose labelled passages have no question among the
+    pairs: what the training did for them, it did not learn by heart."""
+    learned = {pair.passage for pair in pairs}
+    names = {number: name for name, number in own_names(passages).items()}
+    numbers = {
+        id(passage): place for place, passage in enumerate(passages, 1)
+    }
+    return [
+        place
+        for place, case in enumerate(cases)
+        if not any(
+            names.get(numbers[id(passage)], "") in learned
+            for passage in labelled(passages, case)
+        )
+    ]
+
+
+def check_training(options: argparse.Namespace) -> None:
+    """The limits both training commands share."""
+    if options.rounds < 1 or options.seeds < 1 or options.rate <= 0:
+        sys.exit("docqa: --rounds and --seeds start at 1, --rate above 0")
+
+
+def tune_search_model(options: argparse.Namespace) -> None:
+    """Train an embedding model on the pairs, once for each seed, and
+    print how search finds the cases before and after each round. The last
+    line asks the trained model for the question alone and keeps the
+    passages' old vectors. --save keeps the last seed's model."""
+    from docqa import tune_search
+    from docqa.compare import (
+        SETTINGS,
+        MeaningIndex,
+        allowed_by_reader,
+        meaning_index,
+        nearest_allowed,
+        score_setting,
+    )
+    from docqa.embed import embed, embed_question, load_model, passage_text
+
+    check_training(options)
+    pairs = read_pairs(options.pairs)
+    cases = [case for path in options.cases for case in read_cases(path)]
+    passages = read_store(options.documents)
+    allowed = allowed_by_reader(passages)
+    setting = replace(SETTINGS["e5"], model=options.model)
+    # The vectors made before the training, for the last line, too.
+    meaning = meaning_index(setting, passages, options.documents)
+    texts = [passage_text(text) for text in meaning.texts]
+
+    def nearest(pair: Pair) -> str:
+        """Of the chunks of the pair's passage, the one the model puts
+        nearest to the question: search will compare the two."""
+        number = numbers[pair.passage]
+        asked = embed_question(meaning.model, pair.question)
+        return max(
+            (
+                (
+                    sum(
+                        one * two
+                        for one, two in zip(asked, vector, strict=True)
+                    ),
+                    text,
+                )
+                for text, vector, parent in zip(
+                    texts, meaning.vectors, meaning.parents, strict=True
+                )
+                if parent == number
+            )
+        )[1]
+
+    def searched(index: MeaningIndex) -> SettingScores:
+        """The scores of a search with the model as it is now."""
+        lists = [
+            [
+                passages[number - 1]
+                for number in nearest_allowed(
+                    index,
+                    embed_question(index.model, case.question),
+                    allowed[case.reader],
+                    RANK_DEPTH,
+                )
+            ]
+            for case in cases
+        ]
+        return score_setting("", cases, lists, len(index.vectors))
+
+    numbers = own_names(passages)
+    learned = tune_search.lessons(
+        pairs, [nearest(pair) for pair in pairs], not options.unchecked
+    )
+    new = new_cases(cases, passages, pairs)
+    print(
+        f"{options.model}: {len(learned)} questions to learn from,"
+        f" {len(cases)} cases, {len(new)} about a new passage"
+    )
+    before = searched(meaning)
+    rows = [tuned_row("not trained", "", before, None, new)]
+    for seed in range(options.seeds):
+        model = load_model(options.model)
+        # On the processor: macOS stops a program that trains on the chip's
+        # graphics part while the screen needs it.
+        model.to("cpu")
+        start = perf_counter()
+        for number, loss in enumerate(
+            tune_search.tune_embedding(
+                model,
+                learned,
+                options.rate,
+                options.rounds,
+                options.scale,
+                seed,
+            ),
+            start=1,
+        ):
+            seconds = perf_counter() - start
+            index = MeaningIndex(
+                model, meaning.texts, embed(model, texts), meaning.parents, 0
+            )
+            scores = searched(index)
+            rows.append(
+                tuned_row(
+                    f"seed {seed}, round {number}",
+                    f"{loss:.3f}",
+                    scores,
+                    before,
+                    new,
+                )
+            )
+            print(
+                f"seed {seed}, round {number}: {scores.found} found,"
+                f" {seconds:.0f} s",
+                file=sys.stderr,
+                flush=True,
+            )
+            start = perf_counter()
+    index.vectors = meaning.vectors
+    rows.append(
+        tuned_row("old passage vectors", "", searched(index), before, new)
+    )
+    print()
+    print_table([*TUNED_COLUMNS, f"new, {len(new)}"], rows)
+    if options.save:
+        model.save_pretrained(str(options.save))
+        print(f"saved: {options.save}")
+
+
+def tune_reranker_model(options: argparse.Namespace) -> None:
+    """Train a small reranker on the pairs, once for each seed, and print
+    how the cases rank before and after each round, beside E5 alone and
+    the reranker DocQA uses. The last column counts the passages that
+    answer a question beside its own and still score over a half. --save
+    keeps the last seed's model."""
+    import torch
+
+    from docqa import tune_search
+    from docqa.compare import (
+        SETTINGS,
+        meaning_lists,
+        reranked_lists,
+        score_setting,
+    )
+    from docqa.embed import passage_text
+    from docqa.pairs import ALSO_RIGHT, also_right, second_look
+    from docqa.rerank import RERANK_DEPTH, load_reranker
+
+    check_training(options)
+    pairs = read_pairs(options.pairs)
+    cases = [case for path in options.cases for case in read_cases(path)]
+    passages = read_store(options.documents)
+    texts = {
+        name: passage_text(passages[number - 1])
+        for name, number in own_names(passages).items()
+    }
+
+    def scored(numbers: list[list[int]]) -> SettingScores:
+        return score_setting(
+            "",
+            cases,
+            [[passages[one - 1] for one in found] for found in numbers],
+            0,
+        )
+
+    first, _ = meaning_lists(
+        SETTINGS["e5"], cases, passages, options.documents, RERANK_DEPTH
+    )
+    big, _ = reranked_lists(
+        SETTINGS["rerank"], cases, passages, options.documents
+    )
+
+    def reranked(model: CrossEncoder) -> SettingScores:
+        """The scores of E5's first passages in the model's order. All
+        pairs go in at once, so the model can read texts of a similar
+        length together."""
+        points = iter(
+            model.predict(
+                [
+                    (case.question, passage_text(passages[number - 1]))
+                    for case, found in zip(cases, first, strict=True)
+                    for number in found
+                ]
+            )
+        )
+        lists = []
+        for found in first:
+            # On a tie, E5's order stays.
+            order = sorted(
+                [(number, float(next(points))) for number in found],
+                key=lambda pair: -pair[1],
+            )
+            lists.append([number for number, _ in order[:RANK_DEPTH]])
+        return scored(lists)
+
+    shared = [
+        (pair.question, texts[name])
+        for pair in second_look(pairs)
+        for name in sorted(also_right(pair))
+    ]
+
+    def still_right(model: CrossEncoder) -> str:
+        """How many of the passages that answer a question beside its own
+        the model still gives more than half. MRR does not see them."""
+        points = model.predict(shared, activation_fn=torch.nn.Sigmoid())
+        return str(sum(float(point) > ALSO_RIGHT for point in points))
+
+    lines = tune_search.reranker_lines(
+        pairs, texts, options.by, not options.unchecked
+    )
+    new = new_cases(cases, passages, pairs)
+    print(
+        f"{options.model}: {len(lines)} lines to learn from, by"
+        f" {options.by}, {len(cases)} cases, {len(new)} about a new passage"
+    )
+    for seed in range(options.seeds):
+        model = load_reranker(options.model, device="cpu")
+        if seed == 0:
+            before = reranked(model)
+            alone = scored([found[:RANK_DEPTH] for found in first])
+            rows = [
+                [*tuned_row("E5 alone", "", alone, before, new), ""],
+                [
+                    *tuned_row(
+                        "DocQA's reranker", "", scored(big), before, new
+                    ),
+                    str(len(shared)),
+                ],
+                [
+                    *tuned_row("not trained", "", before, None, new),
+                    still_right(model),
+                ],
+            ]
+        start = perf_counter()
+        for number, loss in enumerate(
+            tune_search.tune_reranker(
+                model, lines, options.rate, options.rounds, seed
+            ),
+            start=1,
+        ):
+            took = perf_counter() - start
+            scores = reranked(model)
+            rows.append(
+                [
+                    *tuned_row(
+                        f"seed {seed}, round {number}",
+                        f"{loss:.3f}",
+                        scores,
+                        before,
+                        new,
+                    ),
+                    still_right(model),
+                ]
+            )
+            print(
+                f"seed {seed}, round {number}: {scores.found} found,"
+                f" {took:.0f} s",
+                file=sys.stderr,
+                flush=True,
+            )
+            start = perf_counter()
+    print()
+    print_table(
+        [*TUNED_COLUMNS, f"new, {len(new)}", f"also right, {len(shared)}"],
+        rows,
+    )
+    if options.save:
+        model.save_pretrained(str(options.save))
+        print(f"saved: {options.save}")
+
+
 def one_line(result: Result) -> str:
     """A result's rows on one line, or its error."""
     if result.error:
@@ -7765,6 +8219,110 @@ def run_command() -> None:
         help="the folder for the adapter of the best round; without it, "
         "nothing is kept",
     )
+    pairs_command = commands.add_parser(
+        "pairs",
+        help="look at the questions the models of search learn from: which "
+        "ones their passage does not answer, and which ones another "
+        "passage answers too",
+    )
+    pairs_command.add_argument("pairs", type=Path, help="the file of pairs")
+    pairs_command.add_argument(
+        "--each", action="store_true", help="print each such question"
+    )
+    pairs_command.add_argument(
+        "--make",
+        type=Path,
+        metavar="DRAFTS",
+        help="write the file first, from the drafts of docqa write",
+    )
+    pairs_command.add_argument(
+        "--test",
+        type=Path,
+        nargs="+",
+        default=[],
+        help="with --make: case files no question may nearly copy",
+    )
+    pairs_command.add_argument(
+        "--documents",
+        type=Path,
+        default=Path("../documents"),
+        help="the documents' folder (default: ../documents)",
+    )
+    search_command = commands.add_parser(
+        "tune-search",
+        help="train an embedding model on pairs of a question and its "
+        "passage, and check the search after every round",
+    )
+    reranker_command = commands.add_parser(
+        "tune-reranker",
+        help="train a small reranker on the same pairs, and check it "
+        "beside the big one after every round",
+    )
+    for training, trained, rate, rounds in (
+        (search_command, SEARCH_MODEL, SEARCH_RATE, 2),
+        (reranker_command, SMALL_RERANKER, RERANKER_RATE, 1),
+    ):
+        training.add_argument("pairs", type=Path, help="the file of pairs")
+        training.add_argument(
+            "--cases",
+            type=Path,
+            nargs="+",
+            required=True,
+            help="case files to check the search on, read as one set",
+        )
+        training.add_argument(
+            "--model",
+            default=trained,
+            help=f"the model to train (default: {trained})",
+        )
+        training.add_argument(
+            "--unchecked",
+            action="store_true",
+            help="learn from every pair, without the second look",
+        )
+        training.add_argument(
+            "--rate",
+            type=float,
+            default=rate,
+            help=f"how far one step moves a weight (default: {rate:g})",
+        )
+        training.add_argument(
+            "--rounds",
+            type=int,
+            default=rounds,
+            help="how often the model sees every question "
+            f"(default: {rounds})",
+        )
+        training.add_argument(
+            "--seeds",
+            type=int,
+            default=1,
+            help="how many times to train from the start, each time in "
+            "another order (default: 1)",
+        )
+        training.add_argument(
+            "--documents",
+            type=Path,
+            default=Path("../documents"),
+            help="the documents' folder (default: ../documents)",
+        )
+        training.add_argument(
+            "--save", type=Path, help="the folder for the trained model"
+        )
+    search_command.add_argument(
+        "--scale",
+        type=float,
+        default=SCALE,
+        help="what the loss multiplies the similarities by "
+        f"(default: {SCALE:g})",
+    )
+    reranker_command.add_argument(
+        "--by",
+        choices=[LABELS, SCORES],
+        default=LABELS,
+        help="learn 1 for a question's own passage and 0 for the others, or "
+        "the scores of DocQA's reranker (default: labels)",
+    )
     few_command = commands.add_parser(
         "few",
         help="show what more examples are worth to someone who has only a "
@@ -8418,6 +8976,18 @@ def run_command() -> None:
 
     if options.command == "tune":
         tune_placer(options)
+        return
+
+    if options.command == "pairs":
+        show_pairs(options)
+        return
+
+    if options.command == "tune-search":
+        tune_search_model(options)
+        return
+
+    if options.command == "tune-reranker":
+        tune_reranker_model(options)
         return
 
     if options.command == "few":

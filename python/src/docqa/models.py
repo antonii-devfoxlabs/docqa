@@ -41,7 +41,7 @@ class OpenModel:
     review: str = ""
 
 
-# Checked against each model's card on Hugging Face on 28 and 29 December
+# Checked against each model's card on Hugging Face on 28 to 30 December
 # 2026 (docqa models --hub checks again).
 MODELS = (
     OpenModel(
@@ -124,6 +124,18 @@ MODELS = (
     ),
     OpenModel(
         "BAAI/bge-reranker-v2-m3", "reranker", "apache-2.0", 567_755_777
+    ),
+    OpenModel(
+        "cross-encoder/ms-marco-MiniLM-L6-v2",
+        "small reranker, fine-tuning",
+        "apache-2.0",
+        22_714_113,
+    ),
+    OpenModel(
+        "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+        "small reranker, fine-tuning",
+        "apache-2.0",
+        117_641_603,
     ),
     OpenModel(
         "cross-encoder/nli-deberta-v3-small",

@@ -7,7 +7,7 @@ import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from docqa.evaluate import (
     FOUND_TOP,
@@ -351,6 +351,7 @@ def reranked_lists(
     from docqa.rerank import (
         RERANK_DEPTH,
         RERANKER,
+        LazyReranker,
         load_pair_scores,
         load_reranker,
         rerank,
@@ -362,7 +363,8 @@ def reranked_lists(
     by_meaning, vectors = meaning_lists(
         setting, cases, passages, folder, RERANK_DEPTH, allowed_each
     )
-    model = load_reranker()
+    # Loaded only when a pair has no saved score.
+    model = cast("CrossEncoder", LazyReranker(load_reranker))
     # The reranker's scores are saved by question and passage text, so a
     # pair it read in an earlier run, on this commit or another, is not
     # read again: on CPU each pair is the slowest part of a measurement.
