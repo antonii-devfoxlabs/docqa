@@ -5,6 +5,7 @@ import pytest
 import docqa.store
 from docqa.ingest import Passage, read_file
 from docqa.store import (
+    FilesRead,
     fingerprint,
     load_store,
     refresh,
@@ -47,17 +48,19 @@ def test_the_first_run_reads_every_file(documents: Path) -> None:
 
 
 def test_refresh_reports_each_file_done(documents: Path) -> None:
-    calls: list[tuple[int, int]] = []
-    refresh(
-        documents, store_path(documents), lambda *done: calls.append(done)
+    calls: list[FilesRead] = []
+    refresh(documents, store_path(documents), calls.append)
+    assert len(calls) == 13
+    assert [sum(done for done, _ in call.values()) for call in calls] == list(
+        range(1, 14)
     )
-    assert calls == [(done, 13) for done in range(1, 14)]
+    # The totals are there from the first file on, one for each group.
+    assert calls[0] == {"public": (1, 11), "staff": (0, 2)}
+    assert calls[-1] == {"public": (11, 11), "staff": (2, 2)}
     calls.clear()
     # Unchanged files count too: the job's progress reaches the end.
-    refresh(
-        documents, store_path(documents), lambda *done: calls.append(done)
-    )
-    assert calls[-1] == (13, 13)
+    refresh(documents, store_path(documents), calls.append)
+    assert calls[-1] == {"public": (11, 11), "staff": (2, 2)}
 
 
 def test_a_second_run_reads_nothing(

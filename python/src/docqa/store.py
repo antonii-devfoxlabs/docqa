@@ -67,14 +67,21 @@ def save_store(store: Path, entries: dict[str, Entry]) -> None:
     partial.replace(store)
 
 
+# How far an ingest has come: for each access group, how many of its files
+# are done and how many there are. One number for all of them would tell a
+# customer how many staff files there are.
+FilesRead = dict[str, tuple[int, int]]
+
+
 def refresh(
     folder: Path,
     store: Path,
-    progress: Callable[[int, int], None] | None = None,
+    progress: Callable[[FilesRead], None] | None = None,
 ) -> tuple[dict[str, Entry], dict[str, str], dict[str, Entry]]:
     """Bring the store up to date: read only the files that are new or
     changed, and drop the files that are gone. progress, when given, is
-    called after each file with how many are done and how many there are.
+    called after each file with how many are done and how many there are,
+    for each access group.
 
     Returns the new entries, each file's status ("new", "changed" or
     "unchanged"), and the old entries of the files that are gone.
@@ -84,6 +91,7 @@ def refresh(
     entries = {}
     status = {}
     paths = readable_files(folder)
+    groups = [access_of(path.name, public) for path in paths]
     for done, path in enumerate(paths, start=1):
         digest = fingerprint(path)
         access = access_of(path.name, public)
@@ -97,7 +105,12 @@ def refresh(
             )
             status[path.name] = "changed" if before else "new"
         if progress:
-            progress(done, len(paths))
+            progress(
+                {
+                    group: (groups[:done].count(group), groups.count(group))
+                    for group in sorted(set(groups))
+                }
+            )
     removed = {name: old[name] for name in old if name not in entries}
     save_store(store, entries)
     return entries, status, removed

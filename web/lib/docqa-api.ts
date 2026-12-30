@@ -386,9 +386,15 @@ export interface components {
             status: "queued" | "running" | "done" | "failed";
             /** Step */
             step: string;
-            /** Files Done */
+            /**
+             * Files Done
+             * @description How many of the files you may read are done.
+             */
             files_done: number;
-            /** Files Total */
+            /**
+             * Files Total
+             * @description How many files you may read there are.
+             */
             files_total: number;
             /** Created */
             created: string;
@@ -397,7 +403,10 @@ export interface components {
             /** Finished */
             finished: string | null;
             result: components["schemas"]["IngestResult"] | null;
-            /** Error */
+            /**
+             * Error
+             * @description Why the job failed: the whole text for staff only.
+             */
             error: string | null;
         };
         /**

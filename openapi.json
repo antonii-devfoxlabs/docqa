@@ -3,7 +3,7 @@
   "info": {
     "title": "DocQA",
     "summary": "Answers questions from a set of documents, with sources.",
-    "version": "1.2.1"
+    "version": "1.2.2"
   },
   "paths": {
     "/health": {
@@ -931,11 +931,13 @@
           },
           "files_done": {
             "type": "integer",
-            "title": "Files Done"
+            "title": "Files Done",
+            "description": "How many of the files you may read are done."
           },
           "files_total": {
             "type": "integer",
-            "title": "Files Total"
+            "title": "Files Total",
+            "description": "How many files you may read there are."
           },
           "created": {
             "type": "string",
@@ -982,7 +984,8 @@
                 "type": "null"
               }
             ],
-            "title": "Error"
+            "title": "Error",
+            "description": "Why the job failed: the whole text for staff only."
           }
         },
         "type": "object",

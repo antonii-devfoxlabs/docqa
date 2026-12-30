@@ -619,6 +619,74 @@ def test_a_job_shows_a_customer_no_staff_file(
     assert "staff-handbook" not in str(job)
 
 
+def test_a_customers_job_counts_only_the_files_the_customer_may_read(
+    client: TestClient, documents: Path
+) -> None:
+    """The counts go through the reader's access filter too: a customer who
+    compares two jobs must not see that a staff file was added."""
+
+    def counts(job: str, headers: dict[str, str]) -> tuple[int, int]:
+        view = client.get(f"/jobs/{job}", headers=headers).json()
+        return view["files_done"], view["files_total"]
+
+    before = client.post("/ingest", headers=AS_SAM).json()
+    finished(client, before)
+    (documents / "staff-rota.md").write_text(
+        "# Staff rota\n\nThe warehouse opens at 7:00 on weekdays.\n",
+        encoding="utf-8",
+    )
+    after = client.post("/ingest", headers=AS_SAM).json()
+    finished(client, after)
+    assert counts(before["id"], AS_SAM) == (13, 13)
+    assert counts(after["id"], AS_SAM) == (14, 14)
+    assert counts(before["id"], AS_ANA) == (11, 11)
+    assert counts(after["id"], AS_ANA) == (11, 11)
+
+
+def test_a_running_job_counts_only_the_files_the_customer_may_read(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same while the job runs: the total is there from the first
+    file on, so it would tell as much as the total of a finished job."""
+    read = threading.Event()
+    go_on = threading.Event()
+
+    def stopped_refresh(folder: Path, store: Path, progress: Any) -> Any:
+        def first_file(*done: Any) -> None:
+            progress(*done)
+            read.set()
+            go_on.wait(5)
+
+        return refresh(folder, store, first_file)
+
+    monkeypatch.setattr("docqa.api.refresh", stopped_refresh)
+    job = client.post("/ingest", headers=AS_SAM).json()
+    assert read.wait(5)
+    ana = client.get(f"/jobs/{job['id']}").json()
+    sam = client.get(f"/jobs/{job['id']}", headers=AS_SAM).json()
+    go_on.set()
+    assert ana["status"] == sam["status"] == "running"
+    assert (ana["files_total"], sam["files_total"]) == (11, 13)
+    finished(client, job)
+
+
+def test_a_failed_job_does_not_tell_a_customer_why(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The error's text may name the file that broke, a staff file too."""
+
+    def broken(*arguments: Any) -> Any:
+        raise ValueError("staff-rota.md: line 3 is not UTF-8")
+
+    monkeypatch.setattr("docqa.api.refresh", broken)
+    job = client.post("/ingest", headers=AS_SAM).json()
+    sam = finished(client, job)
+    assert "staff-rota.md" in sam["error"]
+    ana = client.get(f"/jobs/{job['id']}").json()
+    assert ana["status"] == "failed"
+    assert ana["error"] == "The ingest failed. Staff can see why."
+
+
 def test_ingest_drops_a_removed_document(
     client: TestClient, documents: Path
 ) -> None:
@@ -713,8 +781,7 @@ def test_a_job_the_server_did_not_finish_runs_again_at_the_next_start(
         "2026-12-28T10:00:00+00:00",
         started="2026-12-28T10:00:01+00:00",
         step="reading files",
-        files_done=6,
-        files_total=13,
+        files={"public": (5, 11), "staff": (1, 2)},
     )
     with jobs.lock:
         jobs.save()
@@ -734,6 +801,15 @@ def test_a_failed_or_finished_job_is_not_run_again(tmp_path: Path) -> None:
     again = Jobs(path)
     assert [job.status for job in again.jobs.values()] == ["failed", "done"]
     assert again.waiting.empty()
+
+
+def test_jobs_an_older_docqa_saved_still_load(tmp_path: Path) -> None:
+    """Its jobs held one count for every file; this one keeps a count for
+    each access group, and leaves the old one out."""
+    path = tmp_path / "jobs.json"
+    old = {"id": "a", "status": "done", "created": "2026-12-28", "step": ""}
+    path.write_text(json.dumps([old | {"files_done": 13, "files_total": 13}]))
+    assert Jobs(path).jobs["a"].files == {}
 
 
 def test_jobs_are_saved_whole_and_only_the_newest_are_kept(

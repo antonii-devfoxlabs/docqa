@@ -44,6 +44,7 @@ from docqa.search import FUSE_DEPTH, Bm25Index, bm25_search, build_bm25, fuse
 from docqa.server import ServedModel, ServerError, ask_server, stream_server
 from docqa.store import (
     Entry,
+    FilesRead,
     load_store,
     refresh,
     store_path,
@@ -82,7 +83,7 @@ ASK_PASSAGES = 3
 # The version of the contract, openapi.json. Its first number goes up
 # when a change can break a client that worked before: a field gone from
 # a reply, a new required field in a request, a route gone.
-CONTRACT_VERSION = "1.2.1"
+CONTRACT_VERSION = "1.2.2"
 
 
 class SearchRequest(BaseModel):
@@ -240,13 +241,19 @@ class JobView(BaseModel):
     id: str
     status: Status
     step: str
-    files_done: int
-    files_total: int
+    files_done: int = Field(
+        description="How many of the files you may read are done."
+    )
+    files_total: int = Field(
+        description="How many files you may read there are."
+    )
     created: str
     started: str | None
     finished: str | None
     result: IngestResult | None
-    error: str | None
+    error: str | None = Field(
+        description="Why the job failed: the whole text for staff only."
+    )
 
 
 class FeedbackRequest(BaseModel):
@@ -642,8 +649,8 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
         """One ingest job: read the new and changed files, make the new
         library's vectors, then put it in the old one's place."""
 
-        def files_read(done: int, total: int) -> None:
-            report(files_done=done, files_total=total)
+        def files_read(files: FilesRead) -> None:
+            report(files=files)
 
         entries, status, removed = refresh(
             folder, store_path(folder), files_read
@@ -721,7 +728,18 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
 
     def view(job: Job, reader: Reader) -> JobView:
         """The job as this reader may see it: no file they may not read,
-        not even its name."""
+        not its name, and not one more in a count."""
+        # Added up here, never sent whole: a customer who compared the
+        # totals of two jobs could tell that a staff file was added.
+        counts = [
+            count
+            for group, count in job.files.items()
+            if group in READERS[reader]
+        ]
+        error = job.error
+        if error is not None and reader != "staff":
+            # The text may name the file that broke.
+            error = "The ingest failed. Staff can see why."
         result = None
         if job.result is not None:
             files = {
@@ -753,13 +771,13 @@ def create_app(folder: Path, models: Models | None = None) -> FastAPI:
             id=job.id,
             status=job.status,
             step=job.step,
-            files_done=job.files_done,
-            files_total=job.files_total,
+            files_done=sum(done for done, _ in counts),
+            files_total=sum(total for _, total in counts),
             created=job.created,
             started=job.started,
             finished=job.finished,
             result=result,
-            error=job.error,
+            error=error,
         )
 
     def visible(library: Library, reader: Reader) -> dict[str, Document]:

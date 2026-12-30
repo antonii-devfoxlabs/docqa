@@ -7,7 +7,7 @@ import queue
 import threading
 import uuid
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -34,8 +34,9 @@ class Job:
     started: str | None = None
     finished: str | None = None
     step: str = "waiting"
-    files_done: int = 0
-    files_total: int = 0
+    # For each access group, how many of its files are read and how many
+    # there are. The API adds up the groups its reader may read.
+    files: dict[str, tuple[int, int]] = field(default_factory=dict)
     # What the ingest did, file by file, once it is done.
     result: dict[str, Any] | None = None
     error: str | None = None
@@ -64,8 +65,17 @@ class Jobs:
         self.jobs: dict[str, Job] = {}
         self.worker: threading.Thread | None = None
         if path.is_file():
-            for fields in json.loads(path.read_text(encoding="utf-8")):
-                job = Job(**fields)
+            # A field this version of Job does not have, from a server
+            # that ran before an update, is left out.
+            known = {part.name for part in fields(Job)}
+            for saved in json.loads(path.read_text(encoding="utf-8")):
+                job = Job(
+                    **{
+                        name: value
+                        for name, value in saved.items()
+                        if name in known
+                    }
+                )
                 # A job that was queued or running when the server stopped
                 # never finished. Reading the files twice is safe, so it
                 # waits to run again.
@@ -75,7 +85,7 @@ class Jobs:
                         status="queued",
                         started=None,
                         step="waiting",
-                        files_done=0,
+                        files={},
                     )
                     self.waiting.put(job.id)
                 self.jobs[job.id] = job
