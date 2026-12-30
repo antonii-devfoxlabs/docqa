@@ -2,8 +2,8 @@
 
 Both searches get the same passages, the same embedding model, the same
 reranker and the same questions. So when the score differs, the search
-step is the reason. With --own-chunks, LlamaIndex cuts the files itself,
-and two things change at once."""
+step is the reason. With --own-chunks, LlamaIndex cuts the files itself
+and nothing sorts its chunks again, so several things change at once."""
 
 import argparse
 from dataclasses import dataclass
@@ -46,6 +46,7 @@ from docqa.ingest import Metadata, Passage, without_duplicates
 from docqa.parents import children
 from docqa.readers import READERS
 from docqa.rerank import (
+    RERANK_DEPTH,
     RERANKER,
     LazyReranker,
     load_pair_scores,
@@ -76,8 +77,9 @@ class Searched:
 
 
 class SavedReranker(BaseNodePostprocessor):
-    """DocQA's reranker in the place LlamaIndex has for one. It reads a
-    pair of question and passage once: the scores are saved."""
+    """DocQA's reranker in the place LlamaIndex has for one. It reads the
+    first 30 passages of a search, as in DocQA, and each pair of question
+    and passage only once: the scores are saved."""
 
     _passages: list[Passage] = PrivateAttr()
     _saved: dict[str, float] = PrivateAttr()
@@ -98,7 +100,9 @@ class SavedReranker(BaseNodePostprocessor):
     ) -> list[NodeWithScore]:
         if query_bundle is None:
             raise ValueError("a reranker needs the question")
-        by_number = {node.metadata["number"]: node for node in nodes}
+        by_number = {
+            node.metadata["number"]: node for node in nodes[:RERANK_DEPTH]
+        }
         ranked = rerank(
             self._model,
             query_bundle.query_str,
@@ -212,7 +216,7 @@ def report(
         f"{len(cases)} questions: LlamaIndex better on {better}, "
         f"worse on {worse}",
         f"the same first {FOUND_TOP} passages: {same} of {len(cases)}",
-        f"passages it found: {sum(counts) / len(counts):.1f} on "
+        f"passages it kept: {sum(counts) / len(counts):.1f} on "
         f"average, {min(counts)} at least",
     ]
     if changed:

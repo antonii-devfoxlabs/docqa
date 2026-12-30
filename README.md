@@ -3932,15 +3932,16 @@ in LlamaIndex, applied before the search. On 30 December 2026:
 | none | 205 | Whole passages, LlamaIndex's default of 2 |
 | `--take 10` | 214 | The same, ten taken |
 | `--children --take 30 --rerank` | 222 | DocQA's own steps |
-| `--children --take 60 --rerank` | 223 | The same, twice as many taken |
+| `--children --take 60 --rerank` | 223 | The same, 60 taken, 30 passages kept |
 | `--take 30 --rerank` | 223 | Whole passages, no context lines |
 
 `--take` is LlamaIndex's `similarity_top_k`. It counts chunks, and several
 chunks can lead to one passage: 30 chunks are 25 passages on average, and 16
-at least. DocQA counts passages. That is the one question lost at 30.
-`--changed` names the questions that differ. `--own-chunks` lets LlamaIndex
-cut the files itself: its chunks have no headings, so the labels find none
-of them.
+at least. DocQA counts passages. That is the one question lost at 30. With 60
+taken and the first 30 passages kept for the reranker, the first three
+passages are the same as DocQA's for all 225 questions. `--changed` names the
+questions that differ. `--own-chunks` lets LlamaIndex cut the files itself:
+its chunks have no headings, so the labels find none of them.
 
 DocQA keeps its own search. `decisions/search-step.md` says why, and when to
 look again.

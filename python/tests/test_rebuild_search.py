@@ -14,6 +14,7 @@ from llama_index.core.schema import MetadataMode, NodeWithScore
 from docqa.compare import score_setting
 from docqa.evaluate import Case, Label
 from docqa.ingest import Metadata, Passage
+from docqa.rerank import RERANK_DEPTH
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "trials"))
 
@@ -101,6 +102,19 @@ def test_the_reranker_sorts_again_and_saves_its_scores() -> None:
     assert len(saved) == 2
 
 
+def test_the_reranker_reads_as_many_passages_as_in_docqa() -> None:
+    passages = [passage(f"{n}.md", "Mug " * n) for n in range(1, 41)]
+    saved: dict[str, float] = {}
+    reranker = rebuild_search.SavedReranker(passages, saved, LongestFirst())
+    nodes = [
+        NodeWithScore(node=rebuild_search.passage_node(number, one), score=1)
+        for number, one in enumerate(passages, start=1)
+    ]
+    ranked = reranker.postprocess_nodes(nodes, query_str="Mug?")
+    assert len(ranked) == len(saved) == RERANK_DEPTH
+    assert ranked[0].node.metadata["number"] == RERANK_DEPTH
+
+
 def test_report_names_the_questions_that_differ() -> None:
     passages = [passage("a.md", "Mugs."), passage("b.md", "Lamps.")]
     cases = [case("a.md"), case("b.md")]
@@ -117,7 +131,7 @@ def test_report_names_the_questions_that_differ() -> None:
     assert lines[1] == "DocQA           2      1.00  1.00"
     assert lines[2] == "LlamaIndex      1      0.50  0.50"
     assert lines[3] == ("2 questions: LlamaIndex better on 0, worse on 1")
-    assert lines[5] == ("passages it found: 2.0 on average, 1 at least")
+    assert lines[5] == ("passages it kept: 2.0 on average, 1 at least")
     assert lines[6] == "  - b.md"
 
 

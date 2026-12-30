@@ -22,7 +22,7 @@ passages with the same embedding model and the same reranker.
 | --- | --- |
 | DocQA | 223 |
 | LlamaIndex, our children, 30 chunks taken | 222 |
-| LlamaIndex, our children, 60 chunks taken | 223 |
+| LlamaIndex, our children, 60 chunks taken, 30 passages kept | 223 |
 | LlamaIndex, whole passages, 30 taken | 223 |
 
 The held-out questions were not used: nothing changes, so there is nothing
@@ -30,9 +30,11 @@ to confirm.
 
 ## Why we keep ours
 
-- The best version finds the same questions, not more.
-- It replaces about 150 lines of ours with about 90 of glue, and it brings
-  34 packages that we would have to update.
+- The best version finds the same questions, not more. Its first three
+  passages are the same ones for all 225.
+- It would replace about 160 lines of ours (the vectors, the search, the
+  access filter, the way from child to passage) with about 110 of glue, and
+  it brings 34 packages that we would have to update.
 - Our lines are written, tested and known.
 
 ## Look again when
