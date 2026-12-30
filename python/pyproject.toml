@@ -50,10 +50,16 @@ ignore_missing_imports = true
 module = ["llama_index.embeddings.*"]
 ignore_missing_imports = true
 
-# These two live in environments of their own: their scripts in trials/ name
+# These live in environments of their own: their scripts in trials/ name
 # them, and uv run installs them for that script alone.
 [[tool.mypy.overrides]]
-module = ["deepeval.*", "ragas.*"]
+module = [
+    "deepeval.*",
+    "docling.*",
+    "markitdown.*",
+    "pymupdf4llm.*",
+    "ragas.*",
+]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

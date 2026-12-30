@@ -1,0 +1,17 @@
+Lamp shades
+Linen  and  paper  shades  for  table  lamps,  standing  lamps  and  ceiling
+lights, in three sizes. Every shade is sent flat, with its wire ring.
+
+Bulbs
+
+Every  shade  carries  this  label  inside  its  ring.  Read  it  before  you  fit  a
+bulb.
+
+Colours
+
+Linen  shades  come  in  natural,  white,  sage  green  and  charcoal.  Paper
+shades come in white only.
+
+A medium linen shade in sage green.
+
+

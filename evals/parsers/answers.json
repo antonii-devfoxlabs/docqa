@@ -1,0 +1,578 @@
+[
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docqa",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "The large mug costs 16.10 euros if we order 48 to 499. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docqa",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "The cost of a mug with a gold rim (KM-45G) for an order of 500 to 999 is 15.30 euros. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docqa",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "The standard teapot costs 13.40 euros if we order 48 to 499. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docqa",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "The price of a spare lid is 3.20 euros if we order 500 to 999. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docqa",
+  "question": "How much does one delivery cost?",
+  "answer": "The passage [1] states that one delivery costs 190 euros, whatever its size. Therefore, the answer is [1], and the cost of one delivery is 190 euros."
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docqa",
+  "question": "How soon must we report broken items?",
+  "answer": "The passage states that broken items must be reported within 10 working days of the delivery. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docqa",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "The answer is: [1] After 45 days we add 1 percent a month."
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docqa",
+  "question": "What is the smallest order?",
+  "answer": "The smallest order is 48 items of one kind. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "markitdown",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "The large mug costs 4.30 euros if we order 48 to 499. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "markitdown",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "The mug with a gold rim costs 6.27 euros if we order 500 to 999. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "markitdown",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "The standard teapot costs 13.40 euros if we order 48 to 499. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "markitdown",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "The spare lid costs 3.04 euros if we order 500 to 999. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "markitdown",
+  "question": "How much does one delivery cost?",
+  "answer": "The passage [1] states that the delivery costs 190 euros, whatever its size. Therefore, the answer is 190 euros. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "markitdown",
+  "question": "How soon must we report broken items?",
+  "answer": "The passage states that \"Tell us within 10 working days of the delivery and [the] next invoice.\" Therefore, the answer is [1]."
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "markitdown",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "The passage states that if we pay after 45 days, we will \"add 1 percent a month.\" [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "markitdown",
+  "question": "What is the smallest order?",
+  "answer": "The smallest order is 48 items of one kind. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "pymupdf",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "The large mug costs 4.30 euros if we order 48 to 499. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "pymupdf",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "The mug with a gold rim costs 6.27 euros if we order 500 to 999. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "pymupdf",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "The standard teapot costs 13.40 euros if we order 48 to 499. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "pymupdf",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "The spare lid costs 3.04 euros if we order 500 to 999. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "pymupdf",
+  "question": "How much does one delivery cost?",
+  "answer": "[1] The passage states that one delivery costs 190 euros, whatever its size. Therefore, the answer is 190 euros."
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "pymupdf",
+  "question": "How soon must we report broken items?",
+  "answer": "[1] The passage states that \"Tell us within 10 working days of the delivery and send photos. We take the items off your next invoice.\" Therefore, the answer is 10 working days. \n\n[1] 10 working days."
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "pymupdf",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "[1] Payment within 30 days of the invoice by bank transfer. After 45 days, 1 percent a month is added."
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "pymupdf",
+  "question": "What is the smallest order?",
+  "answer": "The smallest order is 48 items of one kind. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docling",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "The large mug costs 4.30 euros if we order 48 to 499. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docling",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "The mug with a gold rim costs 6.27 euros if we order 500 to 999. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docling",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "The standard teapot costs 13.40 euros if we order 48 to 499. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docling",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "The spare lid costs 3.04 euros if we order 500 to 999. [1]"
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docling",
+  "question": "How much does one delivery cost?",
+  "answer": "[1] The cost of one delivery is 190 euros."
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docling",
+  "question": "How soon must we report broken items?",
+  "answer": "[1] Within 10 working days of the delivery."
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docling",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "[1] Payment within 30 days of the invoice, by bank transfer. After 45 days we add 1 percent a month."
+ },
+ {
+  "model": "Qwen/Qwen3-1.7B",
+  "parser": "docling",
+  "question": "What is the smallest order?",
+  "answer": "The smallest order is 48 items of one kind. [1]"
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docqa",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "[1] The large mug costs 4.30 euros if we order 48 to 499."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docqa",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "[1] The mug with a gold rim costs 17.96 euros if we order 500 to 999."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docqa",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "[1]"
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docqa",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "[1]"
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docqa",
+  "question": "How much does one delivery cost?",
+  "answer": "[1] The delivery costs 190 euros, regardless of its size."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docqa",
+  "question": "How soon must we report broken items?",
+  "answer": "[1] Within 10 working days of the delivery and send photos."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docqa",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "[1] After 45 days, we add 1 percent a month to the payment."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docqa",
+  "question": "What is the smallest order?",
+  "answer": "The smallest order is 48 items of one kind."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "markitdown",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "[1] According to the passage, a large mug costs 4.30 euros if we order 48 to 499."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "markitdown",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "[1] According to the passage, a mug with a gold rim costs 6.27 euros if ordered in the 500 to 999 range."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "markitdown",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "[1] According to the passage, a standard teapot costs 13.40 euros if we order 48 to 499."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "markitdown",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "[1] The spare lid costs 3.04 euros if we order 500 to 999."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "markitdown",
+  "question": "How much does one delivery cost?",
+  "answer": "The cost of one delivery is 190 euros."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "markitdown",
+  "question": "How soon must we report broken items?",
+  "answer": "[1] We must report broken items within 10 working days of the delivery."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "markitdown",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "[1] After 45 days, we add 1 percent a month to the payment."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "markitdown",
+  "question": "What is the smallest order?",
+  "answer": "The smallest order is 48 items of one kind."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "pymupdf",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "[1] The large mug costs 4.30 euros if we order 48 to 499."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "pymupdf",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "[1] A mug with a gold rim costs 6.27 euros if we order 500 to 999."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "pymupdf",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "[1] The standard teapot costs 13.40 euros if we order 48 to 499."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "pymupdf",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "[1] The spare lid costs 2.94 euros if we order 500 to 999."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "pymupdf",
+  "question": "How much does one delivery cost?",
+  "answer": "The cost of one delivery is 190 euros."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "pymupdf",
+  "question": "How soon must we report broken items?",
+  "answer": "[2]"
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "pymupdf",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "[2] After 45 days, we add 1 percent a month to the payment."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "pymupdf",
+  "question": "What is the smallest order?",
+  "answer": "The smallest order is 48 items of one kind."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docling",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "[1] The large mug costs 4.30 euros if we order 48 to 499."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docling",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "[1] According to the passage, a mug with a gold rim costs 6.27 euros if ordered in the 500 to 999 range."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docling",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "[1] The standard teapot costs 13.40 euros if we order 48 to 499."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docling",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "[1] The spare lid costs 3.04 euros if we order 500 to 999."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docling",
+  "question": "How much does one delivery cost?",
+  "answer": "[1] The delivery costs 190 euros."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docling",
+  "question": "How soon must we report broken items?",
+  "answer": "[2] We must report broken items within 10 working days of the delivery."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docling",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "[2] After 45 days, we add 1 percent a month to the payment."
+ },
+ {
+  "model": "ibm-granite/granite-4.0-1b",
+  "parser": "docling",
+  "question": "What is the smallest order?",
+  "answer": "The smallest order is 48 items of one kind."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docqa",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "The answer is 13.40 euros."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docqa",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "[2] The mug with a gold rim costs 12.73 euros if we order 500 to 999.\n\nI don't know."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docqa",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "[1] The standard teapot costs 13.40 euros for an order of 48 to 499 items, 12.73 euros for an order of 500 to 999 items, 14.81 euros for an order of 1,000 to 2,499 items, 17.39 euros for an order of 3,000 to 4,499 items, and 4.30 euros for an order of 5,000 or more items.\n\nI don't know."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docqa",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "[2] The terms for the smallest order state that it must be 48 items of one kind, and the delivery time is between 15 to 20 working days. The price for 500 to 999 items is 13.40 euros, for 1000 to 4999 items is 14.81 euros, for 5000 to 9999 items is 15.30 euros, and for 10000+ items is 16.10 euros.\n\nI don't know."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docqa",
+  "question": "How much does one delivery cost?",
+  "answer": "The delivery cost is 190 euros, whatever its size."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docqa",
+  "question": "How soon must we report broken items?",
+  "answer": "[1] kilnworth-prices-2027.pdf, 2026-12-01\n\nI don't know."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docqa",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "Within 1 percent a month after the invoice is paid after 45 days."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docqa",
+  "question": "What is the smallest order?",
+  "answer": "The smallest order is 48 items of one kind, as specified in the document's date [1], which is valid from 1 March 2027."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "markitdown",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "[1] Kilnworth-prices-2027.pdf, Trade price list 2027, 2026-12-01\n\nThe price for a large mug, 1.6 l, is 17.96 euros."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "markitdown",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "[1] Kilnworth-prices-2027.pdf, Trade price list 2027, 2026-12-01\n\nThe answer is [6] KM-45S"
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "markitdown",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "[1] Kilnworth-prices-2027.pdf, Trade price list 2027, 2026-12-01\n\nThe standard teapot, 1.0 l costs 13.40 euros if ordered from 48 to 499."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "markitdown",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "The spare lid costs 3.20 euros if we order 500 to 999 items. [1]"
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "markitdown",
+  "question": "How much does one delivery cost?",
+  "answer": "The delivery cost is 190 euros, whatever its size. [1]"
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "markitdown",
+  "question": "How soon must we report broken items?",
+  "answer": "[1] kilnworth-prices-2027.pdf, Trade price list 2027, 2026-12-01\n\nThe document specifies that broken items must be reported within 10 working days of delivery."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "markitdown",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "After 45 days, we add 1 percent a month to the invoice for broken items."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "markitdown",
+  "question": "What is the smallest order?",
+  "answer": "The smallest order is 48 items of one kind, as specified in the document's details. [1]"
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "pymupdf",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "[1] The teapot with strainer costs 15.30€, the Large mug costs 4.30€, and the Large teapot costs 17.96€ if ordered from 48 to 499. [2] The smallest order is 48 items of one kind, and you can mix colours but not sizes. [3] Within 10 working days of the delivery, send photos. [4] The delivery time is 15 to 20 working days to your warehouse."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "pymupdf",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "[1] The mug with a gold rim costs 6.60 euros if we order 500 to 999.\n\nI don't know."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "pymupdf",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "[1] The standard teapot, 1.0 l costs 13.40 euros if ordered from 2026-12-01."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "pymupdf",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "The spare lid costs 2.94 if we order 500 to 999."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "pymupdf",
+  "question": "How much does one delivery cost?",
+  "answer": "The cost of one delivery is 190 euros, whatever its size."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "pymupdf",
+  "question": "How soon must we report broken items?",
+  "answer": "I don't know."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "pymupdf",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "After 45 days, we add 1 percent a month to the invoice for the unpaid amount."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "pymupdf",
+  "question": "What is the smallest order?",
+  "answer": "[1] The smallest order is 48 items of one kind, as specified in the document's details."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docling",
+  "question": "What does a large mug cost if we order 48 to 499?",
+  "answer": "[1] Kilnworth-prices-2027.pdf, Trade price list 2027, 2026-12-01\n\nThe answer is [1]."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docling",
+  "question": "What does a mug with a gold rim cost if we order 500 to 999?",
+  "answer": "[1] The Teapots fact states that a small mug, 250 ml costs [3]10 euros.\n\n## I don't know."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docling",
+  "question": "What does a standard teapot cost if we order 48 to 499?",
+  "answer": "[1] The standard teapot, 1.0 l costs 13.40 euros if ordered from 2026-12-01.\n\n## Teapots\n\n| Item                        | Code   | 48 to 499   | 500 to 999   | 1,000 up   |\n|----------------------------------|--------|-------------|--------------|------------|\n| Standard teapot, 1.0 l       | KT-10  | 13.40       | 12.73        | 12.33      |\n| Teapot with strainer, 1.0 l | KT-12  | 16.10       | 15.30        | 14.81      |\n| Large teapot"
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docling",
+  "question": "What does a spare lid cost if we order 500 to 999?",
+  "answer": "The spare lid costs 3.20 euros if we order 500 to 999 items."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docling",
+  "question": "How much does one delivery cost?",
+  "answer": "The delivery cost is 190 euros, whatever its size."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docling",
+  "question": "How soon must we report broken items?",
+  "answer": "[1] kilnworth-prices-2027.pdf, Trade price list 2027, 2026-12-01\n\nI don't know."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docling",
+  "question": "What happens if we pay after 45 days?",
+  "answer": "After 45 days, we add 1 percent a month to the invoice for the cost of the delayed payment. I don't know."
+ },
+ {
+  "model": "allenai/OLMo-2-0425-1B-Instruct",
+  "parser": "docling",
+  "question": "What is the smallest order?",
+  "answer": "[1] kilnworth-prices-2027.pdf, Trade price list 2027, 2026-12-01\n\nThe smallest order is 48 items of one kind, as specified in the document."
+ }
+]

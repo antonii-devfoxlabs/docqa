@@ -1,0 +1,177 @@
+[
+ {
+  "file": "evals/parsers/kilnworth-prices-2027.pdf",
+  "kind": "row",
+  "words": ["Standard teapot, 1.0 l", "KT-10", "13.40", "12.73", "12.33"]
+ },
+ {
+  "file": "evals/parsers/kilnworth-prices-2027.pdf",
+  "kind": "row",
+  "words": ["Mug with a gold rim", "KM-45G", "6.60", "6.27", "6.07"]
+ },
+ {
+  "file": "evals/parsers/kilnworth-prices-2027.pdf",
+  "kind": "row",
+  "words": ["Item", "Code", "48 to 499", "500 to 999", "1,000 up"]
+ },
+ {
+  "file": "evals/parsers/kilnworth-prices-2027.pdf",
+  "kind": "under",
+  "words": ["Teapots", "Spare lid"]
+ },
+ {
+  "file": "evals/parsers/kilnworth-prices-2027.pdf",
+  "kind": "under",
+  "words": ["Mugs", "Large mug, 450 ml"]
+ },
+ {
+  "file": "evals/parsers/kilnworth-prices-2027.pdf",
+  "kind": "under",
+  "words": ["Smallest order", "48 items of one kind"]
+ },
+ {
+  "file": "evals/parsers/kilnworth-prices-2027.pdf",
+  "kind": "under",
+  "words": ["Delivery", "15 to 20 working days"]
+ },
+ {
+  "file": "evals/parsers/kilnworth-prices-2027.pdf",
+  "kind": "under",
+  "words": ["Payment", "After 45 days we add 1 percent"]
+ },
+ {
+  "file": "evals/parsers/kilnworth-prices-2027.pdf",
+  "kind": "under",
+  "words": ["Broken items", "within 10 working days"]
+ },
+ {
+  "file": "evals/parsers/kilnworth-prices-2027.pdf",
+  "kind": "sentence",
+  "words": ["A smaller order needs our agreement first."]
+ },
+ {
+  "file": "evals/parsers/kilnworth-prices-2027.pdf",
+  "kind": "sentence",
+  "words": ["Tell us within 10 working days of the delivery and send photos."]
+ },
+ {
+  "file": "pages/harbour-leaflet.pdf",
+  "kind": "under",
+  "words": ["Before the first pot", "needs no other preparation"]
+ },
+ {
+  "file": "pages/harbour-leaflet.pdf",
+  "kind": "under",
+  "words": ["Brewing", "Put the leaves in the strainer"]
+ },
+ {
+  "file": "pages/harbour-leaflet.pdf",
+  "kind": "under",
+  "words": ["Cleaning", "safe in the dishwasher"]
+ },
+ {
+  "file": "pages/harbour-leaflet.pdf",
+  "kind": "under",
+  "words": ["Never on the stove", "made for pouring"]
+ },
+ {
+  "file": "pages/harbour-leaflet.pdf",
+  "kind": "sentence",
+  "words": ["Warm the pot with a little hot water and pour it away."]
+ },
+ {
+  "file": "pages/harbour-leaflet.pdf",
+  "kind": "sentence",
+  "words": ["Do not put it on a stove, a hot plate or in the oven"]
+ },
+ {
+  "file": "pages/returns-policy.pdf",
+  "kind": "row",
+  "words": ["Broken item", "Report in 14 days", "The shop"]
+ },
+ {
+  "file": "pages/returns-policy.pdf",
+  "kind": "under",
+  "words": ["At a glance", "Sale item"]
+ },
+ {
+  "file": "pages/returns-policy.pdf",
+  "kind": "under",
+  "words": ["Unused items", "within 60 days of delivery"]
+ },
+ {
+  "file": "pages/returns-policy.pdf",
+  "kind": "under",
+  "words": ["Refunds", "within 14 days of receiving"]
+ },
+ {
+  "file": "pages/returns-policy.pdf",
+  "kind": "absent",
+  "words": ["Page 2 of 3"]
+ },
+ {
+  "file": "samples/returns-policy.docx",
+  "kind": "row",
+  "words": ["Broken item", "Report in 14 days", "The shop"]
+ },
+ {
+  "file": "samples/returns-policy.docx",
+  "kind": "under",
+  "words": ["At a glance", "Sale item"]
+ },
+ {
+  "file": "samples/returns-policy.docx",
+  "kind": "under",
+  "words": ["Unused items", "within 60 days of delivery"]
+ },
+ {
+  "file": "samples/returns-policy.docx",
+  "kind": "under",
+  "words": ["Refunds", "within 14 days of receiving"]
+ },
+ {
+  "file": "pages/lamp-shades-sheet.pdf",
+  "kind": "under",
+  "words": ["Bulbs", "Read it before you fit a bulb."]
+ },
+ {
+  "file": "pages/lamp-shades-sheet.pdf",
+  "kind": "sentence",
+  "words": ["MAX 10 W"]
+ },
+ {
+  "file": "pages/lamp-shades-sheet.pdf",
+  "kind": "under",
+  "words": ["Colours", "Paper shades come in white only."]
+ },
+ {
+  "file": "pages/kilnworth-letter.pdf",
+  "kind": "sentence",
+  "words": ["leaves on 6 January 2027"]
+ },
+ {
+  "file": "pages/kilnworth-letter.pdf",
+  "kind": "sentence",
+  "words": ["From 1 January 2027"]
+ },
+ {
+  "file": "pages/kilnworth-letter.pdf",
+  "kind": "sentence",
+  "words": ["a charge of 9.50 euros a box"]
+ },
+ {
+  "file": "pages/returns-form.pdf",
+  "kind": "sentence",
+  "words": ["Put this form in the box with the item you send back."]
+ },
+ {
+  "file": "pages/returns-form.pdf",
+  "kind": "sentence",
+  "words": ["within 60 days of delivery"]
+ },
+ {
+  "file": "pages/returns-form.pdf",
+  "kind": "absent",
+  "words": ["refuncl arrives"]
+ }
+]

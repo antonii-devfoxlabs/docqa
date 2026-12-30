@@ -4018,6 +4018,62 @@ pass mark.
 
 `decisions/eval-libraries.md` says what we use, and when to look again.
 
+## Document parsers: what each one reads
+
+Three ready-made parsers, tried out next to DocQA's own PDF reader on seven
+files. Each has an environment of its own (inline script metadata), and they
+share only files with DocQA:
+
+```bash
+uv run trials/parse_markitdown.py ../pages/harbour-leaflet.pdf
+uv run trials/parse_pymupdf.py ../pages/harbour-leaflet.pdf
+uv run trials/parse_docling.py ../pages/harbour-leaflet.pdf
+```
+
+save what they read as Markdown in `evals/parsers/<parser>/`. Docling's first
+run downloads about 1 GB of packages and 1 GB of models. `--pictures` makes it
+keep the words inside pictures, in `docling-pictures/`.
+
+`evals/parsers/checks.json` holds 35 checks, written from the pages by a
+person. A `row` wants its words on one line and in order, `under` wants words
+below a heading, `sentence` wants a whole sentence, and `absent` wants words
+to be gone.
+
+```bash
+uv run python trials/compare_parsers.py
+uv run python trials/compare_parsers.py --misses docling
+```
+
+On 30 December 2026: DocQA 20 of 35, MarkItDown 7, PyMuPDF 30, Docling 29,
+and 30 with `--pictures`. `--own` reads the files with DocQA's reader again.
+
+`evals/parsers/kilnworth-prices-2027.pdf` was written for this comparison. It
+is not in `documents/`: its tables have no lines, and DocQA's reader tears the
+prices from their items. `evals/parsers/repaired/` holds Docling's version of
+it, with the one heading that a person put back:
+
+```bash
+uv run python trials/compare_parsers.py \
+  --check ../evals/parsers/repaired/kilnworth-prices-2027.pdf.md
+```
+
+A parser's mistake reaches the answer. Three small models answered eight
+questions about the price list, with the whole file as their one passage:
+
+```bash
+uv run python trials/ask_parsed.py
+```
+
+| Model | DocQA's text | MarkItDown | PyMuPDF | Docling |
+| --- | --- | --- | --- | --- |
+| Qwen3 1.7B | 5 of 8 | 8 | 8 | 8 |
+| Granite 4.0 1B | 5 of 8 | 8 | 6 | 8 |
+| OLMo 2 1B | 4 of 8 | 5 | 5 | 4 |
+
+`--show` prints the wrong answers, and `--run` asks the models again.
+
+`decisions/document-parsers.md` says what we use, and when to look again.
+
 ## Checks
 
 ```bash
