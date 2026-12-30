@@ -3051,14 +3051,14 @@ npm run build
 
 ## Open models: licences, sizes, quality
 
-DocQA uses 26 open-weight models: the ones that answer, judge,
+DocQA uses 29 open-weight models: the ones that answer, judge,
 embed, rerank, describe pictures and search pages, the one the web
 page suggests questions with, two it measured answers with, two it
-compares fine-tuning with, and three GGUF copies an inference server
-runs (see "A model server").
+compares fine-tuning with, three GGUF copies an inference server runs
+(see "A model server"), and three teachers for the placer.
 `python/src/docqa/models.py` lists each of them with its role, the
 licence tag its Hugging Face card gives and the number of weights in
-its files, checked on 28 and 29 December 2026.
+its files, checked on 28 to 30 December 2026.
 
 ```bash
 uv run docqa models
@@ -3601,6 +3601,89 @@ tables, so the tuned model sends five short searches of the text, such as
 "gift card expiry", to the tables. With a question mark added, four of the
 five go to the text; two other short searches go there without one. The
 kept-back part comes from the same examples and cannot show it.
+
+## A teacher for the placer: `docqa exam`, `docqa write`, `docqa mark`
+
+```bash
+llama-server -hf Qwen/Qwen3-8B-GGUF:Q4_K_M -c 8192 -np 4 --cors-origins localhost
+uv run docqa exam ../training/places.json --each
+uv run docqa write ../training/places.json --out ../drafts.json
+uv run docqa mark ../drafts.json --examples ../training/places.json --out ../more.json --test ../evals/questions.json ../evals/held_out.json ../evals/several.json ../evals/sql.json ../evals/sql_held_out.json ../evals/both.json ../evals/short.json
+uv run docqa tune ../training/places.json --more ../training/places_teacher.json --rounds 3 --save ../documents/.docqa/placer
+```
+
+A big model writes more examples for the small placer: distillation, with
+labels rather than probabilities. The three commands need a server
+(`--server`); nobody has to run them, because what they gave is in the
+repository: `training/teacher_drafts.json` has every draft with the place it
+was written for, the place it got and what was decided, and
+`training/places_teacher.json` has the kept ones as examples.
+
+- `docqa exam` asks the teacher where the 370 labelled questions are answered.
+  Its prompt (`distill.RULE`) was improved on 120 of the 297 examples the
+  small model learns from, never on the 73 kept back.
+- `docqa write` asks for two questions about each passage and ten about each
+  subject of the tables, once as full questions and once as short searches.
+  Questions for both places are two finished ones joined. It writes nothing
+  about a subject of the kept-back questions.
+- `docqa mark` asks for each draft's place without saying what it was written
+  for, and keeps a draft only when the two agree, it is new, and it is no
+  near-copy of a test or kept-back question.
+
+The exam on 30 December 2026, all three in 4 bits (Q4_K_M) with one prompt
+that was written from Qwen3's mistakes:
+
+| Teacher | Right, of 370 | Tables, of 108 | Text, of 215 | Both, of 47 |
+| --- | --- | --- | --- | --- |
+| Qwen3 8B | 349 | 99 | 203 | 47 |
+| Granite 4.2 8B | 323 | 102 | 177 | 44 |
+| Ministral 3 8B | 351 | 100 | 208 | 43 |
+
+All three licences are Apache 2.0, which puts no limit on what the answers
+are used for. A hosted model's terms may: read them first.
+
+Of 926 drafts, 697 were kept, 124 were near-copies of a question used for
+checking, in 81 the two places differed, and 24 were there already. 200 kept
+ones read by hand had no wrong place; about 60 of the 81 thrown out were
+right, so the second look is strict.
+
+### What more examples are worth: `docqa few`
+
+```bash
+uv run docqa few ../training/places.json --more ../training/places_teacher.json --test ../evals/questions.json ../evals/held_out.json ../evals/several.json ../evals/sql.json ../evals/sql_held_out.json ../evals/both.json
+uv run docqa few ../training/places.json --more ../training/places_teacher.json --test ../evals/short.json
+```
+
+`docqa few` trains the classifier of words on a few of the 297 examples, the
+mean of 20 draws, alone and with the teacher's 697:
+
+| Own examples | Kept back, of 73 | With the teacher | Test, of 131 | With the teacher | Short, of 46 | With the teacher |
+| --- | --- | --- | --- | --- | --- | --- |
+| 15 | 48 | 53 | 100 | 116 | 30 | 43 |
+| 30 | 54 | 54 | 108 | 116 | 34 | 43 |
+| 60 | 56 | 56 | 113 | 117 | 37 | 43 |
+| 120 | 58 | 58 | 118 | 120 | 39 | 43 |
+| 297 | 61 | 61 | 121 | 122 | 43 | 44 |
+
+`evals/short.json` holds 46 short searches with no question mark, 28 for the
+text and 18 for the tables, written by hand before any model saw them: the 131
+test questions had shown that the tuned placer sends such searches to the
+tables, so they can no longer judge the repair.
+
+The tuned models, best round by the kept-back questions; 6 rounds on the 297
+examples, 3 on 994:
+
+| Model, seed | Learned from | Kept back, of 73 | Test, of 131 | Short, of 46 |
+| --- | --- | --- | --- | --- |
+| Qwen3 0.6B, 0 / 1 / 2 | the 297 | 65 / 66 / 66 | 117 / 120 / 123 | 33 / 38 / 43 |
+| Qwen3 0.6B, 0 / 1 / 2 | and the teacher's | 63 / 64 / 67 | 118 / 123 / 119 | 41 / 43 / 39 |
+| Granite 4.0 350M, 0 | the 297 | 63 | 119 | 39 |
+| Granite 4.0 350M, 0 | and the teacher's | 64 | 108 | 40 |
+| SmolLM2 360M, 0 | the 297 | 55 | 96 | 18 |
+| SmolLM2 360M, 0 | and the teacher's | 60 | 118 | 36 |
+
+So the teacher helps a weak student and whoever has few examples, and changes
+little for the rest. The placer stays as it was.
 
 ## Checks
 

@@ -5891,7 +5891,7 @@ def test_models_lists_every_model_with_its_licence_and_size(
     assert "page search (compared); licence reviewed" in printed
     assert "; a copy of Qwen/Qwen3-0.6B" in printed
     assert max(len(line) for line in lines) <= 78
-    assert lines[-1] == "26 models, every licence permissive or reviewed"
+    assert lines[-1] == "29 models, every licence permissive or reviewed"
 
 
 def test_models_stops_on_a_licence_nobody_reviewed(
