@@ -186,6 +186,23 @@ def test_a_plan_with_a_fault_is_not_sealed(
     run(monkeypatch, "targets", str(project), "--seal")
 
 
+def test_a_wrong_label_of_a_conflict_is_not_sealed(
+    monkeypatch: pytest.MonkeyPatch,
+    project: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = project / CONFLICTS
+    cases = json.loads(path.read_text(encoding="utf-8"))
+    cases[0]["passages"][0]["heading"] = "No such heading"
+    path.write_text(json.dumps(cases), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "targets", str(project), "--seal")
+    errors = capsys.readouterr().err
+    assert f"{CONFLICTS}: no passage" in errors
+    assert "no kind conflict" not in errors
+    assert "nothing is sealed yet" in errors
+
+
 def test_a_seal_holds_with_the_line_ends_of_windows(project: Path) -> None:
     before = seals(project)
     held = project / HELD_OUT

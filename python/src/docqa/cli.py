@@ -204,6 +204,7 @@ from docqa.pictures import INSTRUCTION as PICTURE_INSTRUCTION
 from docqa.pictures import TOP as PICTURE_TOP
 from docqa.placers import ADAPTER, PLACERS, SHOWN, WORDS
 from docqa.project import (
+    CONFLICTS,
     DOCUMENTS,
     GOALS,
     HELD_OUT,
@@ -4811,6 +4812,13 @@ def check_targets(options: argparse.Namespace) -> None:
             f"found: {targets.found:.2f} is not above what the keyword "
             "search finds already"
         )
+    # The conflict cases have a kind of their own, which `docqa cases` does
+    # not know, so their labels are checked here, before a seal closes them.
+    found += [
+        f"{CONFLICTS}: {mistake}"
+        for mistake in problems(read_cases(folder / CONFLICTS), passages)
+        if "no kind conflict: " not in mistake
+    ]
     for fault in found:
         print(f"docqa: {fault}", file=sys.stderr)
     if found:
