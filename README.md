@@ -3682,13 +3682,15 @@ examples, 3 on 994:
 | SmolLM2 360M, 0 | the 297 | 55 | 96 | 18 |
 | SmolLM2 360M, 0 | and the teacher's | 60 | 118 | 36 |
 
-The teacher itself, with its prompt, gets 118 of the 131 and 40 of the 46: the
-student can reach its teacher, not pass it. Trained on the teacher's examples
-alone, Qwen3 0.6B gets 98 and 105 of the 131 (seeds 0 and 1). With only 30
-examples of its own it gets 116 and 111 of the 131 and 33 and 28 of the 46;
-with the teacher's as well, 105 and 103, and 41 and 33. So the teacher helps
-the classifier of words with few examples and a weak student, changes little
-for a good student with 297 examples, and can harm one with 30. The placer stays as it was.
+The teacher itself, with its prompt, gets 118 of the 131 and 40 of the
+46: the student does about as well as its teacher, not much better.
+Trained on the teacher's examples alone, Qwen3 0.6B gets 98 and 105 of
+the 131 (seeds 0 and 1). With only 30 examples of its own it gets 116
+and 111 of the 131 and 33 and 28 of the 46; with the teacher's as
+well, 105 and 103, and 41 and 33. So the teacher helps the classifier
+of words with few examples and a weak student, changes little for a
+good student with 297 examples, and can harm one with 30. The placer
+stays as it was.
 
 ## Checks
 
