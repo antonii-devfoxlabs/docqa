@@ -4031,7 +4031,7 @@ uv run trials/parse_docling.py ../pages/harbour-leaflet.pdf
 ```
 
 save what they read as Markdown in `evals/parsers/<parser>/`. Docling's first
-run downloads about 1 GB of packages and 1 GB of models. `--pictures` makes it
+run downloads about 1 GB of packages and 0.5 GB of models. `--pictures` makes it
 keep the words inside pictures, in `docling-pictures/`.
 
 `evals/parsers/checks.json` holds 35 checks, written from the pages by a

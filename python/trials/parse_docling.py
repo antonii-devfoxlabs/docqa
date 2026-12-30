@@ -4,7 +4,8 @@
 # ///
 """Read files with Docling and save what it makes of them as Markdown, in
 evals/parsers/docling/. Models on this computer look at the page's layout,
-its tables and its scans: the first run downloads about 1 GB.
+its tables and its scans: the first run downloads about
+0.5 GB of models.
 
 --pictures also keeps the words inside pictures, in
 evals/parsers/docling-pictures/. Without it, Docling leaves

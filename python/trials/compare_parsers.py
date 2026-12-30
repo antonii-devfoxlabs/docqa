@@ -68,8 +68,12 @@ def passes(check: Check, markdown: str) -> bool:
             heading == title and words in plain(text)
             for title, text in sections(markdown)
         )
-    found = check.words[0] in plain(markdown)
-    return not found if check.kind == "absent" else found
+    text = plain(markdown)
+    found = check.words[0] in text
+    if check.kind == "absent":
+        # An empty text has no page footer either, but nobody read the page.
+        return text != "" and not found
+    return found
 
 
 def load_checks() -> list[Check]:

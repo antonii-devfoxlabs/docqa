@@ -58,6 +58,11 @@ def test_absent_fails_when_the_words_are_there() -> None:
     assert passes(check("absent", "Page 2 of 3"), PAGE)
 
 
+def test_an_empty_text_fails_absent() -> None:
+    assert not passes(check("absent", "Page 2 of 3"), "")
+    assert not passes(check("absent", "Page 2 of 3"), " \n\n")
+
+
 def test_a_file_that_was_not_read_fails_every_check() -> None:
     checks = [Check("notes.xyz", "absent", ["Page 2"])]
     assert compare_parsers.failed("docqa", checks) == checks

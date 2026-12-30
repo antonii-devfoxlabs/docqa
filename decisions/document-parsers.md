@@ -41,7 +41,7 @@ MarkItDown 0.1.10, pymupdf4llm 2.3, Docling 2.159.2.
 - PyMuPDF is under the AGPL or a paid licence. DocQA is used over a network,
   so the AGPL can ask us to offer our source code to everybody who uses it.
 - Docling is the best on the price list, and its licence is MIT. It brings
-  about 1 GB of packages and 1 GB of models: too much for a server that reads
+  about 1 GB of packages and 0.5 GB of models: too much for a server that reads
   a new file a few times a year. So it runs on one person's computer.
 
 ## Look again when
@@ -52,6 +52,8 @@ MarkItDown 0.1.10, pymupdf4llm 2.3, Docling 2.159.2.
 
 ## Found on the way
 
+- Checks find only the mistakes that we thought of. PyMuPDF passes all three
+  on the returns form, and still it lost the table of reasons.
 - The parser's mistake reaches the answer. From our reader's text of the price
   list, Qwen3 1.7B says that a large mug costs 16.10 euros. From each
   library's text it says 4.30, the right price.
