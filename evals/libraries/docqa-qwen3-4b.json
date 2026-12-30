@@ -1,0 +1,421 @@
+[
+ {
+  "question": "Can it come on Saturday?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "The workshop is open on Saturdays.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The showroom is open on Saturdays.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The answer is: Yes, it can come on Saturday.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "Who pays the postage when I return something I no longer want?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "The shop pays the return postage for broken or wrong items.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The shop covers the postage for returns.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The shop cannot refund an item that is lost on its way back.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "For an unused item you no longer want, you pay the return postage.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[1] and [2] are both dated 2026-12-01.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[1] and [2] provide specific information.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[3] generalizes that the shop covers the postage for returns.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[2] states: \"If you received an item you did not order, the shop pays the return postage.\"",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[1] states: \"For an unused item you no longer want, you pay the return postage. Use a tracked service: the shop cannot refund an item that is lost on its way back.\"",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The answer is based on [1] and [2].",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "How much is delivery to Spain for a 70 euro order?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "The delivery cost to Spain for a 70 euro order is 8.90 euros.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "Do I need the E14 ring for my small table lamp?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "The E14 ring is necessary for a small table lamp.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "A ring for E14 holders comes in the box.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "For a small table lamp, you may need the E14 ring.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The E14 ring is mentioned in both [1] and [2].",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[2] explicitly states that a ring for E14 holders comes in the box.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "What is a SKU?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "The SKU is a unique identifier for a product.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The SKU is specified in the context of the Stockist API.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The SKU is mentioned in the first passage as \"the stock code printed on its box and in the wholesale price list.\"",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "Quanto tempo tenho para devolver uma caneca?",
+  "score": 0.4,
+  "claims": [
+   {
+    "claim": "The user has 60 days to return an unused item.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The return period is provided under the condition that the item is in its original box with the paper wrap.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The information comes from passage [3].",
+    "verdict": "supported"
+   },
+   {
+    "claim": "Passage [3] is dated 2026-12-01.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "Passage [3] is later than passage [1] (2025-06-02) and [2] (2026-12-01).",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The answer refers to passage [3] as the source of the information.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The answer does not mention anything about the return period for used items.",
+    "verdict": "not stated"
+   },
+   {
+    "claim": "The answer does not mention anything about the return period for items not in their original box.",
+    "verdict": "contradicted"
+   },
+   {
+    "claim": "The answer does not mention anything about the return period for items without the paper wrap.",
+    "verdict": "contradicted"
+   },
+   {
+    "claim": "The answer does not mention anything about the return period for items purchased after the date of passage [3].",
+    "verdict": "not stated"
+   },
+   {
+    "claim": "The answer does not mention anything about the return period for items purchased before the date of passage [3].",
+    "verdict": "not stated"
+   },
+   {
+    "claim": "The answer does not mention anything about the return period for items purchased in 2025.",
+    "verdict": "not stated"
+   },
+   {
+    "claim": "The answer does not mention anything about the return period for items purchased in 2026.",
+    "verdict": "not stated"
+   },
+   {
+    "claim": "The answer does not mention anything about the return period for items purchased in 2027.",
+    "verdict": "not stated"
+   },
+   {
+    "claim": "The answer does not mention anything",
+    "verdict": "not stated"
+   }
+  ]
+ },
+ {
+  "question": "Posso devolver um cartão-presente?",
+  "score": 0.75,
+  "claims": [
+   {
+    "claim": "Yes, you can return a gift card under certain conditions.",
+    "verdict": "contradicted"
+   },
+   {
+    "claim": "According to the passage [1], gift cards cannot be returned.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "Passage [2] mentions that gift cards can be used on sale items and that a refund from a sale item bought with a gift card goes back onto the gift card, not to the bank.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "Since passage [1] explicitly states that gift cards cannot be returned, the answer is: [1].",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "Can you paint my name on a mug?",
+  "score": 0.5714285714285714,
+  "claims": [
+   {
+    "claim": "[1] and [2] provide conflicting answers.",
+    "verdict": "contradicted"
+   },
+   {
+    "claim": "[1] says yes.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[2] says no.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[2] was last updated on 2026-12-01.",
+    "verdict": "not stated"
+   },
+   {
+    "claim": "[1] was last updated on 2025-06-02.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The most recent and correct answer is [2].",
+    "verdict": "contradicted"
+   },
+   {
+    "claim": "[2] says no, we do not paint names on mugs.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "Can I visit the workshop where the mugs are made?",
+  "score": 0.75,
+  "claims": [
+   {
+    "claim": "You can visit the workshop where the mugs are made.",
+    "verdict": "not stated"
+   },
+   {
+    "claim": "The workshop is not open to visitors because it is small, full of wet clay and hot kilns, and they would spend the day talking instead of making.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The workshop is open to visitors on Saturdays at the warehouse in Porto.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The workshop is open to visitors once a year on the first Saturday of June.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "How long can I send a mug back?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "[3] states that you can return an unused item within 60 days of delivery.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[3] states that you can return an unused item within 60 days of delivery, provided it is in its original box with the paper wrap.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[3] states that the policy was changed on 1 December 2026, but orders delivered before that date still have 60 days.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[2] states that you can return an unused item within 30 days of delivery.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[2] states that this is no longer the case as per [3].",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "What bulb can I use in a linen shade?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "LED bulbs are recommended for use in a linen shade.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "My mug arrived broken. Do I have to send it back?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "If an item arrives broken, you should take a photo of the item and box, and report it within 14 days of delivery.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The shop sends a new item when an item arrives broken.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "Gift cards cannot be returned.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "Items made to order cannot be returned unless they arrive broken or are not what you ordered.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The answer is: [1] You do not need to send the broken mug back.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "How do I get tea stains out of a teapot?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "To get tea stains out of a teapot, fill the teapot with warm water and two spoons of baking soda, leave it for an hour, then rinse it.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "Do you answer order questions on social media?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "No, we do not answer order questions on social media.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "Is an old 60 watt bulb all right under my shade?",
+  "score": 1.0,
+  "claims": []
+ },
+ {
+  "question": "gift card expiry",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "The gift card expiry date is three years from the day it was bought.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "The shop changed the gift card expiry date on 20 May 2026.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "A gift card lasts three years from the day it was bought.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "Before 20 May 2026, a gift card lasted one year.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "complaints email",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "If you are not happy with how support handled a problem, you should write to complaints@shop.example with your order number and what happened.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "Who pays the postage to send back a wrong item?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "The shop pays the postage to send back a wrong item.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[1] and [2] both state that the shop pays the postage to send back a wrong item.",
+    "verdict": "supported"
+   },
+   {
+    "claim": "[3] also mentions that the shop sends the right item and emails a prepaid label for returning the wrong one.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "What does the order status packed mean?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "The order status \"packed\" means that the boxes are packed and wait for the carrier.",
+    "verdict": "supported"
+   }
+  ]
+ },
+ {
+  "question": "¿Puedo devolver un artículo comprado en rebajas?",
+  "score": 1.0,
+  "claims": [
+   {
+    "claim": "You can return a sale item within 30 days of delivery.",
+    "verdict": "supported"
+   }
+  ]
+ }
+]

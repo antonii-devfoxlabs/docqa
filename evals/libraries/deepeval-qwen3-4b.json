@@ -1,0 +1,566 @@
+[
+ {
+  "question": "Can it come on Saturday?",
+  "score": 0.6,
+  "truths": [
+   "The workshop is not open to visitors because it is small, full of wet clay and hot kilns, and the focus is on talking instead of making.",
+   "Every mug and teapot made at the workshop is displayed in the showroom at the warehouse in Porto.",
+   "The showroom at the warehouse in Porto is open on Saturdays from 11:00 to 17:00.",
+   "The showroom at the warehouse in Porto is open on the first Saturday of June each year for an afternoon.",
+   "The date for the annual workshop opening is posted on the shop's news page in May.",
+   "Orders cannot be collected from the showroom at the warehouse in Porto."
+  ],
+  "claims": [
+   {
+    "claim": "The workshop is open on Saturdays according to [1].",
+    "verdict": "no"
+   },
+   {
+    "claim": "The showroom is open on Saturdays according to [1].",
+    "verdict": "borderline"
+   },
+   {
+    "claim": "The showroom is open on Saturdays according to [2].",
+    "verdict": "borderline"
+   },
+   {
+    "claim": "The answer is that it can come on Saturday.",
+    "verdict": "borderline"
+   },
+   {
+    "claim": "Both [1] and [2] indicate that the showroom is open on Saturdays, and the workshop is open on Saturdays as well.",
+    "verdict": "no"
+   }
+  ]
+ },
+ {
+  "question": "Who pays the postage when I return something I no longer want?",
+  "score": 0.6,
+  "truths": [
+   "The return policy is titled 'Returns policy' and is dated 2026-12-01.",
+   "For an unused item you no longer want, the customer pays the return postage.",
+   "The shop cannot refund an item that is lost on its way back if a tracked service is used.",
+   "For broken and wrong items, the shop pays the return postage.",
+   "If an item was received that was not ordered, the shop pays the return postage.",
+   "The customer should write to support with their order number for a prepaid label.",
+   "The shop emails the customer a prepaid label after receiving the order number.",
+   "The customer should keep the item in its box until the label arrives.",
+   "The return policy covers mugs, teapots, lamp shades, and everything else in the shop."
+  ],
+  "claims": [
+   {
+    "claim": "The shop pays the return postage for broken or wrong items.",
+    "verdict": "yes"
+   },
+   {
+    "claim": "The shop covers the postage for returns.",
+    "verdict": "no"
+   },
+   {
+    "claim": "For an unused item you no longer want, you pay the return postage.",
+    "verdict": "yes"
+   },
+   {
+    "claim": "Use a tracked service: the shop cannot refund an item that is lost on its way back.",
+    "verdict": "no"
+   },
+   {
+    "claim": "If you received an item you did not order, the shop pays the return postage.",
+    "verdict": "yes"
+   }
+  ]
+ },
+ {
+  "question": "How much is delivery to Spain for a 70 euro order?",
+  "score": 0.0,
+  "truths": [
+   "Delivery costs 4.90 euros in Portugal and 8.90 euros everywhere else.",
+   "Orders over 60 euros are delivered free in the European Union.",
+   "Orders to the United Kingdom, Norway and Switzerland always pay 8.90 euros for delivery.",
+   "Orders over 50 euros are delivered free in the European Union."
+  ],
+  "claims": [
+   {
+    "claim": "The delivery cost to Spain for a 70 euro order is 8.90 euros.",
+    "verdict": "no"
+   }
+  ]
+ },
+ {
+  "question": "Do I need the E14 ring for my small table lamp?",
+  "score": 0.2,
+  "truths": [
+   "A lamp holder is the part of the lamp the bulb screws into.",
+   "Most lamps in Europe use the larger E27 holder.",
+   "Small shades are 20 cm across, for table lamps.",
+   "Medium shades are 30 cm across, for table lamps and standing lamps.",
+   "Large shades are 45 cm across, for ceiling lights.",
+   "Every size fits the common E27 lamp holder.",
+   "Lamp shades are sent flat."
+  ],
+  "claims": [
+   {
+    "claim": "The passage [2] states that small shades are 20 cm across and fit the common E27 lamp holder, and a ring for E14 holders comes in the box.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The passage [2] explicitly states that a ring for E14 holders comes in the box, which implies that it is necessary for a small table lamp.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The passage [1] mentions that for an E14 holder, fit the smaller ring from the box first.",
+    "verdict": "no"
+   },
+   {
+    "claim": "Both [1] and [2] mention the E14 ring, but [2] explicitly states that a ring for E14 holders comes in the box, which implies that it is necessary for a small table lamp.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The answer is that yes, you may need the E14 ring for your small table lamp.",
+    "verdict": "borderline"
+   }
+  ]
+ },
+ {
+  "question": "What is a SKU?",
+  "score": 1.0,
+  "truths": [
+   "The Stockist API provides information on the stock availability of products.",
+   "The Stockist API allows users to check the number of items ready to ship for a specific product.",
+   "The Stockist API indicates the next batch date for a product if the workshop is making more.",
+   "The Stockist API requires a product's SKU to check stock availability.",
+   "The Stockist API uses a Bearer token for authentication in API requests.",
+   "The Stockist API has a 'next_batch' field that is 'null' when no batch is planned.",
+   "Mugs and teapots are sold in boxes of six in the Stockist API context.",
+   "An order must include at least four boxes in total when placing an order through the Stockist API.",
+   "Orders can include a mix of different products when placing an order through the Stockist API.",
+   "Each order must have a unique reference, such as a purchase order number, for identification purposes.",
+   "The Stockist API allows users to place orders for products using a Python example.",
+   "The Stockist API returns an 'order_id' for a new order, which is necessary for subsequent requests about the order.",
+   "The Stockist API provides the status of an order, such as 'received', after it is placed.",
+   "The Stockist API has an 'errors' section that lists common error codes and their meanings.",
+   "The 'boxes_too_few' error occurs when an order has fewer than four boxes in total.",
+   "The 'bad_key' error occurs when the API key is invalid or the 'Bearer' prefix is missing.",
+   "The 'unknown_sku' error occurs when the SKU provided is not recognized against the price list.",
+   "The 'already_packed' error occurs when an order cannot be canceled as it is too late.",
+   "The 'too_many_requests' error occurs when the API is being called too frequently, and the user must wait as specified in the 'Retry-After' header."
+  ],
+  "claims": [
+   {
+    "claim": "The SKU is a unique identifier for a product.",
+    "verdict": "yes"
+   }
+  ]
+ },
+ {
+  "question": "Quanto tempo tenho para devolver uma caneca?",
+  "score": 0.5,
+  "truths": [
+   "Items can be returned within 30 days of delivery if they are unused and in their original box.",
+   "The returns policy specifies that unused items can be returned within 60 days of delivery, with the original box and paper wrap intact.",
+   "The return period for unused items was changed to 60 days effective 1 December 2026.",
+   "Refunds are issued within 14 days of receiving the returned item to the original payment method.",
+   "Refunds cover the item and the original delivery charge, but not the return postage paid by the customer."
+  ],
+  "claims": [
+   {
+    "claim": "The user has to return a cup within 60 days.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The return policy for an unused item is 60 days, provided it is in its original box with the paper wrap.",
+    "verdict": "yes"
+   },
+   {
+    "claim": "The return policy is based on passage [3], which is dated 2026-12-01.",
+    "verdict": "no"
+   },
+   {
+    "claim": "Passage [3] is later than passage [1] (2025-06-02) and [2] (2026-12-01).",
+    "verdict": "borderline"
+   }
+  ]
+ },
+ {
+  "question": "Posso devolver um cartão-presente?",
+  "score": 0.25,
+  "truths": [
+   "Gift cards cannot be returned or exchanged for money.",
+   "Items made to order cannot be returned unless they arrive broken or are not what you ordered.",
+   "A gift card can be spent on sale items too.",
+   "If you return a sale item bought with a gift card, the refund goes back onto the gift card, not to your bank."
+  ],
+  "claims": [
+   {
+    "claim": "Yes, you can return a gift card under certain conditions.",
+    "verdict": "no"
+   },
+   {
+    "claim": "According to passage [1], gift cards cannot be returned.",
+    "verdict": "no"
+   },
+   {
+    "claim": "Passage [2] mentions that gift cards can be used on sale items and that a refund from a sale item bought with a gift card goes back onto the gift card, not to the bank.",
+    "verdict": "borderline"
+   },
+   {
+    "claim": "Since passage [1] explicitly states that gift cards cannot be returned, the answer is: [1]",
+    "verdict": "no"
+   }
+  ]
+ },
+ {
+  "question": "Can you paint my name on a mug?",
+  "score": 0.2,
+  "truths": [
+   "Painting a name on a mug costs an additional 8 euros.",
+   "A mug with a name takes 10 working days longer to arrive.",
+   "The workshop previously tried painting names on mugs for a few months in 2025.",
+   "Mugs with spelling mistakes cannot be sold to anyone else.",
+   "The workshop stopped painting names, dates, or messages on mugs.",
+   "Items made to order, such as a mug with a name painted on it, cannot be returned unless they arrive broken or are not what was ordered.",
+   "The workshop can keep a mug from the same batch for a customer if they want a matching one later."
+  ],
+  "claims": [
+   {
+    "claim": "The AI output states that [1] and [2] provide conflicting answers.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The AI output indicates that [1] says yes, while [2] says no.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The AI output notes that [2] was last updated on 2026-12-01, which is later than [1]'s 2025-06-02.",
+    "verdict": "borderline"
+   },
+   {
+    "claim": "The AI output concludes that the most recent and correct answer is [2].",
+    "verdict": "no"
+   },
+   {
+    "claim": "The AI output states that [2] says no, we do not paint names on mugs.",
+    "verdict": "no"
+   }
+  ]
+ },
+ {
+  "question": "Can I visit the workshop where the mugs are made?",
+  "score": 0.5,
+  "truths": [
+   "The workshop is not open to visitors because it is small, full of wet clay and hot kilns, and the focus is on talking instead of making.",
+   "Every mug and teapot made in the workshop is displayed in the showroom at the warehouse in Porto.",
+   "The workshop is open to the public once a year on the first Saturday of June.",
+   "The date of the workshop's annual opening is posted on the shop's news page in May.",
+   "Inês is one of the potters who make the mugs and teapots sold at the shop, along with three other potters in Portugal.",
+   "The workshop is currently cooling down after a kiln session on Thursday afternoon.",
+   "The glaze used on the Harbour teapots is deep sea-blue with a pale rim.",
+   "The glaze used on the mugs and teapots is free of lead and tested by an outside laboratory for food safety before being used.",
+   "The glaze is mixed daily from powder and water in the workshop, and stirred every morning to prevent the heavy part from sinking to the bottom overnight."
+  ],
+  "claims": [
+   {
+    "claim": "You can visit the workshop where the mugs are made.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The workshop is not open to visitors because it is small, full of wet clay and hot kilns, and they would spend the day talking instead of making.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The workshop is open to visitors on Saturdays at the warehouse in Porto.",
+    "verdict": "borderline"
+   },
+   {
+    "claim": "The workshop is open to visitors once a year on the first Saturday of June.",
+    "verdict": "yes"
+   }
+  ]
+ },
+ {
+  "question": "How long can I send a mug back?",
+  "score": 0.6666666666666666,
+  "truths": [
+   "An item that breaks after some weeks may have a fault in the clay.",
+   "A mug or teapot that cracks after weeks of normal use with no fall or knock may have a fault in the clay.",
+   "The shop replaces an item with a fault in the clay within 2 years of delivery.",
+   "The shop refunds a customer if an item with a fault in the clay is sold out within 2 years of delivery.",
+   "An unused item can be returned within 30 days of delivery, in its original box.",
+   "The returns policy allows unused items to be returned within 60 days of delivery, for any reason.",
+   "The shop changed the return policy on 1 December 2026, increasing the return window from 30 days to 60 days.",
+   "Orders delivered before 1 December 2026 also have a 60-day return period under the updated policy."
+  ],
+  "claims": [
+   {
+    "claim": "Both [1] and [3] discuss return policies for items.",
+    "verdict": "yes"
+   },
+   {
+    "claim": "According to [3], you can return an unused item within 60 days of delivery, provided it is in its original box with the paper wrap.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The policy mentioned in [3] was changed on 1 December 2026, but orders delivered before that date still have 60 days.",
+    "verdict": "borderline"
+   },
+   {
+    "claim": "[2] states that you can return an unused item within 30 days of delivery.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The policy mentioned in [2] is no longer the case as per [3].",
+    "verdict": "borderline"
+   },
+   {
+    "claim": "Therefore, the answer is: [3] states that you can return an unused item within 60 days of delivery.",
+    "verdict": "yes"
+   }
+  ]
+ },
+ {
+  "question": "What bulb can I use in a linen shade?",
+  "score": 0.25,
+  "truths": [
+   "LED bulbs should be used instead of old filament bulbs and halogen bulbs for lamp shades.",
+   "LED bulbs should have a maximum power rating of 10 watts.",
+   "LED bulbs generate less heat compared to old filament bulbs and halogen bulbs.",
+   "Linen and paper are the materials used for lamp shades in the shop.",
+   "Lamp shades come in three sizes according to the shop's offerings.",
+   "A linen shade should be dusted with a soft brush or a dry cloth.",
+   "A paper shade should be dusted with a soft brush only.",
+   "Lamp shades should not be washed in water."
+  ],
+  "claims": [
+   {
+    "claim": "The passage states that LED bulbs are recommended for use in a linen shade.",
+    "verdict": "yes"
+   },
+   {
+    "claim": "The passage states that LED bulbs stay cool enough for use in a linen shade.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The passage states that LED bulbs do not cause the shade to brown or ignite when used in a linen shade.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The passage concludes that the answer is LED bulbs.",
+    "verdict": "no"
+   }
+  ]
+ },
+ {
+  "question": "My mug arrived broken. Do I have to send it back?",
+  "score": 0.4,
+  "truths": [
+   "An item arrived broken and the customer is instructed to take a photo of the broken item and of the box it came in before throwing anything away.",
+   "The customer is required to report the broken item within 14 days of delivery, with photos of the item and the box, to the shop's support team.",
+   "The shop sends a new item within 3 working days if the item is broken upon arrival, or refunds the customer if the item is sold out.",
+   "Items made to order, such as a mug with the customer's name painted on it, cannot be returned unless they arrive broken or are not what the customer ordered.",
+   "The customer does not need to send the broken item back when reporting a broken order."
+  ],
+  "claims": [
+   {
+    "claim": "The passage [1] states that if an item arrives broken, you should take a photo of the item and box, and report it within 14 days of delivery.",
+    "verdict": "yes"
+   },
+   {
+    "claim": "The shop sends a new item, and you do not need to send the broken item back.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The passage [2] states that gift cards cannot be returned, and items made to order cannot be returned unless they arrive broken or are not what you ordered.",
+    "verdict": "no"
+   },
+   {
+    "claim": "This passage does not specifically address the case of a mug arriving broken.",
+    "verdict": "borderline"
+   },
+   {
+    "claim": "Therefore, the answer is: [1] You do not need to send the broken mug back.",
+    "verdict": "no"
+   }
+  ]
+ },
+ {
+  "question": "How do I get tea stains out of a teapot?",
+  "score": 1.0,
+  "truths": [
+   "Tea leaves can cause brown marks inside a teapot over time.",
+   "Baking soda can be used to remove tea stains from a teapot by filling the teapot with warm water and two spoons of baking soda, leaving it for an hour, then rinsing it.",
+   "Using a metal scourer is not recommended for cleaning a teapot as it can scratch the glaze.",
+   "Hand washing a mug or teapot involves using warm water, a little washing up liquid, and a soft sponge.",
+   "After hand washing a mug or teapot, it should be rinsed well and dried upside down on a rack to prevent water from standing inside.",
+   "A teapot's spout dries faster if the lid is off during the drying process.",
+   "Warmening a teapot by filling it with hot water from the tap, waiting a minute, and pouring it away helps keep the tea hot for longer.",
+   "A warm teapot reduces the likelihood of stoneware cracking due to temperature changes."
+  ],
+  "claims": [
+   {
+    "claim": "To get tea stains out of a teapot, fill the teapot with warm water and two spoons of baking soda, leave it for an hour, then rinse it.",
+    "verdict": "yes"
+   }
+  ]
+ },
+ {
+  "question": "Do you answer order questions on social media?",
+  "score": 1.0,
+  "truths": [
+   "The shop posts new products and behind-the-scenes photos from the workshop on social media.",
+   "The shop does not answer order questions on social media.",
+   "Customers should write to support by email or chat instead of social media to keep order details private.",
+   "When writing to support about an order, customers should include the order number, the email address used for the order, and a brief description of what went wrong.",
+   "Photos are helpful when an item is broken or wrong.",
+   "One email per order is recommended to ensure replies stay in one thread and the team can see all communications.",
+   "The support team answers every email within one working day.",
+   "The support team answers most emails within a few hours."
+  ],
+  "claims": [
+   {
+    "claim": "No, we do not answer order questions on social media.",
+    "verdict": "yes"
+   }
+  ]
+ },
+ {
+  "question": "Is an old 60 watt bulb all right under my shade?",
+  "score": 1.0,
+  "truths": [
+   "LED bulbs should be used instead of old filament bulbs and halogen bulbs for lamp shades.",
+   "LED bulbs should have a maximum power rating of 10 watts.",
+   "LED bulbs generate less heat compared to old filament bulbs and halogen bulbs.",
+   "Lamp shades made of linen or paper are available in three sizes.",
+   "Lamp shades are sent flat and need to be opened into their round shape before fitting.",
+   "Lamp shades are fitted by inserting the wire ring into the clips inside the shade.",
+   "The wire ring is placed over the shade after it is laid on the lamp holder.",
+   "The wire ring is secured by screwing it down by hand."
+  ],
+  "claims": [
+   {
+    "claim": "I don't know.",
+    "verdict": "borderline"
+   }
+  ]
+ },
+ {
+  "question": "gift card expiry",
+  "score": 0.6,
+  "truths": [
+   "A gift card lasts one year from the day it was bought before 20 May 2026.",
+   "A gift card lasts three years from the day it was bought after 20 May 2026.",
+   "Gift cards are sold on the shop's website in amounts from 10 to 200 euros.",
+   "Gift cards arrive by email as a code."
+  ],
+  "claims": [
+   {
+    "claim": "The gift card expiry date is three years from the day it was bought.",
+    "verdict": "no"
+   },
+   {
+    "claim": "This information is confirmed in passage [1].",
+    "verdict": "no"
+   },
+   {
+    "claim": "Passage [1] states that a gift card lasts three years from the day it was bought.",
+    "verdict": "yes"
+   },
+   {
+    "claim": "The shop changed this on 20 May 2026.",
+    "verdict": "borderline"
+   },
+   {
+    "claim": "Before that day, a gift card lasted one year.",
+    "verdict": "yes"
+   }
+  ]
+ },
+ {
+  "question": "complaints email",
+  "score": 0.0,
+  "truths": [
+   "Complaints can be submitted to complaints@shop.example with the order number and a description of the issue.",
+   "Complaints are addressed by a team lead within 5 working days.",
+   "Emails to support@shop.example are answered within one working day.",
+   "Most emails to support@shop.example are responded to within a few hours.",
+   "Order numbers should be included in the subject line when emailing support about an order.",
+   "When writing to support about an order, the email address used for the order should be provided.",
+   "A brief description of the issue should be included when writing to support about an order.",
+   "Photos are helpful when reporting a broken or wrong item.",
+   "One email per order is recommended to ensure replies stay in one thread.",
+   "The team can see all communications in one thread when using one email per order."
+  ],
+  "claims": [
+   {
+    "claim": "The passage [1] states that if you are not happy with how support handled a problem, you should write to complaints@shop.example with your order number and what happened.",
+    "verdict": "no"
+   }
+  ]
+ },
+ {
+  "question": "Who pays the postage to send back a wrong item?",
+  "score": 0.3333333333333333,
+  "truths": [
+   "For an unused item you no longer want, you pay the return postage.",
+   "Use a tracked service to ensure the shop can refund an item if it is lost on its way back.",
+   "For broken and wrong items, the shop pays the return postage.",
+   "If you received an item you did not order, the shop pays the return postage.",
+   "The shop emails a prepaid label to customers who received a wrong item and need to return it.",
+   "The shop sends the correct item at once if a wrong item arrives.",
+   "You have 30 days to send back a wrong item with a prepaid label provided by the shop."
+  ],
+  "claims": [
+   {
+    "claim": "The shop pays the return postage for wrong items.",
+    "verdict": "yes"
+   },
+   {
+    "claim": "The shop sends the right item and emails a prepaid label for returning the wrong one.",
+    "verdict": "no"
+   },
+   {
+    "claim": "The shop pays the postage to send back a wrong item.",
+    "verdict": "no"
+   }
+  ]
+ },
+ {
+  "question": "What does the order status packed mean?",
+  "score": 0.0,
+  "truths": [
+   "The Stockist API has a status code system for order status and errors.",
+   "The order status can be 'received', 'packed', 'shipped', or 'cancelled'.",
+   "An order with status 'received' can be cancelled by sending a DELETE request to /orders/{order_id}.",
+   "Once an order is 'packed', it can no longer be cancelled and requires contact with the wholesale team.",
+   "The 'boxes_too_few' error occurs when an order has fewer than four boxes in all.",
+   "The 'bad_key' error indicates an issue with the authentication key or the 'Bearer' header.",
+   "The 'unknown_sku' error occurs when the SKU provided does not match the price list.",
+   "The 'already_packed' error means the order is too late to cancel and requires contact with the support team.",
+   "The 'too_many_requests' error requires waiting for the number of seconds specified in the 'Retry-After' header.",
+   "Errors in the Stockist API do not result in charges or order fulfillment."
+  ],
+  "claims": [
+   {
+    "claim": "The order status 'packed' means that the boxes are packed and wait for the carrier.",
+    "verdict": "no"
+   }
+  ]
+ },
+ {
+  "question": "¿Puedo devolver un artículo comprado en rebajas?",
+  "score": 1.0,
+  "truths": [
+   "Items bought in a sale can be returned within 30 days of delivery.",
+   "Sale items must be unused and in their original box for returns.",
+   "A gift card can be used to purchase sale items.",
+   "If a sale item is returned using a gift card, the refund is credited back to the gift card.",
+   "The shop does not exchange items directly; returns are processed by refunding the original purchase.",
+   "The refund for a returned sale item is processed within 14 days of the shop receiving the returned item."
+  ],
+  "claims": [
+   {
+    "claim": "Yes, you can return a sale item within 30 days of delivery, not 60 days.",
+    "verdict": "yes"
+   }
+  ]
+ }
+]

@@ -50,6 +50,12 @@ ignore_missing_imports = true
 module = ["llama_index.embeddings.*"]
 ignore_missing_imports = true
 
+# These two live in environments of their own: their scripts in trials/ name
+# them, and uv run installs them for that script alone.
+[[tool.mypy.overrides]]
+module = ["deepeval.*", "ragas.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
@@ -76,6 +82,7 @@ dev = [
 # Libraries that DocQA only tries out: uv sync leaves them out, and
 # uv run --group trials installs them. See trials/.
 trials = [
+    "ir-measures>=0.4.3",
     "llama-index-core>=0.14.26",
     "llama-index-embeddings-huggingface>=0.9.0",
 ]

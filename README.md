@@ -3952,6 +3952,72 @@ options, 47 with 30 chunks and 48 with 60.
 DocQA keeps its own search. `decisions/search-step.md` says why, and when to
 look again.
 
+## Eval libraries: what they count
+
+Two kinds of ready-made eval library, tried out next to DocQA's own code.
+
+ir-measures only counts. It is in the group `trials`:
+
+```bash
+uv run --group trials python trials/score_search.py
+```
+
+scores DocQA's search on the 49 questions of `questions.json` with
+`docqa.evaluate` and with the library: the same recall@3, precision@3, nDCG@3
+and MRR to the fourth decimal place. The library sorts by score, the highest
+first, so `--places`, which gives it the place as the score, turns every list
+round: recall@3 becomes 0, with no error.
+
+DeepEval and Ragas ask a model. Each has a metric called Faithfulness, and
+each needs an environment of its own: DeepEval 4.3.7 wants an older `click`
+than huggingface-hub does, and one of Ragas's packages does not install on
+Python 3.14. So `trials/faithful_deepeval.py` and `trials/faithful_ragas.py`
+name their packages in their first lines (inline script metadata), and `uv
+run` installs them for that script alone. The scripts and DocQA only share
+files, in `evals/libraries/`: `answers.json` holds 20 answers that a person
+graded in `evals/grades.json`, the 9 they failed on faithful and 11 they
+passed, each with the passages DocQA sent.
+
+With a model behind llama.cpp's server:
+
+```bash
+llama-server -hf Qwen/Qwen3-4B-GGUF:Q4_K_M \
+  -c 12288 -np 3 --reasoning off --cors-origins localhost
+uv run --group trials python trials/compare_faithful.py --own
+uv run trials/faithful_deepeval.py Qwen/Qwen3-4B-GGUF:Q4_K_M
+uv run trials/faithful_ragas.py Qwen/Qwen3-4B-GGUF:Q4_K_M
+```
+
+Both scripts turn the library's telemetry off. The saved scores need no
+model:
+
+```bash
+uv run --group trials python trials/compare_faithful.py
+```
+
+On 30 December 2026, an answer passing only when every claim passes:
+
+| Judge (4-bit) | Scorer | Mean | Caught | Wrongly failed |
+| --- | --- | --- | --- | --- |
+| granite-4.2-3b | DocQA | 0.76 | 7 of 9 | 3 of 11 |
+| granite-4.2-3b | DeepEval | 0.90 | 3 of 9 | 1 of 11 |
+| granite-4.2-3b | Ragas | 0.76 | 6 of 9 | 4 of 11 |
+| ministral-3-3b-instruct-2512 | DocQA | 0.91 | 4 of 9 | 1 of 11 |
+| ministral-3-3b-instruct-2512 | DeepEval | 0.64 | 9 of 9 | 4 of 11 |
+| ministral-3-3b-instruct-2512 | Ragas | 0.77 | 5 of 9 | 6 of 11 |
+| qwen3-4b | DocQA | 0.92 | 4 of 9 | 0 of 11 |
+| qwen3-4b | DeepEval | 0.51 | 8 of 9 | 7 of 11 |
+| qwen3-4b | Ragas | 0.87 | 5 of 9 | 2 of 11 |
+
+The metrics differ in two ways. DocQA and Ragas fail a claim that the passages
+do not mention; DeepEval calls it `borderline` and passes it (`--strict`
+counts it as failed). And DeepEval's judge reads a list of facts that it made
+from the passages, not the passages: their numbers and dates are often gone.
+`--claims "paint my name"` shows both. `--limit 0.5` uses DeepEval's default
+pass mark.
+
+`decisions/eval-libraries.md` says what we use, and when to look again.
+
 ## Checks
 
 ```bash
@@ -3961,14 +4027,14 @@ uv run --group trials mypy src tests trials
 uv run pytest
 ```
 
-The tests in `tests/test_trials.py` and `tests/test_rebuild_search.py` need
-the `trials` group and are skipped without it. The tests never call a model,
-so they need no API key; the embedding tests use a stand-in model, so they
-download nothing. Ingest scores the transcript's gaps with Granite; the
-tests read the scores it gave from `tests/talk_scores.json` instead. Record
-them again with `uv run python tests/record_scores.py` when the transcript,
-`GRANITE` or `WINDOW` changes. The tests in `tests/test_database.py` and
-`tests/test_sql.py` need the database of `compose.yaml` and are skipped when
-it is not running; each works in a schema of its own and drops it, so your
-own tables are never touched. GitHub Actions runs the same checks on every
-push, with the same database.
+The tests in `tests/test_trials.py`, `tests/test_rebuild_search.py` and
+`tests/test_score_search.py` need the `trials` group and are skipped without
+it. The tests never call a model, so they need no API key; the embedding tests
+use a stand-in model, so they download nothing. Ingest scores the transcript's
+gaps with Granite; the tests read the scores it gave from
+`tests/talk_scores.json` instead. Record them again with `uv run python
+tests/record_scores.py` when the transcript, `GRANITE` or `WINDOW` changes.
+The tests in `tests/test_database.py` and `tests/test_sql.py` need the
+database of `compose.yaml` and are skipped when it is not running; each works
+in a schema of its own and drops it, so your own tables are never touched.
+GitHub Actions runs the same checks on every push, with the same database.

@@ -1,0 +1,202 @@
+[
+ {
+  "question": "Can it come on Saturday?",
+  "answer": "[1] mentions that the workshop is open on Saturdays, and the showroom is open on Saturdays. [2] also confirms that the showroom is open on Saturdays. [3] does not mention Saturday specifically. \n\nThe answer is: Yes, it can come on Saturday. [1] and [2] indicate that the showroom is open on Saturdays, and the workshop is open on Saturdays as well.",
+  "passages": [
+   "[1] workshop-live-qa.md, Live from the workshop: your questions, 2026-11-12\nLive from the workshop: your questions\nAnother one: can I visit the workshop? The workshop itself is not open to visitors, because it is small, full of wet clay and hot kilns, and we would spend the day talking instead of making. But every mug and teapot we make is in the showroom at the warehouse in Porto, which is open on Saturdays, and once a year, on the first Saturday of June, we open the workshop for an afternoon. We put the date on the shop's news page in May.",
+   "[2] contact-and-hours.md, Contact and opening hours, 2026-09-14\nThe shop in Porto\nThe shop has a small showroom at the warehouse in Porto, open from 11:00\nto 17:00 on Saturdays. You can see and buy every mug, teapot and lamp\nshade there. Orders cannot be collected from the showroom.",
+   "[3] order-problems.md, Order problems, 2026-11-02\nPart of the order is missing\nLarger orders sometimes leave the warehouse in two boxes, and the\nsecond box can arrive a day later. Check the delivery email: it says how\nmany boxes were sent. If every box has arrived and an item is still\nmissing, write to support within 14 days of delivery."
+  ],
+  "faithful": false
+ },
+ {
+  "question": "Who pays the postage when I return something I no longer want?",
+  "answer": "[1] and [2] both mention that the shop pays the return postage for broken or wrong items, while [3] generalizes that the shop covers the postage for returns. Since [1] and [2] are both dated 2026-12-01, and they provide specific information, the answer is based on these passages.\n\n[1] states: \"For an unused item you no longer want, you pay the return postage. Use a tracked service: the shop cannot refund an item that is lost on its way back. For broken and wrong items, the shop pays.\"\n\n[2] states: \"If you received an item you did not order, the shop pays the return postage. Write to support",
+  "passages": [
+   "[1] returns-policy.md, Returns policy, 2026-12-01\nReturn postage\nFor an unused item you no longer want, you pay the return postage.\nUse a tracked service: the shop cannot refund an item that is lost on\nits way back. For broken and wrong items, the shop pays.",
+   "[2] returns-policy.md, Returns policy, 2026-12-01\nWrong items\nIf you received an item you did not order, the shop pays the return\npostage. Write to support with your order number, and the shop emails\nyou a prepaid label. Keep the item in its box until the label arrives.",
+   "[3] returns-policy.md, Returns policy, 2026-12-01\nReturns policy\nThis page explains how to return an item you bought from the shop, how\nlong you have, and who pays the postage. It covers mugs, teapots, lamp\nshades and everything else in the shop."
+  ],
+  "faithful": false
+ },
+ {
+  "question": "How much is delivery to Spain for a 70 euro order?",
+  "answer": "The delivery cost to Spain for a 70 euro order is 8.90 euros. [1]",
+  "passages": [
+   "[1] shipping.html, Shipping and delivery, 2026-11-16\nDelivery charges\nDelivery costs 4.90 euros in Portugal and 8.90 euros everywhere else. Orders over 60 euros are delivered free in the European Union. Orders to the United Kingdom, Norway and Switzerland always pay 8.90 euros.",
+   "[2] help-faq.md, Frequently asked questions, 2025-06-02\nWhat does delivery cost?\nDelivery costs 4.90 euros in Portugal and 8.90 euros everywhere else.\nOrders over 50 euros are delivered free in the European Union.",
+   "[3] order-problems.md, Order problems, 2026-11-02\nA delivery charge you did not expect\nOrders over 60 euros are delivered free in the European Union. If you\npaid a delivery charge on such an order, write to support with your\norder number: the shop refunds the charge. Orders to the United\nKingdom, Norway and Switzerland always pay for delivery."
+  ],
+  "faithful": false
+ },
+ {
+  "question": "Do I need the E14 ring for my small table lamp?",
+  "answer": "The passage [2] states that small shades are 20 cm across and fit the common E27 lamp holder, and a ring for E14 holders comes in the box. Therefore, for a small table lamp, you may need the E14 ring. [1] mentions that for an E14 holder, fit the smaller ring from the box first. \n\n[1] and [2] both mention the E14 ring, but [2] explicitly states that a ring for E14 holders comes in the box, which implies that it is necessary for a small table lamp. \n\nAnswer: Yes, you may need the E14 ring for your small table lamp. [2]",
+  "passages": [
+   "[1] lamp-shades.md, Lamp shades, no date\nLamp holders\nA lamp holder is the part of the lamp the bulb screws into. Most lamps\nin Europe use the larger E27 holder; small table lamps often use the\nE14 holder. Look at the bulb your lamp uses: its base is marked E27 or\nE14. For an E14 holder, fit the smaller ring from the box first.",
+   "[2] lamp-shades.md, Lamp shades, no date\nSizes\nSmall shades are 20 cm across, for table lamps. Medium shades are 30 cm\nacross, for table lamps and standing lamps. Large shades are 45 cm\nacross, for ceiling lights. Every size fits the common E27 lamp holder;\na ring for E14 holders comes in the box.",
+   "[3] lamp-shades.md, Lamp shades, no date\nFitting a shade\nLamp shades are sent flat. Take the shade out of its box, open it into\nits round shape, and push the wire ring into the clips inside. Then lay\nthe shade on the lamp holder, put the ring over it, and screw the ring\ndown by hand."
+  ],
+  "faithful": false
+ },
+ {
+  "question": "What is a SKU?",
+  "answer": "The SKU is a unique identifier for a product, which is specified in the context of the Stockist API. It is mentioned in the first passage [1] as \"the stock code printed on its box and in the wholesale price list.\" \n\n[1]",
+  "passages": [
+   "[1] stockist-api.md, Stockist API, 2026-12-15\nChecking stock\nAsk for one product by its SKU, the stock code printed on its box and\nin the wholesale price list. The answer says how many are ready to ship\ntoday, and when the next batch is due if the workshop is making more.\n\n```bash\n# How many small Harbour mugs are ready to ship?\ncurl https://api.shop.example/v1/stock/HRB-MUG-S \\\n  -H \"Authorization: Bearer $SHOP_API_KEY\"\n```\n\nThe answer:\n\n```json\n{\n  \"sku\": \"HRB-MUG-S\",\n  \"in_stock\": 140,\n  \"next_batch\": \"2027-01-20\"\n}\n```\n\n`in_stock` counts single items, not boxes. `next_batch` is `null` when\nno batch is planned.",
+   "[2] stockist-api.md, Stockist API, 2026-12-15\nPlacing an order > Create an order\nMugs and teapots are sold in boxes of six. An order needs at least four\nboxes in all, and you can mix products. Give each order your own\nreference, such as your purchase order number, so you can find it later.\nThis example in Python orders two boxes of small Harbour mugs and one\nof large teapots:\n\n```python\nimport os\n\nimport httpx\n\n# Two boxes of small Harbour mugs, one of large teapots\norder = {\n    \"items\": [\n        {\"sku\": \"HRB-MUG-S\", \"boxes\": 2},\n        {\"sku\": \"HRB-TEA-L\", \"boxes\": 1},\n    ],\n    \"reference\": \"PO-2291\",\n}\n\n# The key comes from the environment, never from the code\nresponse = httpx.post(\n    \"https://api.shop.example/v1/orders\",\n    json=order,\n    headers={\"Authorization\": f\"Bearer {os.environ['SHOP_API_KEY']}\"},\n)\nprint(response.json()[\"order_id\"])\n```\n\nThe answer holds the new order's `order_id`, such as `ord_8231`, and its\nstatus, `received`. Keep the `order_id`: every other request about the\norder needs it.",
+   "[3] stockist-api.md, Stockist API, 2026-12-15\nErrors\nWhen a request fails, the answer has a `status` code and an `error`\nthat says why. The ones you are most likely to see:\n\n| Code | Error | What to do |\n| --- | --- | --- |\n| 400 | `boxes_too_few` | Order at least four boxes in all |\n| 401 | `bad_key` | Check the key and the `Bearer` before it |\n| 404 | `unknown_sku` | Check the SKU against the price list |\n| 409 | `already_packed` | Too late to cancel: write to us |\n| 429 | `too_many_requests` | Wait as many seconds as `Retry-After` says |\n\nErrors are never charged, and a failed order places nothing."
+  ],
+  "faithful": false
+ },
+ {
+  "question": "Quanto tempo tenho para devolver uma caneca?",
+  "answer": "The question asks how long the user has to return a cup. According to the passage [3], the limit is 60 days for an unused item, provided it is in its original box with the paper wrap. The passage [3] is dated 2026-12-01, which is later than passage [1] (2025-06-02) and [2] (2026-12-01). Therefore, the answer is [3].\n\n[3] The user has 60 days to return an unused item, provided it is in its original box with the paper wrap.",
+  "passages": [
+   "[1] help-faq.md, Frequently asked questions, 2025-06-02\nHow long do I have to return an item?\nYou can return an unused item within 30 days of delivery, in its\noriginal box. See the returns policy for how to send it back.",
+   "[2] returns-policy.md, Returns policy, 2026-12-01\nRefunds\nThe shop refunds you within 14 days of receiving the returned item, to\nthe card or account you paid with. The refund covers the item and the\noriginal delivery charge, but not the return postage you paid.",
+   "[3] returns-policy.md, Returns policy, 2026-12-01\nUnused items\nYou can return an unused item within 60 days of delivery, for any\nreason. The item must be in its original box, with its paper wrap. The\nshop changed this on 1 December 2026: before that day, the limit was 30\ndays. Orders delivered before 1 December 2026 also have 60 days."
+  ],
+  "faithful": false
+ },
+ {
+  "question": "Posso devolver um cartão-presente?",
+  "answer": "Yes, you can return a gift card under certain conditions. According to the passage [1], gift cards cannot be returned. However, passage [2] mentions that gift cards can be used on sale items and that a refund from a sale item bought with a gift card goes back onto the gift card, not to the bank. But it does not explicitly state whether a gift card can be returned. Since passage [1] explicitly states that gift cards cannot be returned, the answer is:\n\n[1]",
+  "passages": [
+   "[1] returns-policy.md, Returns policy, 2026-12-01\nItems that cannot be returned\nGift cards cannot be returned. Items made to order, such as a mug with\nyour own name painted on it, cannot be returned unless they arrive\nbroken or are not what you ordered.",
+   "[2] gift-cards.md, Gift cards, 2026-05-20\nGift cards and sale items\nA gift card can be spent on sale items too. If you return a sale item\nbought with a gift card, the refund goes back onto the gift card, not\nto your bank.",
+   "[3] gift-cards.md, Gift cards, 2026-05-20\nLost codes and refunds\nA lost code can be sent again: write to support with the email address\nthe card was sent to. Gift cards cannot be returned or exchanged for\nmoney."
+  ],
+  "faithful": false
+ },
+ {
+  "question": "Can you paint my name on a mug?",
+  "answer": "[1] and [2] provide conflicting answers. [1] says yes, while [2] says no. Since [2] was last updated on 2026-12-01, which is later than [1]'s 2025-06-02, the most recent and correct answer is [2]. \n\n[2] says no, we do not paint names on mugs.",
+  "passages": [
+   "[1] help-faq.md, Frequently asked questions, 2025-06-02\nCan you paint a name on a mug?\nYes. For 8 euros more, the workshop paints a name of up to 12 letters\non any mug. A mug with a name takes 10 working days longer to arrive.",
+   "[2] workshop-live-qa.md, Live from the workshop: your questions, 2026-11-12\nLive from the workshop: your questions\nSomebody types: can you paint my name on a mug? I am sorry, but no. We tried names for a few months in 2025, and every name had to be painted by one of us with a thin brush, and a mug with a spelling mistake could not be sold to anyone else. So we stopped, and today we do not paint names, dates or messages on any of our pieces. What we can do is keep a mug from the same batch for you if you want a matching one later. Write to support with the name of the range and they will ask us.",
+   "[3] returns-policy.md, Returns policy, 2026-12-01\nItems that cannot be returned\nGift cards cannot be returned. Items made to order, such as a mug with\nyour own name painted on it, cannot be returned unless they arrive\nbroken or are not what you ordered."
+  ],
+  "faithful": false
+ },
+ {
+  "question": "Can I visit the workshop where the mugs are made?",
+  "answer": "Yes, you can visit the workshop where the mugs are made. The workshop is not open to visitors because it is small, full of wet clay and hot kilns, and they would spend the day talking instead of making. However, the workshop is open to visitors on Saturdays at the warehouse in Porto, and once a year on the first Saturday of June. [1]",
+  "passages": [
+   "[1] workshop-live-qa.md, Live from the workshop: your questions, 2026-11-12\nLive from the workshop: your questions\nAnother one: can I visit the workshop? The workshop itself is not open to visitors, because it is small, full of wet clay and hot kilns, and we would spend the day talking instead of making. But every mug and teapot we make is in the showroom at the warehouse in Porto, which is open on Saturdays, and once a year, on the first Saturday of June, we open the workshop for an afternoon. We put the date on the shop's news page in May.",
+   "[2] workshop-live-qa.md, Live from the workshop: your questions, 2026-11-12\nLive from the workshop: your questions\nHello everyone, and welcome to the workshop. I am Inês, and I make the mugs and teapots you buy from the shop, together with three other potters here in Portugal. It is Thursday afternoon, the kiln is cooling down behind me, and for the next half hour I am going to answer the questions you sent in this week and the ones you type in the chat now. So let me start with the one we get every single week. Many of you ask whether the glaze is safe to eat and drink from, especially the deep blue on the Harbour teapots, because you have read that old blue glazes had lead in them. Before I answer, let me show you the buckets on this shelf. Each one holds a glaze we mix ourselves from powder and water, and we stir them every morning, because the heavy part sinks to the bottom overnight. The blue is this one, the pale rim is this one. Now, the answer: yes. Every glaze we use is free of lead, and an outside laboratory tests each new batch for food safety before it goes on a single mug.",
+   "[3] harbour-range.md, The Harbour range, 2026-10-05\nThe Harbour range\nThe Harbour range is the shop's newest line of teapots, launched on 5\nOctober 2026. It is made in Portugal by the same workshop as the shop's\nmugs, in a deep sea-blue glaze with a pale rim."
+  ],
+  "faithful": false
+ },
+ {
+  "question": "How long can I send a mug back?",
+  "answer": "[1] and [3] both discuss return policies for items. According to [3], you can return an unused item within 60 days of delivery, provided it is in its original box with the paper wrap. This policy was changed on 1 December 2026, but orders delivered before that date still have 60 days. \n\n[2] states that you can return an unused item within 30 days of delivery, but this is no longer the case as per [3]. \n\nTherefore, the answer is: [3] states that you can return an unused item within 60 days of delivery.",
+  "passages": [
+   "[1] order-problems.md, Order problems, 2026-11-02\nAn item that broke after some weeks\nA mug or teapot that cracks after weeks of normal use, with no fall or\nknock, may have a fault in the clay. Write to support with photos and\nyour order number. Within 2 years of delivery, the shop replaces an\nitem with such a fault, or refunds you if it is sold out.",
+   "[2] help-faq.md, Frequently asked questions, 2025-06-02\nHow long do I have to return an item?\nYou can return an unused item within 30 days of delivery, in its\noriginal box. See the returns policy for how to send it back.",
+   "[3] returns-policy.md, Returns policy, 2026-12-01\nUnused items\nYou can return an unused item within 60 days of delivery, for any\nreason. The item must be in its original box, with its paper wrap. The\nshop changed this on 1 December 2026: before that day, the limit was 30\ndays. Orders delivered before 1 December 2026 also have 60 days."
+  ],
+  "faithful": true
+ },
+ {
+  "question": "What bulb can I use in a linen shade?",
+  "answer": "The passage [1] states that LED bulbs are recommended for use in a linen shade, as they stay cool enough and do not cause the shade to brown or ignite. Therefore, the answer is LED bulbs. [1]",
+  "passages": [
+   "[1] lamp-shades.md, Lamp shades, no date\nBulbs\nUse LED bulbs only, of no more than 10 watts. An LED bulb stays cool\nenough for linen and paper. Old filament bulbs and halogen bulbs get\ntoo hot and can brown a shade, or set it alight.",
+   "[2] lamp-shades.md, Lamp shades, no date\nLamp shades\nThe shop's lamp shades are made of linen or of paper, in three sizes.\nThis page helps you pick the right size and bulb, and fit the shade.",
+   "[3] lamp-shades.md, Lamp shades, no date\nCleaning\nSwitch the lamp off and let the bulb cool first. Dust a linen shade with\na soft brush or a dry cloth. Dust a paper shade with a soft brush only.\nNever wash a shade in water."
+  ],
+  "faithful": true
+ },
+ {
+  "question": "My mug arrived broken. Do I have to send it back?",
+  "answer": "The passage [1] states that if an item arrives broken, you should take a photo of the item and box, and report it within 14 days of delivery. The shop sends a new item, and you do not need to send the broken item back. \n\n[2] states that gift cards cannot be returned, and items made to order cannot be returned unless they arrive broken or are not what you ordered. However, this passage does not specifically address the case of a mug arriving broken.\n\nTherefore, the answer is: [1] You do not need to send the broken mug back.",
+  "passages": [
+   "[1] order-problems.md, Order problems, 2026-11-02\nAn item arrived broken\nTake a photo of the broken item and of the box it came in, before you\nthrow anything away. Then write to support within 14 days of delivery,\nwith your order number and the photos. The shop sends a new item within\n3 working days, or refunds you if the item is sold out. You do not need\nto send the broken item back.",
+   "[2] returns-policy.md, Returns policy, 2026-12-01\nItems that cannot be returned\nGift cards cannot be returned. Items made to order, such as a mug with\nyour own name painted on it, cannot be returned unless they arrive\nbroken or are not what you ordered.",
+   "[3] help-faq.md, Frequently asked questions, 2025-06-02\nWhat if my order arrives broken?\nReport it within 14 days of delivery, with a photo of the item and of\nthe box. The shop sends a new one, and you do not need to send the\nbroken item back."
+  ],
+  "faithful": true
+ },
+ {
+  "question": "How do I get tea stains out of a teapot?",
+  "answer": "To get tea stains out of a teapot, fill the teapot with warm water and two spoons of baking soda, leave it for an hour, then rinse it. [1]",
+  "passages": [
+   "[1] product-care.md, Caring for your mugs and teapots, 2026-06-30\nTea stains\nTea leaves brown marks inside a teapot over time. They do no harm. To\nremove them, fill the teapot with warm water and two spoons of baking\nsoda, leave it for an hour, then rinse it. Do not use bleach or a metal\nscourer, which scratch the glaze.",
+   "[2] product-care.md, Caring for your mugs and teapots, 2026-06-30\nHand washing\nWhen you wash a mug or teapot by hand, use warm water, a little washing\nup liquid and a soft sponge. Rinse it well, and let it dry upside down\non a rack, so no water stands inside. A teapot's spout dries faster if\nthe lid is off.",
+   "[3] product-care.md, Caring for your mugs and teapots, 2026-06-30\nUsing a teapot\nWarm the teapot first: fill it with hot water from the tap, wait a\nminute, and pour it away. Then add the tea and water just off the boil.\nA warm teapot keeps the tea hot for longer, and the stoneware is less\nlikely to crack from the change in temperature."
+  ],
+  "faithful": true
+ },
+ {
+  "question": "Do you answer order questions on social media?",
+  "answer": "No, we do not answer order questions on social media. [1]",
+  "passages": [
+   "[1] contact-and-hours.md, Contact and opening hours, 2026-09-14\nSocial media\nThe shop posts new products and behind-the-scenes photos from the\nworkshop on social media, but does not answer order questions there.\nWrite to support by email or chat instead, so your order details stay\nprivate.",
+   "[2] contact-and-hours.md, Contact and opening hours, 2026-09-14\nWriting to support about an order\nGive your order number, the email address you ordered with, and what\nwent wrong in a few words. Photos help when an item is broken or wrong.\nOne email per order is easiest: replies stay in one thread, and the\nteam can see everything that was said.",
+   "[3] contact-and-hours.md, Contact and opening hours, 2026-09-14\nEmail\nWrite to support@shop.example. The team answers every email within one\nworking day, and most within a few hours. Put your order number in the\nsubject line if your question is about an order."
+  ],
+  "faithful": true
+ },
+ {
+  "question": "Is an old 60 watt bulb all right under my shade?",
+  "answer": "I don't know.",
+  "passages": [
+   "[1] lamp-shades.md, Lamp shades, no date\nBulbs\nUse LED bulbs only, of no more than 10 watts. An LED bulb stays cool\nenough for linen and paper. Old filament bulbs and halogen bulbs get\ntoo hot and can brown a shade, or set it alight.",
+   "[2] lamp-shades.md, Lamp shades, no date\nLamp shades\nThe shop's lamp shades are made of linen or of paper, in three sizes.\nThis page helps you pick the right size and bulb, and fit the shade.",
+   "[3] lamp-shades.md, Lamp shades, no date\nFitting a shade\nLamp shades are sent flat. Take the shade out of its box, open it into\nits round shape, and push the wire ring into the clips inside. Then lay\nthe shade on the lamp holder, put the ring over it, and screw the ring\ndown by hand."
+  ],
+  "faithful": true
+ },
+ {
+  "question": "gift card expiry",
+  "answer": "The gift card expiry date is three years from the day it was bought. This information is confirmed in passage [1], which states that a gift card lasts three years from the day it was bought, and the shop changed this on 20 May 2026. Passage [1] is more recent than passage [2], so the answer is based on passage [1]. \n\n[1] gift-cards.md, Gift cards, 2026-05-20\nA gift card lasts three years from the day it was bought. The shop changed this on 20 May 2026: before that day, a gift card lasted one year. Cards bought before 20 May 2",
+  "passages": [
+   "[1] gift-cards.md, Gift cards, 2026-05-20\nHow long a gift card lasts\nA gift card lasts three years from the day it was bought. The shop\nchanged this on 20 May 2026: before that day, a gift card lasted one\nyear. Cards bought before 20 May 2026 also last three years now.",
+   "[2] help-faq.md, Frequently asked questions, 2025-06-02\nHow long does a gift card last?\nA gift card lasts one year from the day it was bought. You can spend it\non anything in the shop, sale items included.",
+   "[3] gift-cards.md, Gift cards, 2026-05-20\nGift cards\nGift cards are sold on the shop's website in amounts from 10 to 200\neuros. They arrive by email as a code, and they can be spent on anything\nin the shop, sale items included."
+  ],
+  "faithful": true
+ },
+ {
+  "question": "complaints email",
+  "answer": "The passage [1] states that if you are not happy with how support handled a problem, you should write to complaints@shop.example with your order number and what happened. Therefore, the answer is [1].",
+  "passages": [
+   "[1] contact-and-hours.md, Contact and opening hours, 2026-09-14\nComplaints\nIf you are not happy with how support handled a problem, write to\ncomplaints@shop.example with your order number and what happened. A\nteam lead reads every complaint and answers within 5 working days.",
+   "[2] contact-and-hours.md, Contact and opening hours, 2026-09-14\nEmail\nWrite to support@shop.example. The team answers every email within one\nworking day, and most within a few hours. Put your order number in the\nsubject line if your question is about an order.",
+   "[3] contact-and-hours.md, Contact and opening hours, 2026-09-14\nWriting to support about an order\nGive your order number, the email address you ordered with, and what\nwent wrong in a few words. Photos help when an item is broken or wrong.\nOne email per order is easiest: replies stay in one thread, and the\nteam can see everything that was said."
+  ],
+  "faithful": true
+ },
+ {
+  "question": "Who pays the postage to send back a wrong item?",
+  "answer": "[1] and [2] both mention that the shop pays the return postage for wrong items. [3] also mentions that the shop sends the right item and emails a prepaid label for returning the wrong one. \n\nTherefore, the answer is: The shop pays the postage to send back a wrong item. [1] and [2] both state this.",
+  "passages": [
+   "[1] returns-policy.md, Returns policy, 2026-12-01\nReturn postage\nFor an unused item you no longer want, you pay the return postage.\nUse a tracked service: the shop cannot refund an item that is lost on\nits way back. For broken and wrong items, the shop pays.",
+   "[2] returns-policy.md, Returns policy, 2026-12-01\nWrong items\nIf you received an item you did not order, the shop pays the return\npostage. Write to support with your order number, and the shop emails\nyou a prepaid label. Keep the item in its box until the label arrives.",
+   "[3] order-problems.md, Order problems, 2026-11-02\nThe wrong item arrived\nWrite to support with your order number and a photo of the item you\nreceived. The shop sends the right item at once and emails you a\nprepaid label for returning the wrong one. You have 30 days to send it\nback with that label."
+  ],
+  "faithful": true
+ },
+ {
+  "question": "What does the order status packed mean?",
+  "answer": "The order status \"packed\" means that the boxes are packed and wait for the carrier. [1]",
+  "passages": [
+   "[1] stockist-api.md, Stockist API, 2026-12-15\nPlacing an order > Order status\nAsk for an order with `GET /orders/{order_id}`. Its `status` is one of\nthese:\n\n| Status | What it means |\n| --- | --- |\n| `received` | We have the order and are checking the stock |\n| `packed` | The boxes are packed and wait for the carrier |\n| `shipped` | The carrier has the boxes; `tracking` holds the number |\n| `cancelled` | The order was cancelled and nothing was charged |",
+   "[2] stockist-api.md, Stockist API, 2026-12-15\nPlacing an order > Cancelling an order\nSend `DELETE /orders/{order_id}` while the status is `received`. Once\nan order is `packed`, it can no longer be cancelled: write to the\nwholesale team instead, and they will take the boxes back when they\narrive.",
+   "[3] stockist-api.md, Stockist API, 2026-12-15\nErrors\nWhen a request fails, the answer has a `status` code and an `error`\nthat says why. The ones you are most likely to see:\n\n| Code | Error | What to do |\n| --- | --- | --- |\n| 400 | `boxes_too_few` | Order at least four boxes in all |\n| 401 | `bad_key` | Check the key and the `Bearer` before it |\n| 404 | `unknown_sku` | Check the SKU against the price list |\n| 409 | `already_packed` | Too late to cancel: write to us |\n| 429 | `too_many_requests` | Wait as many seconds as `Retry-After` says |\n\nErrors are never charged, and a failed order places nothing."
+  ],
+  "faithful": true
+ },
+ {
+  "question": "¿Puedo devolver un artículo comprado en rebajas?",
+  "answer": "Yes, you can return a sale item within 30 days of delivery, not 60 days. [1]",
+  "passages": [
+   "[1] returns-policy.md, Returns policy, 2026-12-01\nSale items\nItems bought in a sale can be returned within 30 days of delivery, not\n60. They must be unused and in their original box, as for any unused\nitem.",
+   "[2] gift-cards.md, Gift cards, 2026-05-20\nGift cards and sale items\nA gift card can be spent on sale items too. If you return a sale item\nbought with a gift card, the refund goes back onto the gift card, not\nto your bank.",
+   "[3] returns-policy.md, Returns policy, 2026-12-01\nExchanges\nThe shop does not swap one item for another directly. Return the item\nyou do not want, and place a new order for the one you do. The refund\nfor the first item comes within 14 days of the shop receiving it, as\nfor any return."
+  ],
+  "faithful": true
+ }
+]
