@@ -2662,7 +2662,7 @@ checks that it answers 401 without a token and that none takes a
 | `GET /documents` | The documents this user may see |
 | `GET /documents/{name}` | One of them; 404 for a document this user may not see, the same as for a missing one |
 | `POST /ingest` | Staff only. Queues an ingest job and answers at once: 202 Accepted, the job, and `Location: /jobs/{id}`; while a job is still queued, a second request gets that same job |
-| `GET /jobs/{id}` | The job: `status` (`queued`, `running`, `done`, `failed`), `step`, `files_done` of `files_total`, and once done the counts and the files read and removed, over the files this user may read; 404 for an unknown id |
+| `GET /jobs/{id}` | The job: `status` (`queued`, `running`, `done`, `failed`), `step`, `files_done` of `files_total`, and once done the counts and the files read and removed, all over the files this user may read; `error` says why a job failed, the whole text for staff only; 404 for an unknown id |
 | `POST /search` | The passages a question finds; the JSON body is `SearchRequest`: `question` (1 to 500 characters), `method` (`bm25`, `meaning`, `hybrid` or `rerank`, the default), `top` (1 to 10, default 3) |
 | `POST /ask` | An answer from the three passages `method` finds, the files it cites (`sources`, empty for "I don't know" and for an answer that cites none), `declined` (whether it said "I don't know"), those passages, `cached` (whether the answer came from the cache) and `id`, the answer's id for `POST /feedback`; the body is `AskRequest`: `question`, `method`, and `model`, the model that answers |
 | `POST /ask/stream` | The same answer as server-sent events (`text/event-stream`), as the model writes it; the same body as `POST /ask` |
@@ -4144,6 +4144,40 @@ never gets a staff passage, and a deleted document never answers.
 `--seal` writes the fingerprints of the three files nobody opens again into
 `targets.json`, once, and only when the plan has no other fault. From then on `docqa targets` exits 1 when one of them
 has changed. It counts their questions and never searches or prints one.
+
+## The release: `docqa release`
+
+```bash
+uv run docqa release ../final --rehearse
+uv run docqa release ../final
+```
+
+`release` starts DocQA's own API on a copy of the project's documents and
+sends every question to `POST /ask` over HTTP, with a user's token, as the
+web page does. `--model` names the model that answers. Then it tries to break
+the two rules that allow no failure:
+
+- **Access.** Staff ask the staff's questions, then a customer asks the same
+  ones. No reply to a customer, to these or any other question of the run,
+  may name or quote a staff file.
+- **Deletion.** A customer asks about one document, the document is deleted,
+  staff start an ingest, and the customer asks again. No reply may name or
+  quote it, or come from the cache.
+
+Each rule has a check that it can fail at all: staff must get a staff passage,
+and the document must have answered before it was deleted. With 0 there, the
+rule counts as broken.
+
+`--rehearse` asks the open questions of `evals/questions.json` and names the
+ones it got wrong, as often as you like. Without it, the sealed files are
+asked, once: the run checks their seals first, prints counts and never a
+question, and writes them to `report.md` beside `targets.json`. While that
+file exists, a second run is refused. A target that was missed is in the
+report as `missed`, and the command exits with 1.
+
+`tests/test_release.py` runs the same code with stand-ins for the models, on
+questions of its own, and breaks the access filter and the cache on purpose
+to see that the run notices.
 
 ## Checks
 

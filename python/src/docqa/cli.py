@@ -11,7 +11,7 @@ from datetime import date
 from itertools import combinations
 from pathlib import Path
 from time import perf_counter
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, get_args
 from urllib.parse import urlsplit
 
 import psycopg
@@ -4834,6 +4834,67 @@ def check_targets(options: argparse.Namespace) -> None:
     print("the plan is ready")
 
 
+def release_project(options: argparse.Namespace) -> None:
+    """Score a project's sealed questions once and write its report, or
+    rehearse on the open ones; exit with 1 when a target is missed or a
+    rule is broken."""
+    # Imported here, so no other command waits for the web framework.
+    from docqa.api import AnswerModel
+    from docqa.release import (
+        REPORT,
+        ReleaseError,
+        rehearsal,
+        report,
+        run_release,
+        verdicts,
+    )
+
+    folder = options.folder
+    if options.model not in get_args(AnswerModel):
+        sys.exit(
+            f"docqa: POST /ask does not answer with {options.model}; pick "
+            "one of " + ", ".join(get_args(AnswerModel))
+        )
+    path = folder / REPORT
+    if path.exists() and not options.rehearse:
+        sys.exit(
+            f"docqa: {path} exists already: the sealed questions are scored "
+            "once"
+        )
+    read_store(folder / DOCUMENTS)
+    try:
+        targets = Targets.model_validate_json(
+            (folder / TARGETS).read_text("utf-8")
+        )
+        if not options.rehearse and targets.sealed != seals(folder):
+            sys.exit(
+                f"docqa: the seals in {folder / TARGETS} do not match the "
+                f"files; run: docqa targets {folder}"
+            )
+    except (OSError, ValidationError) as error:
+        sys.exit(f"docqa: cannot read {folder / TARGETS}: {error}")
+    load_dotenv(find_dotenv(usecwd=True))
+    try:
+        result = run_release(
+            folder,
+            options.model,
+            options.rehearse,
+            say=lambda line: print(f"docqa: {line}", file=sys.stderr),
+        )
+    except ReleaseError as error:
+        sys.exit(f"docqa: {error}; nothing was written")
+    if options.rehearse:
+        print(rehearsal(result), end="")
+        return
+    text = report(result, targets, date.today().isoformat())
+    path.write_text(text, encoding="utf-8")
+    print(text, end="")
+    results = verdicts(result, targets)
+    short = [name for name, met in results.items() if not met]
+    if short:
+        sys.exit(f"docqa: not reached: {', '.join(short)}")
+
+
 def query_writer(
     options: argparse.Namespace,
 ) -> tuple[Callable[[str], str], Callable[[], None]]:
@@ -8920,6 +8981,25 @@ def run_command() -> None:
         help="write the fingerprints of the held-out files into "
         "targets.json, once",
     )
+    release_command = commands.add_parser(
+        "release",
+        help="ask DocQA's own API a project's sealed questions, once, and "
+        "write the report",
+    )
+    release_command.add_argument(
+        "folder", type=Path, help="the project's folder"
+    )
+    release_command.add_argument(
+        "--model",
+        default="Qwen/Qwen3-1.7B",
+        help="the model that answers (default: Qwen/Qwen3-1.7B)",
+    )
+    release_command.add_argument(
+        "--rehearse",
+        action="store_true",
+        help="ask the open questions instead, name the wrong answers and "
+        "write no report",
+    )
     write_command = commands.add_parser(
         "write-questions",
         help="let a model write draft cases from the passages",
@@ -9474,6 +9554,10 @@ def run_command() -> None:
 
     if options.command == "targets":
         check_targets(options)
+        return
+
+    if options.command == "release":
+        release_project(options)
         return
 
     if options.command == "misses":
